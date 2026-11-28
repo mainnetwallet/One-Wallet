@@ -1410,6 +1410,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
             // Check EIP-7702 delegation before attempting sponsorship
             // Non-delegated wallet → skip to PATH B immediately (avoids AA23 error + delay)
             var _isDel = false;
+            _w3Status(reqId, 'Checking gas sponsorship…');
             try { _isDel = await isDelegated(fromAddr4); } catch(_) {}
             if (!_isDel) {
               console.log('[OneBrowser] Wallet not delegated — skipping sponsor, using OneGas');
@@ -1435,7 +1436,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               // sendSwapViaUserOp handles: nonce, gas estimation, pm_sponsorUserOperation,
               // EIP-7702 sig, bundler send — all via Coinbase Paymaster
               var _pmNoop = function() {}; // null-safe logFn
-              var _pmSent = await sendSwapViaUserOp(_pmWallet, _pmTxReq, _pmProvider, _pmNoop, null);
+              _w3Status(reqId, 'Sending sponsored transaction…');
+              var _pmSent = await sendSwapViaUserOp(_pmWallet, _pmTxReq, _pmProvider, _pmNoop, null, { receiptWaitMs: 60000 });
               var _pmHash = _pmSent.txHash || _pmSent.hash || _pmSent.userOpHash || (typeof _pmSent === 'string' ? _pmSent : '');
 
               _resolve(_pmHash);
@@ -1443,7 +1445,14 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               try { if (OneAndroid.showNotification) OneAndroid.showNotification('Transaction Sent ✅ (Sponsored)', _pmHash.slice(0,10) + '...'); } catch(_) {}
               return;
             } catch(_pmErr) {
-              // Paymaster failed → fall through to OneGas EOA path
+              if (_pmErr && _pmErr.userOpSubmitted) {
+                // The UserOp is already with the bundler. Sending the same transaction again from the wallet's own
+                // key (the EOA path below) could run it TWICE, so stop here and tell the user what happened.
+                var _pmM = String(_pmErr.message || '');
+                throw new Error(/reverted/i.test(_pmM) ? _pmM
+                  : 'The transaction was sent but is not confirmed yet. Check your history or the explorer before trying again.');
+              }
+              // Paymaster failed before anything was sent → fall through to OneGas EOA path
               console.warn('[OneBrowser] Paymaster failed, falling back to EOA:', _pmErr.message || _pmErr);
             }
           }
@@ -1453,15 +1462,14 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           //         Respects window.OneGasMode exactly like wallet send
           // ══════════════════════════════════════════════════════
           var _lastErr = null;
+          // The nonce is reserved ONCE for the whole send. Every retry on another RPC uses the same nonce, so a retry can
+          // never make the transaction run twice (a second broadcast with the same nonce is simply refused by the chain).
+          var _nonceTaken = null;
+          var _maybeSent  = false;   // a failed attempt may still have reached the network
           for (var _ri = 0; _ri < rpcList.length; _ri++) {
-            var _nonceTaken = null;
             try {
               var _rpcUrl  = rpcList[_ri];
-              var _provider = window._thMakeProvider
-                ? window._thMakeProvider(_rpcUrl, chainId)
-                : (ethers.JsonRpcProvider
-                    ? new ethers.JsonRpcProvider(_rpcUrl)
-                    : new ethers.providers.JsonRpcProvider({url: _rpcUrl, timeout: 12000}));
+              var _provider = _w3MakeProvider(_rpcUrl, chainId);
               var _wallet = new ethers.Wallet(pk4, _provider);
 
               // Build base tx — strip dApp gas fields so OneGas recalculates correctly
@@ -1471,13 +1479,17 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                 value:   _safeBigInt(txParams.value),
                 chainId: chainId,
               };
+              // The dApp's own gas amount is only a fallback for when the node cannot estimate (OneGas ignores it otherwise)
+              if (txParams.gas) { try { var _dg = _safeBigInt(txParams.gas); if (_dg > 0n) _txBase._gasHint = _dg; } catch(_) {} }
               // Nonce: taken now, at send time (not when the sheet opened), so requests confirmed one after the other each get
               // the next free nonce. A nonce the site supplies is ignored (like MetaMask): it can be stale or already used.
-              _nonceTaken = await _w3ReserveNonce(_provider, chainId, fromAddr4);
+              _w3Status(reqId, _ri === 0 ? 'Preparing transaction…' : 'Trying another network node…');
+              if (_nonceTaken === null) _nonceTaken = await _w3ReserveNonce(_provider, chainId, fromAddr4);
               _txBase.nonce = _nonceTaken;
 
               // ── Use OneGas.sendWithFallback (EIP-1559 → Legacy fallback, +12% gas buffer) ──
               if (window.OneGas && typeof window.OneGas.sendWithFallback === 'function') {
+                _w3Status(reqId, 'Sending transaction…');
                 var _sent = await window.OneGas.sendWithFallback(_wallet, _provider, _txBase, null);
                 _resolve(_sent.hash);
                 _w3sTxDone(reqId, chainName, _sent.hash, _getExpUrl(chainId, _sent.hash));
@@ -1491,11 +1503,10 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                 try {
                   var _est = await _provider.estimateGas({..._txBase, from: fromAddr4});
                   _txBase.gasLimit = BigInt(Math.ceil(Number(_est) * 1.12));
-                } catch(_) { _txBase.gasLimit = 300000n; }
+                } catch(_) { _txBase.gasLimit = _txBase._gasHint ? BigInt(Math.ceil(Number(_txBase._gasHint) * 1.12)) : 300000n; }
               }
-              if (_txBase.nonce === undefined) {
-                try { _txBase.nonce = await _provider.getTransactionCount(fromAddr4, 'pending'); } catch(_) {}
-              }
+              delete _txBase._gasHint;
+              _w3Status(reqId, 'Sending transaction…');
               var _sent2 = await _wallet.sendTransaction({..._txBase, ..._gasOpts});
               _resolve(_sent2.hash);
               _w3sTxDone(reqId, chainName, _sent2.hash, _getExpUrl(chainId, _sent2.hash));
@@ -1503,14 +1514,27 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               return;
 
             } catch(_err) {
-              if (_nonceTaken !== null) _w3ReleaseNonce(chainId, fromAddr4, _nonceTaken);
               _lastErr = _err;
               var _msg = (_err.message || '').toLowerCase();
               // Fatal errors — no point retrying next RPC
               if (_msg.includes('revert') || _msg.includes('insufficient funds') ||
                   _msg.includes('nonce') || _msg.includes('underpriced')) { break; }
+              // Not fatal: before the next RPC is tried, make sure this attempt did not reach the network. When the
+              // account's pending count has moved past our nonce, the transaction is (or may be) out there already.
+              if (_nonceTaken !== null) {
+                var _cnt = null;
+                try {
+                  _cnt = Number(await _withRpcFallback(chainId, function(_p) { return _p.getTransactionCount(fromAddr4, 'pending'); }, 5000));
+                } catch(_) { _cnt = null; }
+                if (_cnt === null || !isFinite(_cnt) || _cnt > _nonceTaken) { _maybeSent = true; break; }
+              }
               // else try next RPC
             }
+          }
+          if (_nonceTaken !== null && !_maybeSent) _w3ReleaseNonce(chainId, fromAddr4, _nonceTaken);
+          if (_maybeSent) {
+            var _why = _lastErr ? String(_lastErr.shortMessage || _lastErr.message || '').slice(0, 100) : '';
+            throw new Error('The network did not confirm this transaction and it may have been sent. Check your history or the explorer before trying again.' + (_why ? ' (' + _why + ')' : ''));
           }
           throw _lastErr || new Error('All RPCs failed for chain ' + chainId);
         };
@@ -1648,6 +1672,27 @@ function _w3Timeout(promise, ms, label) {
     function(v) { clearTimeout(timer); return v; },
     function(e) { clearTimeout(timer); throw e; }
   );
+}
+
+// Provider for a dApp request. ethers v6 waits up to 5 MINUTES for an RPC that does not answer, so one dead node
+// used to freeze the confirm sheet ("Wallet did not respond"). Every call to this provider gives up after 15 s.
+function _w3MakeProvider(url, chainId) {
+  try {
+    if (ethers.FetchRequest && ethers.JsonRpcProvider && chainId) {
+      var fr = new ethers.FetchRequest(url);
+      fr.timeout = 15000;
+      return new ethers.JsonRpcProvider(fr, Number(chainId), { staticNetwork: true });
+    }
+  } catch(_) {}
+  return window._thMakeProvider
+    ? window._thMakeProvider(url, chainId)
+    : (ethers.JsonRpcProvider ? new ethers.JsonRpcProvider(url) : new ethers.providers.JsonRpcProvider({url: url, timeout: 15000}));
+}
+
+// Short progress line under the slide control of the native confirm sheet ("Sending transaction…").
+// isError: also puts the slide control back so the user can try again or reject. Old APKs have no such bridge method.
+function _w3Status(reqId, text, isError) {
+  try { if (window.OneAndroid && OneAndroid.txSheetStatus) OneAndroid.txSheetStatus(String(reqId), String(text || ''), !!isError); } catch(_) {}
 }
 
 function _escHtml(s) {

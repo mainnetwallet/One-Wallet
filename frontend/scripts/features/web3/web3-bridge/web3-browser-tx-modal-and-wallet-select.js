@@ -5,7 +5,12 @@ window._oneModalApproveFromBrowser = async function(reqId) {
   // Find the stored request by reqId and approve it
   // Use == (loose) to handle int/string type edge cases from Java bridge
   // eslint-disable-next-line eqeqeq
-  if (!_w3mCurrentReq || _w3mCurrentReq.reqId != reqId) return;
+  if (!_w3mCurrentReq || _w3mCurrentReq.reqId != reqId) {
+    // Nothing on the wallet side belongs to this sheet any more (cleared as stale, dropped, already being sent). This used
+    // to return silently, so the sheet just kept spinning until its timer said "Wallet did not respond".
+    try { if (typeof _w3Status === 'function') _w3Status(reqId, _w3mApprovingAt ? 'Already sending this request…' : 'This request is no longer active. Reject it and try again from the site.', !_w3mApprovingAt); } catch(_) {}
+    return;
+  }
   var req = _w3mCurrentReq;
   var _isSignOnly = (req.method === 'personal_sign' || req.method === 'eth_sign' ||
     req.method === 'eth_signTypedData' || req.method === 'eth_signTypedData_v3' ||

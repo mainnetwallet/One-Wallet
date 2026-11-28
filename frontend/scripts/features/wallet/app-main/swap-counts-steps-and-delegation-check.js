@@ -110,17 +110,24 @@ const BASE_RPC = 'https://mainnet.base.org'; // kept for legacy references
 async function isDelegated(address) {
   const _rpcList = typeof buildRpcList === 'function' ? buildRpcList() : ['https://mainnet.base.org'];
   for (const _rpc of _rpcList) {
+    // Each RPC gets 5 s: a node that never answers must not hold up the caller (fetch has no timeout of its own)
+    const _ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const _timer = _ctl ? setTimeout(() => { try { _ctl.abort(); } catch(_) {} }, 5000) : null;
     try {
       const res = await fetch(_rpc, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc:'2.0', id:1, method:'eth_getCode', params:[address, 'latest'] })
+        body: JSON.stringify({ jsonrpc:'2.0', id:1, method:'eth_getCode', params:[address, 'latest'] }),
+        signal: _ctl ? _ctl.signal : undefined
       });
       const data = await res.json();
+      if (_timer) clearTimeout(_timer);
+      // A node that answers with an error (rate limit, bad key) has not told us anything: ask the next one
+      if (!data || data.error || typeof data.result !== 'string') continue;
       const code = data.result || '0x';
       // EIP-7702 delegation indicator: bytecode starts with 0xef0100 (strict check)
       return code.startsWith('0xef0100') && code.length >= 10;
-    } catch(e) { continue; }
+    } catch(e) { if (_timer) clearTimeout(_timer); continue; }
   }
   return false;
 }

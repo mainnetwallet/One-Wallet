@@ -156,7 +156,8 @@ window.OneGas = (function() {
   /* ── Estimate gas with +12% safety buffer — uses _swWithFallback + timeout ── */
   async function estimateGasWithBuffer(provider, txObj) {
     // Extract chainId from txObj for _swWithFallback, strip it from the estimate call
-    const { chainId: _cid, ...estObj } = txObj;
+    // _gasHint: a gas amount the caller knows is enough (a dApp's own estimate). Only used when estimateGas fails.
+    const { chainId: _cid, _gasHint, ...estObj } = txObj;
     try {
       // Use _swWithFallback if chainId is available (swap context) — RPC flood-safe + timeout
       if (_cid && typeof _swWithFallback === 'function') {
@@ -168,7 +169,7 @@ window.OneGas = (function() {
       return BigInt(Math.ceil(Number(est) * GAS_BUFFER_MULTIPLIER));
     } catch {
       // Static fallback: use API-reported gasLimit hint if available, else 250k
-      const hint = txObj.gasLimit || txObj.gas;
+      const hint = _gasHint || txObj.gasLimit || txObj.gas;
       return hint ? BigInt(Math.ceil(Number(hint) * GAS_BUFFER_MULTIPLIER)) : 250000n;
     }
   }
@@ -183,8 +184,9 @@ window.OneGas = (function() {
     const gasLimit = await estimateGasWithBuffer(provider, { ...txBase, from: wallet.address });
 
     onStatus && onStatus('⚡ Sending via EIP-1559…', 'pending');
+    const { _gasHint: _gh1, ...txClean1 } = txBase;
     const tx = await wallet.sendTransaction({
-      ...txBase,
+      ...txClean1,
       type: 2,
       maxFeePerGas:         fees.maxFeePerGas,
       maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
@@ -203,8 +205,9 @@ window.OneGas = (function() {
     const gasLimit = await estimateGasWithBuffer(provider, { ...txBase, from: wallet.address });
 
     onStatus && onStatus('🔄 EIP-1559 failed, switching to Legacy…', 'pending');
+    const { _gasHint: _gh0, ...txClean0 } = txBase;
     const tx = await wallet.sendTransaction({
-      ...txBase,
+      ...txClean0,
       type: 0,
       gasPrice:  fees.gasPrice,
       gasLimit,

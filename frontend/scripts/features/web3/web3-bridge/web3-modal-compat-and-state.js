@@ -146,8 +146,14 @@ var _w3NonceNext = {};          // 'chainId:0xaddress' -> { n: next free nonce, 
 var _W3_NONCE_TTL = 90000;
 async function _w3ReserveNonce(provider, chainId, addr) {
   var key = chainId + ':' + String(addr).toLowerCase();
-  var pending = Number(await provider.getTransactionCount(addr, 'pending'));
-  if (!isFinite(pending) || pending < 0) throw new Error('Could not read the account transaction count');
+  // One slow or dead RPC must not freeze the send (ethers waits 5 minutes for a node that never answers): give this
+  // provider 5 s, then ask the chain's other RPCs.
+  var pending = NaN;
+  try { pending = Number(await _w3Timeout(provider.getTransactionCount(addr, 'pending'), 5000, 'Nonce lookup')); } catch(_) { pending = NaN; }
+  if ((!isFinite(pending) || pending < 0) && typeof _withRpcFallback === 'function') {
+    try { pending = Number(await _withRpcFallback(chainId, function(p) { return p.getTransactionCount(addr, 'pending'); }, 6000)); } catch(_) { pending = NaN; }
+  }
+  if (!isFinite(pending) || pending < 0) throw new Error('Could not read the account transaction count. Check your network connection.');
   var rec = _w3NonceNext[key];
   var n = (rec && Date.now() - rec.t < _W3_NONCE_TTL && rec.n > pending) ? rec.n : pending;
   _w3NonceNext[key] = { n: n + 1, t: Date.now(), prev: rec || null };

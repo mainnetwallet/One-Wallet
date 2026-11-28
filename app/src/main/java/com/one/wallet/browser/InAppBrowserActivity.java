@@ -1835,7 +1835,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
             if (mv == null) { rejectNativeTxConfirm(); return; }
             rej.setEnabled(false);
             rej.setAlpha(0.4f);
-            err.setVisibility(View.GONE);
+            // neutral progress line (the wallet page updates it through setTxStatus); the red text is only for failures
+            err.setText("Sending… this can take up to a minute");
+            err.setTextColor(0xFF9AA3B2);
+            err.setVisibility(View.VISIBLE);
             final int id = txConfirmReqId;
             mv.post(() -> mv.evaluateJavascript(
                 "(function(){ try { window._oneModalApproveFromBrowser(" + id + "); } catch(e){} })()", null));
@@ -1845,9 +1848,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 slide.reset();
                 rej.setEnabled(true);
                 rej.setAlpha(1f);
+                err.setText("Wallet did not respond. Please try again.");
+                err.setTextColor(0xFFF87171);
                 err.setVisibility(View.VISIBLE);
             };
-            txConfirmHandler.postDelayed(txConfirmTimeout, 60000);
+            // The wallet page gives every network call a time limit, so a healthy send ends well inside this
+            txConfirmHandler.postDelayed(txConfirmTimeout, 180000);
         });
 
         txConfirmOverlay = overlay;
@@ -1929,6 +1935,27 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (mv == null) return;
         mv.post(() -> mv.evaluateJavascript(
             "(function(){ try { window._oneModalRejectFromBrowser(" + id + "); } catch(e){} })()", null));
+    }
+
+    /**
+     * Sets the line under the slide control of the open sheet of {@code reqId}: a progress text ("Sending transaction...")
+     * or, with {@code isError}, a red message that also puts the slide control and Reject back so the user can act.
+     * Ignored when that sheet is not on screen. Any thread.
+     */
+    public static void setTxStatus(final int reqId, final String text, final boolean isError) {
+        final InAppBrowserActivity a = sInstance != null ? sInstance.get() : null;
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            if (a.txConfirmOverlay == null || a.txConfirmReqId != reqId || a.txConfirmResult || a.txConfirmErr == null) return;
+            a.txConfirmErr.setText(text == null ? "" : text);
+            a.txConfirmErr.setTextColor(isError ? 0xFFF87171 : 0xFF9AA3B2);
+            a.txConfirmErr.setVisibility(View.VISIBLE);
+            if (isError) {
+                if (a.txConfirmTimeout != null) { a.txConfirmHandler.removeCallbacks(a.txConfirmTimeout); a.txConfirmTimeout = null; }
+                if (a.txConfirmSlide != null) a.txConfirmSlide.reset();
+                if (a.txConfirmReject != null) { a.txConfirmReject.setEnabled(true); a.txConfirmReject.setAlpha(1f); }
+            }
+        });
     }
 
     /**

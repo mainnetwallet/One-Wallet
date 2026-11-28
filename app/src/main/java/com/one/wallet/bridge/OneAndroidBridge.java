@@ -367,6 +367,13 @@ public class OneAndroidBridge {
         catch (Exception e) { return false; }
     }
 
+    /** Progress / error line under the slide control of the open confirm sheet (see InAppBrowserActivity.setTxStatus). */
+    @JavascriptInterface
+    public void txSheetStatus(final String reqIdStr, final String text, final boolean isError) {
+        try { InAppBrowserActivity.setTxStatus(Integer.parseInt(reqIdStr), text, isError); }
+        catch (Exception ignored) { }
+    }
+
     @JavascriptInterface
     public boolean isTxModalShowing(final String reqIdStr) {
         try { return InAppBrowserActivity.isTxConfirmShowing(Integer.parseInt(reqIdStr)); }

@@ -1,15 +1,30 @@
 
 
 // ── RPC call helper ──
-async function bundlerRpc(url, method, params) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
-  });
-  const json = await res.json();
-  if (json.error) throw new Error(json.error.message || JSON.stringify(json.error));
-  return json.result;
+// Every call has a time limit: a bundler / paymaster that never answers used to leave the caller waiting for ever
+// (fetch has no timeout of its own), which showed up in the dApp browser as a confirm sheet that never finished.
+async function bundlerRpc(url, method, params, timeoutMs) {
+  const ms = timeoutMs || 20000;
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch(_) {} }, ms) : null;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: ctl ? ctl.signal : undefined
+    });
+    const json = await res.json();
+    if (json.error) { const re = new Error(json.error.message || JSON.stringify(json.error)); re.rpcError = true; throw re; }
+    return json.result;
+  } catch (e) {
+    if (e && (e.name === 'AbortError' || /aborted/i.test(String(e.message || '')))) {
+      throw new Error('Bundler did not answer in ' + Math.round(ms / 1000) + 's (' + method + ')');
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 // ── Pad hex to 32 bytes ──
@@ -50,7 +65,9 @@ async function getNonceViaBundler(bundlerUrl, sender) {
 // SEND SWAP VIA ERC-4337 USEROP + COINBASE PAYMASTER
 // Ported from Python: raw ECDSA sign + ABI-encoded sig + TRANSFER_FROM_FAILED retry
 // ══════════════════════════════════════════════
-async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit) {
+async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, opts) {
+  // opts.receiptWaitMs: how long to wait for the UserOp receipt (default 24 s, as before)
+  const _receiptWaitMs = (opts && opts.receiptWaitMs) || 24000;
   const bundlerUrl = getPaymasterUrl();
   const sender = wallet.address;
   // Use caller-supplied minimum, or derive from txReq.gasLimit (+30% buffer), or 300k floor.
@@ -191,22 +208,40 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit) {
         userOp.signature = buildAbiSig(ecdsaBytes2);
         continue;
       }
+      if (!e.rpcError) {
+        // No answer / network error (not a refusal from the bundler): the UserOp may have been accepted anyway.
+        // Ask the bundler about it before anyone retries, so the same transaction is never sent twice.
+        const _hashNow = getUserOpHash(userOp, ENTRYPOINT_V06, 8453);
+        let _known;
+        try { _known = await bundlerRpc(bundlerUrl, 'eth_getUserOperationByHash', [_hashNow], 8000); } catch(_) { _known = undefined; }
+        if (_known) { opHash = _hashNow; break; }                 // the bundler has it: carry on and wait for the receipt
+        if (_known === undefined) {                                // could not even ask: treat it as possibly sent
+          const _er = new Error('eth_sendUserOperation: no answer from the bundler — it may still have been sent');
+          _er.userOpSubmitted = true; _er.opHash = _hashNow;
+          throw _er;
+        }
+      }
       throw new Error('eth_sendUserOperation failed: ' + msg.slice(0, 120));
     }
   }
 
-  // 8. Poll for receipt (max 24s, 0.8s interval)
+  // 8. Poll for receipt (0.8s interval, default max 24 s)
+  // From here on the UserOp is IN the bundler: whatever goes wrong now, the transaction may still land on-chain.
+  // Errors carry userOpSubmitted / opHash so a caller never sends the same transaction a second time.
+  const _submitted = (err) => { err.userOpSubmitted = true; err.opHash = opHash; return err; };
   let receipt = null;
-  for (let attempt = 0; attempt < 30; attempt++) {
+  const _pollUntil = Date.now() + _receiptWaitMs;
+  while (Date.now() < _pollUntil) {
     await delay(800);
     try {
-      receipt = await bundlerRpc(bundlerUrl, 'eth_getUserOperationReceipt', [opHash]);
+      receipt = await bundlerRpc(bundlerUrl, 'eth_getUserOperationReceipt', [opHash], 8000);
       if (receipt && (receipt.success !== undefined || receipt.receipt)) break;
+      receipt = null;
     } catch(_) {}
   }
 
-  if (!receipt) throw new Error('UserOp receipt timeout (24s) — opHash: ' + opHash.slice(0,18));
-  if (receipt.success === false) throw new Error('UserOp reverted on-chain: ' + (receipt.reason || JSON.stringify(receipt).slice(0,80)));
+  if (!receipt) throw _submitted(new Error('UserOp receipt timeout (' + Math.round(_receiptWaitMs / 1000) + 's) — opHash: ' + opHash.slice(0,18)));
+  if (receipt.success === false) throw _submitted(new Error('UserOp reverted on-chain: ' + (receipt.reason || JSON.stringify(receipt).slice(0,80))));
 
   const onchainTxHash = receipt.receipt?.transactionHash || opHash;
   var _pmChainId = (typeof _thGetChainIdFromRpc === 'function') ? (_thGetChainIdFromRpc('rpcUrlW2W') || _thGetChainIdFromRpc('rpcUrlW2WToken') || 8453) : 8453;
