@@ -164,16 +164,80 @@ window._oneBrowserSelectedAddress = window._oneBrowserSelectedAddress || null;
 // wallet handed out itself is remembered for a short time and wins if it is higher. The site's own nonce is ignored.
 var _w3NonceNext = {};          // 'chainId:0xaddress' -> { n: next never-used nonce, t: when, free: [nonces handed out and given back] }
 var _W3_NONCE_TTL = 90000;
+var _w3NonceRpc = {};           // 'chainId:0xaddress' -> RPC url that answered the last count ('' = the caller's own provider)
+
+// The account's pending count. The caller's provider is asked first; if it has not answered after 1.2 s (or fails), ALL of the
+// chain's RPCs are asked at the same time. Asking them one after another (5-6 s each) kept a send on "Preparing transaction…"
+// for minutes when a chain had many slow or dead RPCs. When several answer, the highest count within 0.4 s of the first wins
+// (a lagging node answers too low). Never takes longer than 8 s. Resolves { n, url }.
+function _w3PendingCount(provider, chainId, addr) {
+  return new Promise(function(resolve, reject) {
+    var best = null, done = false, fanned = false, left = 1, graceT = null, hedgeT = null, deadT = null;
+    function finish() {
+      if (done) return;
+      done = true;
+      clearTimeout(graceT); clearTimeout(hedgeT); clearTimeout(deadT);
+      if (best) resolve(best);
+      else reject(new Error('Could not read the account transaction count. Check your network connection.'));
+    }
+    function failed() {
+      if (done) return;
+      left--;
+      if (!fanned) fanOut();
+      if (left <= 0) finish();
+    }
+    function ask(p, url) {
+      try {
+        Promise.resolve(p.getTransactionCount(addr, 'pending')).then(function(v) {
+          if (done) return;
+          var n = Number(v);
+          if (!isFinite(n) || n < 0) { failed(); return; }
+          left--;
+          if (!best || n > best.n) best = { n: n, url: url };
+          if (!fanned || left <= 0) finish();                  // the first provider answered in time, or everyone has
+          else if (!graceT) graceT = setTimeout(finish, 400);
+        }, failed);
+      } catch(_) { failed(); }
+    }
+    function fanOut() {
+      if (done || fanned) return;
+      fanned = true;
+      var list = [];
+      try { if (typeof _getRpcListForChain === 'function') list = _getRpcListForChain(chainId) || []; } catch(_) {}
+      list.slice(0, 20).forEach(function(u) {
+        var p;
+        try { p = _w3MakeProvider(u, chainId); } catch(_) { return; }
+        left++;
+        ask(p, u);
+      });
+    }
+    hedgeT = setTimeout(fanOut, 1200);
+    deadT = setTimeout(finish, 8000);
+    ask(provider, '');
+  });
+}
+// The send loop's RPC list with the node that just answered the nonce lookup moved to the front (from position `at`), so the
+// send does not go to a node that was silent a moment ago.
+function _w3PreferRpc(list, at, url) {
+  var i = url ? list.indexOf(url) : -1;
+  if (i <= at) return false;
+  list.splice(i, 1);
+  list.splice(at, 0, url);
+  return true;
+}
 async function _w3ReserveNonce(provider, chainId, addr) {
   var key = chainId + ':' + String(addr).toLowerCase();
-  // One slow or dead RPC must not freeze the send (ethers waits 5 minutes for a node that never answers): give this
-  // provider 5 s, then ask the chain's other RPCs.
-  var pending = NaN;
-  try { pending = Number(await _w3Timeout(provider.getTransactionCount(addr, 'pending'), 5000, 'Nonce lookup')); } catch(_) { pending = NaN; }
-  if ((!isFinite(pending) || pending < 0) && typeof _withRpcFallback === 'function') {
-    try { pending = Number(await _withRpcFallback(chainId, function(p) { return p.getTransactionCount(addr, 'pending'); }, 6000)); } catch(_) { pending = NaN; }
+  // One slow or dead RPC must not freeze the send: see _w3PendingCount (throws when no RPC can say).
+  var got = await _w3PendingCount(provider, chainId, addr);
+  var pending = got.n;
+  _w3NonceRpc[key] = got.url;
+  // The fee / gas lookups that follow start from the "last good RPC" pointer of _withRpcFallback: point it at this node.
+  if (got.url) {
+    try {
+      var good = (_getRpcListForChain(chainId) || []).indexOf(got.url);
+      if (good >= 0 && typeof _withRpcHealthIdx !== 'undefined') _withRpcHealthIdx[chainId] = good;
+    } catch(_) {}
   }
-  if (!isFinite(pending) || pending < 0) throw new Error('Could not read the account transaction count. Check your network connection.');
   var rec = _w3NonceNext[key];
   if (rec && Date.now() - rec.t >= _W3_NONCE_TTL) rec = null;
   // A nonce that was given back (its send failed, nothing went out) is used again BEFORE a new one: otherwise a transaction that

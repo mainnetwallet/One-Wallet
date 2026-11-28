@@ -1373,7 +1373,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           } catch(_) {}
 
           var rpcList = [];
-          try { if (typeof _getRpcListForChain === 'function') rpcList = _getRpcListForChain(chainId); } catch(_) {}
+          try { if (typeof _getRpcListForChain === 'function') rpcList = (_getRpcListForChain(chainId) || []).slice(); } catch(_) {}
           if (!rpcList || rpcList.length === 0) rpcList = [_getRpcForChain(chainId)];
 
           // ── Explorer URL: getTHExplorerTx covers 40+ chains + custom chains from config ──
@@ -1498,6 +1498,11 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               if (_nonceTaken === null) {
                 try { _nonceTaken = await _w3ReserveNonce(_provider, chainId, fromAddr4); }
                 catch(_ne) { _ne.w3Stage = 'nonce'; throw _ne; }   // already asked every RPC: no point asking them all again
+                if (_w3PreferRpc(rpcList, _ri, _w3NonceRpc[chainId + ':' + String(fromAddr4).toLowerCase()])) {
+                  _rpcUrl = rpcList[_ri];
+                  _provider = _w3MakeProvider(_rpcUrl, chainId);
+                  _wallet = new ethers.Wallet(pk4, _provider);
+                }
               }
               _txBase.nonce = _nonceTaken;
 
@@ -1789,7 +1794,7 @@ function _w3SendFailText(attempts) {
 async function _w3SendEoaTx(pk, chainId, from, txBase, onStatus) {
   var say = function(t) { try { if (onStatus) onStatus(t); } catch(_) {} };
   var rpcList = [];
-  try { if (typeof _getRpcListForChain === 'function') rpcList = _getRpcListForChain(chainId) || []; } catch(_) {}
+  try { if (typeof _getRpcListForChain === 'function') rpcList = (_getRpcListForChain(chainId) || []).slice(); } catch(_) {}
   if (!rpcList.length) rpcList = [_getRpcForChain(chainId)];
   var attempts = [], nonce = null, maybeSent = false, lastErr = null;
   for (var i = 0; i < rpcList.length; i++) {
@@ -1801,6 +1806,10 @@ async function _w3SendEoaTx(pk, chainId, from, txBase, onStatus) {
       if (nonce === null) {
         try { nonce = await _w3ReserveNonce(provider, chainId, from); }
         catch(ne) { ne.w3Stage = 'nonce'; throw ne; }
+        if (_w3PreferRpc(rpcList, i, _w3NonceRpc[chainId + ':' + String(from).toLowerCase()])) {
+          provider = _w3MakeProvider(rpcList[i], chainId);
+          wallet = new ethers.Wallet(pk, provider);
+        }
       }
       base.nonce = nonce;
       say('Sending transaction…');

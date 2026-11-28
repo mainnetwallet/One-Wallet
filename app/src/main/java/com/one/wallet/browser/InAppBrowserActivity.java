@@ -2379,6 +2379,27 @@ public class InAppBrowserActivity extends AppCompatActivity {
         }
     }
 
+    // The wallet page behind the browser signs and sends the dApp's requests: it must keep running while we cover it.
+    @Override protected void onStart() {
+        super.onStart();
+        setWalletPageAwake(true);
+    }
+
+    @Override protected void onStop() {
+        setWalletPageAwake(false);
+        super.onStop();
+    }
+
+    private static void setWalletPageAwake(boolean awake) {
+        final WebView mv = MainActivity.getMainWebView();
+        if (!(mv instanceof com.one.wallet.OneMainWebView)) return;
+        ((com.one.wallet.OneMainWebView) mv).setKeepAwake(awake);
+        // Back on the wallet: the page was never told it was hidden, so send the "you are back" event its refreshes use.
+        if (!awake && mv.getWindowVisibility() == View.VISIBLE) {
+            mv.evaluateJavascript("document.dispatchEvent(new Event('visibilitychange'));", null);
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         sInstance = new WeakReference<>(this);
