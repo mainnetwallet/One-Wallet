@@ -1853,6 +1853,9 @@ function _getBrowserHost() {
 
 // ── Close modal on overlay click ──────────────────────────
 document.getElementById('one-w3-modal-overlay').addEventListener('click', function(e) {
-  if (e.target === this) window._oneW3ModalReject();
+  if (e.target !== this) return;
+  // A second quick tap must not reject the next request just as its sheet appears
+  if (_w3mCurrentReq && Date.now() - (_w3mCurrentReq.shownAt || 0) < 600) return;
+  window._oneW3ModalReject();
 });
 

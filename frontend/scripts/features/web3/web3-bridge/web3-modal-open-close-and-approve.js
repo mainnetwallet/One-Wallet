@@ -65,6 +65,7 @@ function _w3mShowOverlay(opts) {
   });
 
   overlay.classList.add('active');
+  opts.shownAt = Date.now();
   _w3mUpdateQueueUi();
   if (typeof haptic === 'function') try { haptic(); } catch(_) {}
 }
@@ -78,9 +79,22 @@ function _closeModal() {
   _w3mNext(300);
 }
 
+// An approved request is being signed / sent: it can no longer be rejected. After this long without an end the sheet may be
+// closed (so the wallet is never trapped behind it), but the app is still not told "rejected".
+var _W3M_APPROVE_LOCK_MS = 180000;
+var _W3M_MAYBE_SENT_TEXT = 'Already confirmed: it may still be sent. Check your history before trying again.';
+function _w3mNotice(text) { try { if (typeof showToast === 'function') showToast(text, 'info'); } catch(_) {} }
+
 window._oneW3ModalReject = function() {
   if (!_w3mCurrentReq) return;
   var req = _w3mCurrentReq;
+  // Outside tap and the Back button come here too, not only the (disabled) Reject button
+  if (req.approving) {
+    if (Date.now() - req.approving < _W3M_APPROVE_LOCK_MS) { _w3mNotice('Already confirmed. Please wait…'); return; }
+    _closeModal();
+    _w3mNotice(_W3M_MAYBE_SENT_TEXT);
+    return;
+  }
   var rejectBtn = document.getElementById('w3m-btn-reject');
   if (rejectBtn) rejectBtn.disabled = true;
   _closeModal();
@@ -89,15 +103,26 @@ window._oneW3ModalReject = function() {
 };
 
 window._oneW3ModalApprove = async function() {
-  if (!_w3mCurrentReq) return;
+  if (!_w3mCurrentReq || _w3mCurrentReq.approving) return;
   var req = _w3mCurrentReq;
+  req.approving = Date.now();
   var rejectBtn = document.getElementById('w3m-btn-reject');
   if (rejectBtn) rejectBtn.disabled = true;
+  var unlock = setTimeout(function() { if (_w3mCurrentReq === req && rejectBtn) { rejectBtn.disabled = false; rejectBtn.textContent = 'Close'; } }, _W3M_APPROVE_LOCK_MS);
   try { var _raB = document.getElementById('w3m-btn-rejall'); if (_raB) _raB.style.display = 'none'; } catch(_) {}
   try {
     await req.onApprove();
-    _closeModal();
+    clearTimeout(unlock);
+    if (_w3mCurrentReq === req) _closeModal();   // never close another request's sheet
   } catch(err) {
+    clearTimeout(unlock);
+    if (_w3mCurrentReq !== req) {
+      // Its sheet is gone already: answer this request only and leave whatever is on screen now alone
+      if (req.isWc) { try { if (req.onReject) req.onReject(); } catch(_) {} }
+      else { try { OneAndroid.web3Reject(req.reqId, (err && err.message) || 'Transaction failed'); } catch(_) {} }
+      return;
+    }
+    req.approving = 0;
     if (rejectBtn) { rejectBtn.disabled = false; rejectBtn.textContent = 'Reject'; }
     if (_w3mSlider) _w3mSlider.reset();
     var body = document.getElementById('w3m-body');

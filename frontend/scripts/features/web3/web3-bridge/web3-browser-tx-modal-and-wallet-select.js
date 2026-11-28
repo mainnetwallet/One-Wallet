@@ -1,4 +1,5 @@
 'use strict';
+var _w3mSendingId = null; // the native-sheet request that is approved and being signed / sent
 // ── Browser TX modal callbacks ────────────────────────────
 // Called by MainActivity when user taps Confirm in the injected dApp modal
 window._oneModalApproveFromBrowser = async function(reqId) {
@@ -29,6 +30,7 @@ window._oneModalApproveFromBrowser = async function(reqId) {
   // this one (and its "Transaction sent" screen), and two sends at the same time would race for the same nonce.
   // A request that arrives meanwhile waits in the queue and is shown right after.
   _w3mApprovingAt = Date.now();
+  _w3mSendingId = req.reqId;
   if (_isSignOnly) {
     // Dismiss Permit2/sign modal now — BEFORE _resolve() fires so the dApp's follow-up
     // eth_sendTransaction request arrives after _w3mOpen=false and opens a fresh modal.
@@ -58,6 +60,7 @@ window._oneModalApproveFromBrowser = async function(reqId) {
     try { if (window.OneAndroid && OneAndroid.showNotification) OneAndroid.showNotification('Sign Failed ❌', (err.message || 'Unknown error').slice(0, 160)); } catch(_) {}
   } finally {
     _w3mApprovingAt = 0;
+    _w3mSendingId = null;
     // Show the next waiting request (no delay, so a follow-up request shows without lag) — not while this sheet stays open
     if (!_keepOpen) _w3mNext(0);
   }
@@ -67,7 +70,14 @@ window._oneModalApproveFromBrowser = async function(reqId) {
 window._oneModalRejectFromBrowser = function(reqId) {
   // Use == (loose) to handle int/string type edge cases from Java bridge
   // eslint-disable-next-line eqeqeq
-  if (!_w3mCurrentReq || _w3mCurrentReq.reqId != reqId) return;
+  if (!_w3mCurrentReq || _w3mCurrentReq.reqId != reqId) {
+    // "Reject" on a request that was already approved (the sheet gave the buttons back after its 180 s wait): it cannot be
+    // taken back, so say so instead of letting the user believe nothing will be sent
+    if (_w3mSendingId != null && _w3mSendingId == reqId) {
+      try { if (window.OneAndroid && OneAndroid.showNotification) OneAndroid.showNotification('Already confirmed', _W3M_MAYBE_SENT_TEXT); } catch(_) {}
+    }
+    return;
+  }
   var req = _w3mCurrentReq;
   _w3mOpen = false;
   _w3mCurrentReq = null;
@@ -93,7 +103,7 @@ window._oneRejectAllFromBrowser = function(reqId) {
 // Same, from the in-page overlay's "Reject all" button (no native sheet involved).
 window._oneRejectAllWeb3Requests = function() {
   var req = _w3mCurrentReq;
-  if (req) {
+  if (req && !req.approving) {
     var overlay = document.getElementById('one-w3-modal-overlay');
     if (overlay) overlay.classList.remove('active');
     _w3mOpen = false;
@@ -150,7 +160,7 @@ window.oneSetBrowserSelectedWallet = function(address, chainId) {
   // Without this, _w3mOpen stays true and the queue never processes the new request,
   // causing the TX modal to never appear after wallet change.
   // Also covers deselecting the wallet (address null): the open request belongs to the wallet that is going away.
-  if (prevAddress && (!address || address.toLowerCase() !== prevAddress.toLowerCase()) && _w3mOpen && _w3mCurrentReq && !_w3mCurrentReq.isWc) {
+  if (prevAddress && (!address || address.toLowerCase() !== prevAddress.toLowerCase()) && _w3mOpen && _w3mCurrentReq && !_w3mCurrentReq.isWc && !_w3mCurrentReq.approving) {
     var _staleReq = _w3mCurrentReq;
     _w3mOpen = false;
     _w3mCurrentReq = null;
