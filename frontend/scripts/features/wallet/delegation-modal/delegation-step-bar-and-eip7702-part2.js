@@ -398,6 +398,9 @@ async function delDelegateSingle(wallet, delegationAddress, provider, chainId, e
   const signedTx = '0x04' + delBytesToHex(signedEncoded).slice(2);
 
   const sentTxHash = await provider.send('eth_sendRawTransaction', [signedTx]);
+  // The wallet's delegation just changed (set or revoked): forget the cached isDelegated() answer for it,
+  // otherwise the send screen could show the old state for up to 60 s.
+  try { if (typeof clearDelegationCache === 'function') clearDelegationCache(wallet.address); } catch(_) {}
   return { success: true, txHash: sentTxHash };
 }
 
