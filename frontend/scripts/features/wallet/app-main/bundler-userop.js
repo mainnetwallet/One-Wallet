@@ -49,6 +49,11 @@ const _dummyEcdsa = 'a'.repeat(64) + 'b'.repeat(64) + '1b';
 const DUMMY_SIG = buildAbiSig(_dummyEcdsa);
 
 // ── Get nonce via bundler eth_call (avoids public RPC EntryPoint issues) ──
+// Nonce lookup and paymaster sponsoring normally answer in about a second: if they hang, give up after 10 s
+// (was 20 s) so the next option (provider nonce / EOA path) starts sooner.
+const _NONCE_TIMEOUT_MS = 10000;
+const _SPONSOR_TIMEOUT_MS = 10000;
+const _RECEIPT_POLL_MS = 500;
 async function getNonceViaBundler(bundlerUrl, sender) {
   const epIface = new ethers.Interface([
     'function getNonce(address sender, uint192 key) view returns (uint256)'
@@ -57,7 +62,7 @@ async function getNonceViaBundler(bundlerUrl, sender) {
   const result = await bundlerRpc(bundlerUrl, 'eth_call', [
     { to: ENTRYPOINT_V06, data: callData },
     'latest'
-  ]);
+  ], _NONCE_TIMEOUT_MS);
   return BigInt(result);
 }
 
@@ -78,19 +83,37 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, o
     ? (hintGasLimit > _txGasHint ? hintGasLimit : _txGasHint)
     : (_txGasHint > 300000n ? _txGasHint : 300000n);
 
-  // 1. Get nonce
-  let nonce;
-  try {
-    nonce = await getNonceViaBundler(bundlerUrl, sender);
-  } catch(e) {
-    try {
-      const epIface = new ethers.Interface(['function getNonce(address sender, uint192 key) view returns (uint256)']);
-      const ep = new ethers.Contract(ENTRYPOINT_V06, epIface, provider);
-      nonce = await ep.getNonce(sender, 0n);
-    } catch(e2) {
-      throw new Error('getNonce failed: ' + e2.message.slice(0, 80));
-    }
+  // Per-step timing in the console, so a slow send shows exactly which step took the time.
+  const _t0 = Date.now();
+  const _lap = (label) => { try { console.log('[UserOp] ' + label + ' +' + (Date.now() - _t0) + 'ms'); } catch(_) {} };
+
+  // Security: reject zero-address or missing router before any network call
+  if (!txReq.to || txReq.to === '0x0000000000000000000000000000000000000000') {
+    throw new Error('SECURITY: txReq.to is zero/missing — refusing to sign UserOp');
   }
+
+  // 1. Nonce and fee data do not depend on each other: ask for both at the same time.
+  const _fetchNonce = async () => {
+    try {
+      return await getNonceViaBundler(bundlerUrl, sender);
+    } catch(e) {
+      try {
+        const epIface = new ethers.Interface(['function getNonce(address sender, uint192 key) view returns (uint256)']);
+        const ep = new ethers.Contract(ENTRYPOINT_V06, epIface, provider);
+        return await ep.getNonce(sender, 0n);
+      } catch(e2) {
+        throw new Error('getNonce failed: ' + e2.message.slice(0, 80));
+      }
+    }
+  };
+  const _noncePromise = _fetchNonce();
+  const _feePromise = _withRpcFallback(8453, _p => _p.getFeeData(), 5000).catch(() => provider.getFeeData());
+  // If one of them fails while the code is still waiting on the other, the failure must not go unhandled
+  _noncePromise.catch(() => {});
+  _feePromise.catch(() => {});
+
+  let nonce = await _noncePromise;
+  _lap('nonce');
 
   // 2. Build callData — execute(to, value, data)  [selector b61d27f6 — same as Python]
   // LiFi returns value as hex string (e.g. "0x5af3107a4000") — must parse safely
@@ -104,11 +127,6 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, o
     }
   } catch(_) { _txReqValue = 0n; }
 
-  // Security: reject zero-address or missing router before building UserOp
-  if (!txReq.to || txReq.to === '0x0000000000000000000000000000000000000000') {
-    throw new Error('SECURITY: txReq.to is zero/missing — refusing to sign UserOp');
-  }
-
   const callData = buildExecuteCalldata(
     txReq.to,
     _txReqValue,
@@ -116,7 +134,8 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, o
   );
 
   // MAX FEE = baseFee +5% | MAX PRIORITY = baseFee -95% (min 1000000 wei)
-  const feeData = await _withRpcFallback(8453, _p => _p.getFeeData(), 5000).catch(() => provider.getFeeData());
+  const feeData = await _feePromise;
+  _lap('fees');
   let _baseFee, _maxFeePerGas, _maxPriorityFeePerGas;
   if (feeData.maxFeePerGas && feeData.maxPriorityFeePerGas) {
     _baseFee              = feeData.maxFeePerGas - feeData.maxPriorityFeePerGas;
@@ -150,7 +169,8 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, o
   try {
     sponsored = await bundlerRpc(bundlerUrl, 'pm_sponsorUserOperation', [
       userOp, ENTRYPOINT_V06
-    ]);
+    ], _SPONSOR_TIMEOUT_MS);
+    _lap('sponsor');
   } catch(e) {
     const msg = e.message || '';
     const isTransferFailed = msg.includes('TRANSFER_FROM_FAILED') || msg.includes('transfer_from_failed') || msg.includes('-32004');
@@ -225,14 +245,15 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, o
     }
   }
 
-  // 8. Poll for receipt (0.8s interval, default max 24 s)
+  _lap('submitted');
+  // 8. Poll for receipt (0.5s interval, default max 24 s)
   // From here on the UserOp is IN the bundler: whatever goes wrong now, the transaction may still land on-chain.
   // Errors carry userOpSubmitted / opHash so a caller never sends the same transaction a second time.
   const _submitted = (err) => { err.userOpSubmitted = true; err.opHash = opHash; return err; };
   let receipt = null;
   const _pollUntil = Date.now() + _receiptWaitMs;
   while (Date.now() < _pollUntil) {
-    await delay(800);
+    await delay(_RECEIPT_POLL_MS);
     try {
       receipt = await bundlerRpc(bundlerUrl, 'eth_getUserOperationReceipt', [opHash], 8000);
       if (receipt && (receipt.success !== undefined || receipt.receipt)) break;
@@ -240,6 +261,7 @@ async function sendSwapViaUserOp(wallet, txReq, provider, logFn, hintGasLimit, o
     } catch(_) {}
   }
 
+  _lap(receipt ? 'receipt' : 'receipt timeout');
   if (!receipt) throw _submitted(new Error('UserOp receipt timeout (' + Math.round(_receiptWaitMs / 1000) + 's) — opHash: ' + opHash.slice(0,18)));
   if (receipt.success === false) throw _submitted(new Error('UserOp reverted on-chain: ' + (receipt.reason || JSON.stringify(receipt).slice(0,80))));
 

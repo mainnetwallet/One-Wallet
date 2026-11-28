@@ -107,11 +107,28 @@ function goToStep2() {
 // ── EIP-7702 DELEGATION CHECK ──
 // Checks if an address has a delegation set (code starts with 0xef0100)
 const BASE_RPC = 'https://mainnet.base.org'; // kept for legacy references
+// Returns true (delegated), false (not delegated) or null (UNKNOWN: no node gave a usable answer).
+// null is falsy, so callers that only test `if (delegated)` behave exactly as before; callers that decide whether to
+// try sponsorship can tell "could not check" apart from "not delegated".
+// All nodes are asked at the same time and the first usable answer wins (a slow or rate-limited node no longer
+// costs 5 s per attempt). Answers are cached per address for a short time so back-to-back sends skip the lookup.
+const _delegCache = {};
+const _DELEG_TTL_MS = 60000;
+function clearDelegationCache(address) {
+  if (address) delete _delegCache[String(address).toLowerCase()];
+  else for (const k in _delegCache) delete _delegCache[k];
+}
 async function isDelegated(address) {
+  const _key = String(address || '').toLowerCase();
+  const _hit = _delegCache[_key];
+  if (_hit && Date.now() - _hit.t < _DELEG_TTL_MS) return _hit.v;
+
   const _rpcList = typeof buildRpcList === 'function' ? buildRpcList() : ['https://mainnet.base.org'];
-  for (const _rpc of _rpcList) {
+  const _ctls = [];
+  const _askOne = async (_rpc) => {
     // Each RPC gets 5 s: a node that never answers must not hold up the caller (fetch has no timeout of its own)
     const _ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    if (_ctl) _ctls.push(_ctl);
     const _timer = _ctl ? setTimeout(() => { try { _ctl.abort(); } catch(_) {} }, 5000) : null;
     try {
       const res = await fetch(_rpc, {
@@ -121,13 +138,25 @@ async function isDelegated(address) {
         signal: _ctl ? _ctl.signal : undefined
       });
       const data = await res.json();
-      if (_timer) clearTimeout(_timer);
-      // A node that answers with an error (rate limit, bad key) has not told us anything: ask the next one
-      if (!data || data.error || typeof data.result !== 'string') continue;
+      // A node that answers with an error (rate limit, bad key) has not told us anything
+      if (!data || data.error || typeof data.result !== 'string') throw new Error('no usable answer');
       const code = data.result || '0x';
       // EIP-7702 delegation indicator: bytecode starts with 0xef0100 (strict check)
       return code.startsWith('0xef0100') && code.length >= 10;
-    } catch(e) { if (_timer) clearTimeout(_timer); continue; }
+    } finally {
+      if (_timer) clearTimeout(_timer);
+    }
+  };
+
+  let _result = null;
+  try {
+    _result = await Promise.any(_rpcList.map(_askOne));
+  } catch(_) {
+    _result = null;                                   // every node failed: unknown, not "not delegated"
   }
-  return false;
+  // The first answer is in: stop the requests that are still running
+  _ctls.forEach(c => { try { c.abort(); } catch(_) {} });
+
+  if (_result !== null) _delegCache[_key] = { v: _result, t: Date.now() };
+  return _result;
 }

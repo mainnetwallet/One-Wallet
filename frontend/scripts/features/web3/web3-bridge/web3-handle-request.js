@@ -1413,9 +1413,15 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           if (_willSponsor) {
             // Check EIP-7702 delegation before attempting sponsorship
             // Non-delegated wallet → skip to PATH B immediately (avoids AA23 error + delay)
+            // isDelegated() answers true / false / null (null = no node could be asked). "Could not check" is not the
+            // same as "not delegated": try the sponsor anyway. If the wallet is not delegated the paymaster refuses
+            // before anything is sent, and the code below falls back to PATH B with no gas lost.
             var _isDel = false;
+            var _delT0 = Date.now();
             _w3Status(reqId, 'Checking gas sponsorship…');
-            try { _isDel = await isDelegated(fromAddr4); } catch(_) {}
+            try { _isDel = await isDelegated(fromAddr4); } catch(_) { _isDel = null; }
+            console.log('[OneBrowser] delegation check: ' + String(_isDel) + ' in ' + (Date.now() - _delT0) + 'ms');
+            if (_isDel === null) _isDel = true;
             if (!_isDel) {
               console.log('[OneBrowser] Wallet not delegated — skipping sponsor, using OneGas');
             }
