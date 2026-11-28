@@ -374,6 +374,13 @@ public class OneAndroidBridge {
         catch (Exception ignored) { }
     }
 
+    /** How many other requests wait behind the open confirm sheet (drives its "Reject all" button). */
+    @JavascriptInterface
+    public void setTxQueueCount(final String reqIdStr, final int waiting) {
+        try { InAppBrowserActivity.setTxQueueCount(Integer.parseInt(reqIdStr), waiting); }
+        catch (Exception ignored) { }
+    }
+
     @JavascriptInterface
     public boolean isTxModalShowing(final String reqIdStr) {
         try { return InAppBrowserActivity.isTxConfirmShowing(Integer.parseInt(reqIdStr)); }

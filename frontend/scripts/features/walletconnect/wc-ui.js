@@ -55,16 +55,61 @@ function _wcRender(html) {
   if (sh) sh.innerHTML = '<div class="wc-grab"></div>' + html;
 }
 function wcCloseSheet() {
+  // Whatever closes a request / connect / add-network sheet WITHOUT answering it (any code path, not only the buttons)
+  // rejects it: the app must never be left waiting for an answer nobody can give any more. The answering paths mark the
+  // state `_answered` first; a send in progress (busy) is never rejected.
+  var _pend = (!WCUI.busy && WCUI.state && !WCUI.state._answered) ? _wcRejectCurrent() : null;
   var ov = document.getElementById('wc-overlay');
   if (ov) ov.classList.remove('open');
   WCUI.screen = null; WCUI.state = null; WCUI.busy = false;
+  if (_pend) { try { _pend(); } catch (e) {} }
   var next = WCUI.queue.shift();
   if (next) setTimeout(next, 280);
 }
-function _wcEnqueueOrRun(fn) {
-  if (WCUI.screen && WCUI.screen !== 'connecting') { WCUI.queue.push(fn); return; }
+// rejectFn (optional): how to answer this entry with a rejection if the user taps "Reject all" or closes everything.
+function _wcEnqueueOrRun(fn, rejectFn) {
+  if (rejectFn) fn.rejectFn = rejectFn;
+  if (WCUI.screen && WCUI.screen !== 'connecting') { WCUI.queue.push(fn); _wcUpdateRejectAll(); return; }
   fn();
 }
+// Requests that wait for an answer (connect / sign / transaction / add network) behind the sheet that is open now
+function _wcWaitingCount() { return WCUI.queue.filter(function (f) { return f && f.rejectFn; }).length; }
+// "Reject all (N)" under the open request sheet while more than one request is waiting; N counts the open one too.
+function _wcUpdateRejectAll() {
+  var old = document.getElementById('wc-rejall'); if (old && old.parentNode) old.parentNode.removeChild(old);
+  var sh = document.getElementById('wc-sheet'); if (!sh) return;
+  var scr = WCUI.screen;
+  if ((scr !== 'request' && scr !== 'addchain' && scr !== 'connect') || WCUI.busy) return;
+  var n = _wcWaitingCount(); if (n < 1) return;
+  var row = document.createElement('div');
+  row.id = 'wc-rejall'; row.className = 'wc-actions'; row.style.marginTop = '8px';
+  row.innerHTML = '<button class="wc-btn ghost" onclick="WCUI.rejectAll()">Reject all (' + (n + 1) + ')</button>';
+  sh.appendChild(row);
+}
+// How to answer the entry that is on screen with a rejection (null when it is not a request that waits for an answer)
+function _wcRejectCurrent() {
+  var st = WCUI.state; if (!st) return null;
+  if (WCUI.screen === 'request' || WCUI.screen === 'addchain') {
+    var ctx = st.ctx;
+    return function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); };
+  }
+  if (WCUI.screen === 'connect') {
+    var proposal = st.proposal, unsupported = st.info && st.info.missingRequired && st.info.missingRequired.length > 0;
+    return function () { wcRejectProposal(proposal, unsupported); };
+  }
+  return null;
+}
+WCUI.rejectAll = function () {
+  if (WCUI.busy) return;
+  var cur = _wcRejectCurrent();
+  var keep = [], drop = [];
+  WCUI.queue.forEach(function (f) { (f && f.rejectFn ? drop : keep).push(f); });
+  WCUI.queue = keep;                  // screens that are not requests (connected apps, ...) stay queued
+  if (WCUI.state) WCUI.state._answered = true;
+  wcCloseSheet();
+  if (cur) { try { cur(); } catch (e) {} }
+  drop.forEach(function (f) { try { f.rejectFn(); } catch (e) {} });
+};
 // Back button / tap outside: treated as "reject" on the screens that wait for an answer
 function wcUiBack() {
   if (WCUI.busy) return;
@@ -96,7 +141,7 @@ function wcShowConnectSheet(proposal, info) {
     var st = { proposal: proposal, info: info, wallets: all, address: home || (all[0] && all[0].address) || null, picker: false };
     _wcOpen('connect', '', st);
     _wcRenderConnect();
-  });
+  }, function () { wcRejectProposal(proposal, info.missingRequired.length > 0); });
 }
 function _wcRenderConnect() {
   var st = WCUI.state; if (!st) return;
@@ -149,12 +194,14 @@ function _wcRenderConnect() {
     '<div class="wc-actions"><button class="wc-btn ghost" onclick="WCUI.reject()">Reject</button>' +
     '<button id="wc-go" class="wc-btn ' + (vb.level === 'bad' ? 'danger' : 'primary') + '"' + (blocked ? ' disabled' : '') + ' onclick="WCUI.approve()">' +
     (vb.level === 'bad' ? 'Connect anyway' : 'Connect') + '</button></div>');
+  _wcUpdateRejectAll();
 }
 WCUI.togglePicker = function () { if (WCUI.state) { WCUI.state.picker = !WCUI.state.picker; _wcRenderConnect(); } };
 WCUI.pick = function (i) { var st = WCUI.state; if (!st) return; st.address = st.wallets[i].address; st.picker = false; _wcRenderConnect(); };
 WCUI.reject = async function () {
   var st = WCUI.state; if (!st || WCUI.busy) return;
   var unsupported = st.info.missingRequired.length > 0;
+  st._answered = true;
   wcCloseSheet();
   wcRejectProposal(st.proposal, unsupported);
 };
@@ -165,6 +212,7 @@ WCUI.approve = async function () {
   try {
     await wcApproveProposal(st.proposal, st.info, st.address);
     var name = (st.proposal.params.proposer.metadata || {}).name || 'app';
+    st._answered = true;
     WCUI.busy = false; wcCloseSheet();
     _wcToast('Connected to ' + name, 'link');
   } catch (e) {
@@ -187,7 +235,7 @@ function wcShowRequestSheet(ctx) {
     if (WCUI.screen === 'connecting') { WCUI.screen = null; }
     _wcOpen('request', '', { ctx: ctx });
     _wcRenderRequest();
-  });
+  }, function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); });
 }
 function _wcRenderRequest() {
   var ctx = WCUI.state.ctx, peer = ctx.peer || {};
@@ -249,10 +297,11 @@ function _wcRenderRequest() {
     '<div id="wc-err" class="wc-err" style="display:none"></div>' +
     '<div class="wc-actions"><button class="wc-btn ghost" onclick="WCUI.rejectRequest()">Reject</button>' +
     '<button id="wc-go" class="wc-btn ' + (danger ? 'danger' : 'primary') + '" onclick="WCUI.approveRequest()">' + actLabel + '</button></div>');
+  _wcUpdateRejectAll();
 }
 WCUI.rejectRequest = function () {
   var st = WCUI.state; if (!st || WCUI.busy) return;
-  var ctx = st.ctx; wcCloseSheet();
+  var ctx = st.ctx; st._answered = true; wcCloseSheet();
   _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected');
 };
 WCUI.approveRequest = async function () {
@@ -260,9 +309,11 @@ WCUI.approveRequest = async function () {
   var ctx = st.ctx; WCUI.busy = true;
   var b = document.getElementById('wc-go'), orig = b ? b.textContent : '';
   if (b) { b.disabled = true; b.innerHTML = '<span class="wc-spin sm"></span>'; }
+  _wcUpdateRejectAll();
   try {
     var result = await wcExecuteRequest(ctx);
     await _wcRespond(ctx.topic, ctx.id, result);
+    st._answered = true;
     WCUI.busy = false; wcCloseSheet();
     if (ctx.method === 'eth_sendTransaction') _wcToast('Transaction sent: ' + _wcShort(result), 'send');
     else _wcToast('Signed', 'draw');
@@ -271,6 +322,7 @@ WCUI.approveRequest = async function () {
     var msg = String((e && (e.w3Retryable !== undefined ? e.message : (e.shortMessage || e.message))) || e).slice(0, 320);
     var er = document.getElementById('wc-err'); if (er) { er.style.display = 'flex'; er.textContent = msg; }
     if (b) { b.disabled = false; b.textContent = orig || 'Retry'; }
+    _wcUpdateRejectAll();
     // transactions can fail for fixable reasons (gas, balance): keep the sheet so the user can retry or reject
   }
 };
@@ -281,7 +333,7 @@ function wcShowAddChainSheet(ctx, chain) {
     if (WCUI.screen === 'connecting') { WCUI.screen = null; }
     _wcOpen('addchain', '', { ctx: ctx, chain: chain });
     _wcRenderAddChain();
-  });
+  }, function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); });
 }
 function _wcRenderAddChain() {
   var st = WCUI.state; if (!st) return;
@@ -304,10 +356,11 @@ function _wcRenderAddChain() {
     '<div id="wc-err" class="wc-err" style="display:none"></div>' +
     '<div class="wc-actions"><button class="wc-btn ghost" onclick="WCUI.rejectAddChain()">Reject</button>' +
     '<button id="wc-go" class="wc-btn ' + (danger ? 'danger' : 'primary') + '" onclick="WCUI.approveAddChain()">Add network</button></div>');
+  _wcUpdateRejectAll();
 }
 WCUI.rejectAddChain = function () {
   var st = WCUI.state; if (!st || WCUI.busy) return;
-  var ctx = st.ctx; wcCloseSheet();
+  var ctx = st.ctx; st._answered = true; wcCloseSheet();
   _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected');
 };
 WCUI.approveAddChain = async function () {
@@ -316,6 +369,7 @@ WCUI.approveAddChain = async function () {
   var b = document.getElementById('wc-go'); if (b) { b.disabled = true; b.innerHTML = '<span class="wc-spin sm"></span>'; }
   try {
     await wcApplyAddChain(ctx, c);
+    st._answered = true;
     WCUI.busy = false; wcCloseSheet();
     _wcToast('Network added: ' + c.name, 'add_circle');
   } catch (e) {

@@ -25,6 +25,7 @@
     { id: 'txh-overlay',              close: () => typeof closeTxHistory         === 'function' && closeTxHistory()         },
     { id: 'send-confirm-overlay',     isOpen: el => el.style.pointerEvents === 'auto' && el.style.display !== 'none', close: () => typeof closeSendConfirmSheet === 'function' && closeSendConfirmSheet() },
     { id: 'wc-overlay',                close: () => typeof wcUiBack                === 'function' && wcUiBack()                },
+    { id: 'one-w3-modal-overlay',      isOpen: el => el.classList.contains('active'), close: () => typeof window._oneW3ModalReject === 'function' && window._oneW3ModalReject() },
     { id: 'send-qr-modal-overlay',    close: () => typeof closeSendQrScanner     === 'function' && closeSendQrScanner()     },
     { id: 'send-token-sheet',         close: () => typeof closeSendTokenSheet    === 'function' && closeSendTokenSheet()    },
     { id: 'send-overlay',             close: () => typeof closeSendModal         === 'function' && closeSendModal()         },

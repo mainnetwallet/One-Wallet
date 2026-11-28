@@ -1691,6 +1691,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private WebView txConfirmBody;
     private SlideToConfirmView txConfirmSlide;
     private android.widget.Button txConfirmReject;
+    private android.widget.Button txConfirmRejectAll;   // shown while other requests wait behind this one
+    private int txQueuedFor = -1;                         // request id the waiting count below belongs to
+    private int txQueuedN = 0;                            // how many OTHER requests wait behind it
     private TextView txConfirmErr;
     private volatile int txConfirmReqId = -1;
     private volatile boolean txConfirmResult = false; // the sheet is showing "Transaction sent"
@@ -1844,17 +1847,28 @@ public class InAppBrowserActivity extends AppCompatActivity {
         rlp.topMargin = txDp(8);
         sheet.addView(rej, rlp);
 
+        // "Reject all (N)": hidden until the wallet page reports more requests waiting (setTxQueueCount)
+        final android.widget.Button rejAll = txButton("Reject all", 0xFF1D2027, 0xFFF87171);
+        LinearLayout.LayoutParams ralp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(50));
+        ralp.topMargin = txDp(8);
+        rejAll.setVisibility(View.GONE);
+        sheet.addView(rejAll, ralp);
+
         txConfirmSheet = sheet;
         txConfirmSlide = slide;
         txConfirmReject = rej;
+        txConfirmRejectAll = rejAll;
         txConfirmErr = err;
 
         rej.setOnClickListener(v -> rejectNativeTxConfirm());
+        rejAll.setOnClickListener(v -> rejectAllNativeTxConfirm());
         slide.setOnConfirmedListener(() -> {
             WebView mv = MainActivity.getMainWebView();
             if (mv == null) { rejectNativeTxConfirm(); return; }
             rej.setEnabled(false);
             rej.setAlpha(0.4f);
+            refreshTxRejectAll();
             // neutral progress line (the wallet page updates it through setTxStatus); the red text is only for failures
             err.setText("Sending… this can take up to a minute");
             err.setTextColor(0xFF9AA3B2);
@@ -1868,6 +1882,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 slide.reset();
                 rej.setEnabled(true);
                 rej.setAlpha(1f);
+                refreshTxRejectAll();
                 err.setText("Wallet did not respond. Please try again.");
                 err.setTextColor(0xFFF87171);
                 err.setVisibility(View.VISIBLE);
@@ -1879,6 +1894,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         txConfirmOverlay = overlay;
         content.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        refreshTxRejectAll();
         sheet.post(() -> {
             if (txConfirmSheet != sheet) return;
             sheet.setTranslationY(sheet.getHeight());
@@ -1904,9 +1920,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
         final LinearLayout sheet = txConfirmSheet;
         sheet.removeView(txConfirmSlide);
         sheet.removeView(txConfirmReject);
+        if (txConfirmRejectAll != null) sheet.removeView(txConfirmRejectAll);
         sheet.removeView(txConfirmErr);
         txConfirmSlide = null;
         txConfirmReject = null;
+        txConfirmRejectAll = null;
         txConfirmErr = null;
         loadTxBody(txConfirmBody, resultHtml, "");
 
@@ -1941,6 +1959,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         txConfirmSheet = null;
         txConfirmSlide = null;
         txConfirmReject = null;
+        txConfirmRejectAll = null;
         txConfirmErr = null;
         txConfirmResult = false;
         txConfirmReqId = -1;
@@ -1955,6 +1974,45 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (mv == null) return;
         mv.post(() -> mv.evaluateJavascript(
             "(function(){ try { window._oneModalRejectFromBrowser(" + id + "); } catch(e){} })()", null));
+    }
+
+    /**
+     * "Reject all": closes the open sheet and tells the wallet page to answer this request AND every request waiting
+     * behind it with "User rejected" (the dApp is never left waiting).
+     */
+    private void rejectAllNativeTxConfirm() {
+        final int id = txConfirmReqId;
+        final boolean wasResult = txConfirmResult;
+        dismissNativeTxConfirm();
+        if (id < 0 || wasResult) return;
+        WebView mv = MainActivity.getMainWebView();
+        if (mv == null) return;
+        mv.post(() -> mv.evaluateJavascript(
+            "(function(){ try { window._oneRejectAllFromBrowser(" + id + "); } catch(e){} })()", null));
+    }
+
+    /** Shows "Reject all (N)" only while this sheet can still be answered and other requests wait behind it. */
+    private void refreshTxRejectAll() {
+        if (txConfirmRejectAll == null) return;
+        boolean show = txConfirmOverlay != null && !txConfirmResult && txConfirmReqId >= 0
+            && txQueuedFor == txConfirmReqId && txQueuedN > 0
+            && txConfirmReject != null && txConfirmReject.isEnabled();
+        txConfirmRejectAll.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) txConfirmRejectAll.setText("Reject all (" + (txQueuedN + 1) + ")");
+    }
+
+    /**
+     * The wallet page reports how many OTHER requests wait behind the sheet of {@code reqId}; the count is also kept
+     * when the sheet is not built yet. Any thread.
+     */
+    public static void setTxQueueCount(final int reqId, final int waiting) {
+        final InAppBrowserActivity a = sInstance != null ? sInstance.get() : null;
+        if (a == null) return;
+        a.runOnUiThread(() -> {
+            a.txQueuedFor = reqId;
+            a.txQueuedN = waiting;
+            a.refreshTxRejectAll();
+        });
     }
 
     /**
@@ -1974,6 +2032,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 if (a.txConfirmTimeout != null) { a.txConfirmHandler.removeCallbacks(a.txConfirmTimeout); a.txConfirmTimeout = null; }
                 if (a.txConfirmSlide != null) a.txConfirmSlide.reset();
                 if (a.txConfirmReject != null) { a.txConfirmReject.setEnabled(true); a.txConfirmReject.setAlpha(1f); }
+                a.refreshTxRejectAll();
             }
         });
     }
@@ -2341,7 +2400,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        dismissNativeTxConfirm();
+        // A confirmation still open when the browser goes away is rejected (with everything waiting behind it), so the
+        // dApp never waits for an answer nobody can give any more.
+        if (txConfirmOverlay != null) rejectAllNativeTxConfirm(); else dismissNativeTxConfirm();
         saveTabs();
         mPageSeq.clear();
         WebView _mvDestroy = MainActivity.getMainWebView();

@@ -30,7 +30,7 @@ function _openModal(opts) {
       );
       _sentToAndroid = true;
     } catch(_) {}
-    if (_sentToAndroid) return; // modal is in the native sheet; callbacks handle approve/reject
+    if (_sentToAndroid) { _w3mUpdateQueueUi(); return; } // modal is in the native sheet; callbacks handle approve/reject
     // The browser is on screen but the native sheet could not be opened. The built-in overlay below sits in the
     // wallet page behind the browser and could never be tapped, so answer the dApp instead of leaving it hanging.
     _w3mOpen = false;
@@ -62,6 +62,7 @@ function _w3mShowOverlay(opts) {
   });
 
   overlay.classList.add('active');
+  _w3mUpdateQueueUi();
   if (typeof haptic === 'function') try { haptic(); } catch(_) {}
 }
 
@@ -89,6 +90,7 @@ window._oneW3ModalApprove = async function() {
   var req = _w3mCurrentReq;
   var rejectBtn = document.getElementById('w3m-btn-reject');
   if (rejectBtn) rejectBtn.disabled = true;
+  try { var _raB = document.getElementById('w3m-btn-rejall'); if (_raB) _raB.style.display = 'none'; } catch(_) {}
   try {
     await req.onApprove();
     _closeModal();

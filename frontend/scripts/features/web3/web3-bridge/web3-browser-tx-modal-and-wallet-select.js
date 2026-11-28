@@ -76,6 +76,34 @@ window._oneModalRejectFromBrowser = function(reqId) {
   _w3mNext(300);
 };
 
+// "Reject all": the open confirmation AND every request waiting behind it are answered with "User rejected" (the dApp is never
+// left waiting). A request that was already approved and is being sent is not touched. Called by Java (native sheet) with the
+// id of the sheet it just closed.
+window._oneRejectAllFromBrowser = function(reqId) {
+  var req = _w3mCurrentReq;
+  // eslint-disable-next-line eqeqeq
+  if (req && req.reqId == reqId) {
+    _w3mOpen = false;
+    _w3mCurrentReq = null;
+    try { if (req.onReject) req.onReject(); } catch(_) {}
+  }
+  _w3mDrainQueue('User rejected');
+};
+
+// Same, from the in-page overlay's "Reject all" button (no native sheet involved).
+window._oneRejectAllWeb3Requests = function() {
+  var req = _w3mCurrentReq;
+  if (req) {
+    var overlay = document.getElementById('one-w3-modal-overlay');
+    if (overlay) overlay.classList.remove('active');
+    _w3mOpen = false;
+    _w3mCurrentReq = null;
+    try { if (window.OneAndroid) OneAndroid.dismissTxModal(req.reqId); } catch(_) {}
+    try { if (req.onReject) req.onReject(); } catch(_) {}
+  }
+  _w3mDrainQueue('User rejected');
+};
+
 // Called by Java when the tabs behind these requests navigated away or closed. Only those requests
 // are discarded; requests from other tabs stay pending. Nothing is signed or answered.
 window._oneDropBrowserRequests = function(ids) {
@@ -90,6 +118,7 @@ window._oneDropBrowserRequests = function(ids) {
   }
   // A dropped request that is still queued is removed now (nothing left to answer: its tab is gone).
   _w3mQueue = _w3mQueue.filter(function(fn) { return !gone(fn.reqId); });
+  _w3mUpdateQueueUi();
 };
 
 // Fallback: called by Java when InAppBrowserActivity is not open

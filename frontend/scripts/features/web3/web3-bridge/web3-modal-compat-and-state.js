@@ -56,12 +56,28 @@ function _w3mQueuePush(reqId, rejectFn, openFn) {
   openFn.reqId = reqId;
   openFn.rej = rejectFn;
   _w3mQueue.push(openFn);
+  _w3mUpdateQueueUi();
+}
+
+// Tells the open confirmation (native sheet or in-page overlay) how many other requests wait behind it, so it can offer
+// "Reject all" while there is more than one. Safe to call at any time; old APKs without the bridge method are ignored.
+function _w3mUpdateQueueUi() {
+  try {
+    var cur = _w3mCurrentReq, n = _w3mQueue.length;
+    if (cur && window.OneAndroid && OneAndroid.setTxQueueCount) { try { OneAndroid.setTxQueueCount(String(cur.reqId), n); } catch(_) {} }
+    var b = document.getElementById('w3m-btn-rejall');
+    if (b) {
+      if (cur && n > 0 && !_w3mApprovingAt) { b.style.display = ''; b.textContent = 'Reject all (' + (n + 1) + ')'; }
+      else { b.style.display = 'none'; }
+    }
+  } catch(_) {}
 }
 
 // Answers every queued request with `message` and empties the queue (the dApp is never left waiting).
 function _w3mDrainQueue(message) {
   var items = _w3mQueue.splice(0, _w3mQueue.length);
   items.forEach(function(fn) { try { if (fn.rej) fn.rej(message); } catch(_) {} });
+  _w3mUpdateQueueUi();
 }
 
 // Shows the next waiting request, but only when nothing is on screen and no approved request is still being processed.
