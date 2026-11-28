@@ -48,6 +48,8 @@
 var _w3mCurrentReq  = null;  // { reqId, method, params, onApprove, onReject }
 var _w3mQueue       = [];    // pending requests (queue for concurrent)
 var _w3mOpen        = false;
+var _w3mApprovingAt = 0;     // set while an approved request is being signed / broadcast: nothing else may open until it is done
+var _w3mNextTimer   = false; // a waiting request is about to be shown: new arrivals line up behind it
 
 // A request waiting behind the open sheet. `reqId` and `rej` are attached so it can be answered or dropped later.
 function _w3mQueuePush(reqId, rejectFn, openFn) {
@@ -62,11 +64,32 @@ function _w3mDrainQueue(message) {
   items.forEach(function(fn) { try { if (fn.rej) fn.rej(message); } catch(_) {} });
 }
 
+// Shows the next waiting request, but only when nothing is on screen and no approved request is still being processed.
+// Every place that closes a sheet calls this (and only this) to advance the queue, so a sheet can never be opened on top
+// of another one: the one underneath would be replaced and its request would never be answered.
+function _w3mNext(delayMs) {
+  if (_w3mQueue.length === 0) return;
+  var run = function() {
+    _w3mNextTimer = false;
+    if (_w3mQueue.length === 0 || _w3mIsBusy()) return;   // whoever is showing calls this again when it is done
+    var next = _w3mQueue.shift();
+    if (!next) return;
+    try { next(); } catch(e) {
+      try { if (next.rej) next.rej('Could not open the confirmation sheet'); } catch(_) {}
+      _w3mNext(0);
+    }
+  };
+  if (delayMs) { _w3mNextTimer = true; setTimeout(run, delayMs); } else run();
+}
+
 // True while a confirmation is really on screen. _w3mOpen alone is not trusted: if the sheet was closed without the
 // wallet being told (browser/tab closed, sheet replaced, activity restarted, ...) the flag stays true forever and
 // every later request silently waits in _w3mQueue, so no confirm UI ever appears until something resets it (before,
 // only switching to another wallet did). A flag that Java says has no sheet behind it is cleared here.
 function _w3mIsBusy() {
+  if (_w3mNextTimer) return true;
+  // An approved request is still being processed (2 minutes at most, so a hung RPC can never block the sheet for good)
+  if (_w3mApprovingAt && Date.now() - _w3mApprovingAt < 120000) return true;
   if (!_w3mOpen) return false;
   if (!_w3mCurrentReq) { _w3mOpen = false; return false; }
   var req = _w3mCurrentReq;
@@ -114,3 +137,26 @@ function _getSiteIcon(host) {
 // _oneBrowserSelectedAddress: set when user picks a wallet in the in-app browser drawer
 // This ensures signing/tx always uses the wallet the user explicitly connected to the dApp
 window._oneBrowserSelectedAddress = window._oneBrowserSelectedAddress || null;
+
+// ── Nonce of a dApp transaction ───────────────────────────
+// Taken when the user has approved and the transaction is about to be sent (never when the sheet opens), from the chain's
+// pending count. A node can lag a moment behind a transaction this wallet has only just broadcast, so the next nonce this
+// wallet handed out itself is remembered for a short time and wins if it is higher. The site's own nonce is ignored.
+var _w3NonceNext = {};          // 'chainId:0xaddress' -> { n: next free nonce, t: when, prev: the entry it replaced }
+var _W3_NONCE_TTL = 90000;
+async function _w3ReserveNonce(provider, chainId, addr) {
+  var key = chainId + ':' + String(addr).toLowerCase();
+  var pending = Number(await provider.getTransactionCount(addr, 'pending'));
+  if (!isFinite(pending) || pending < 0) throw new Error('Could not read the account transaction count');
+  var rec = _w3NonceNext[key];
+  var n = (rec && Date.now() - rec.t < _W3_NONCE_TTL && rec.n > pending) ? rec.n : pending;
+  _w3NonceNext[key] = { n: n + 1, t: Date.now(), prev: rec || null };
+  return n;
+}
+// The send failed: give the nonce back, so the next transaction does not skip it
+function _w3ReleaseNonce(chainId, addr, nonce) {
+  var key = chainId + ':' + String(addr).toLowerCase();
+  var rec = _w3NonceNext[key];
+  if (!rec || rec.n !== nonce + 1) return;
+  if (rec.prev) _w3NonceNext[key] = rec.prev; else delete _w3NonceNext[key];
+}

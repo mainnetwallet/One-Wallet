@@ -1454,6 +1454,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           // ══════════════════════════════════════════════════════
           var _lastErr = null;
           for (var _ri = 0; _ri < rpcList.length; _ri++) {
+            var _nonceTaken = null;
             try {
               var _rpcUrl  = rpcList[_ri];
               var _provider = window._thMakeProvider
@@ -1470,10 +1471,10 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                 value:   _safeBigInt(txParams.value),
                 chainId: chainId,
               };
-              // Preserve nonce if dApp supplied one
-              if (txParams.nonce !== undefined) {
-                _txBase.nonce = typeof txParams.nonce === 'string' ? parseInt(txParams.nonce, 16) : txParams.nonce;
-              }
+              // Nonce: taken now, at send time (not when the sheet opened), so requests confirmed one after the other each get
+              // the next free nonce. A nonce the site supplies is ignored (like MetaMask): it can be stale or already used.
+              _nonceTaken = await _w3ReserveNonce(_provider, chainId, fromAddr4);
+              _txBase.nonce = _nonceTaken;
 
               // ── Use OneGas.sendWithFallback (EIP-1559 → Legacy fallback, +12% gas buffer) ──
               if (window.OneGas && typeof window.OneGas.sendWithFallback === 'function') {
@@ -1502,6 +1503,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               return;
 
             } catch(_err) {
+              if (_nonceTaken !== null) _w3ReleaseNonce(chainId, fromAddr4, _nonceTaken);
               _lastErr = _err;
               var _msg = (_err.message || '').toLowerCase();
               // Fatal errors — no point retrying next RPC
@@ -1552,14 +1554,18 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
             ? (typeof txP2.nonce === 'string' ? parseInt(txP2.nonce, 16) : txP2.nonce)
             : null;
           if (_stNonce === null) {
-            try {
-              var _rpcSt = (typeof _getRpcListForChain === 'function') ? _getRpcListForChain(chainId) : [_getRpcForChain(chainId)];
-              var _pSt = window._thMakeProvider ? window._thMakeProvider(_rpcSt[0], chainId)
-                : (ethers.JsonRpcProvider
-                    ? new ethers.JsonRpcProvider(_rpcSt[0])
-                    : new ethers.providers.JsonRpcProvider(_rpcSt[0]));
-              _stNonce = await _pSt.getTransactionCount(txP2.from, 'pending');
-            } catch(_) { _stNonce = 0; }
+            // Never sign with a guessed nonce (it used to fall back to 0): try every RPC of the chain, then give up
+            var _rpcSt = (typeof _getRpcListForChain === 'function') ? _getRpcListForChain(chainId) : [_getRpcForChain(chainId)];
+            for (var _si = 0; _si < _rpcSt.length && _stNonce === null; _si++) {
+              try {
+                var _pSt = window._thMakeProvider ? window._thMakeProvider(_rpcSt[_si], chainId)
+                  : (ethers.JsonRpcProvider
+                      ? new ethers.JsonRpcProvider(_rpcSt[_si])
+                      : new ethers.providers.JsonRpcProvider(_rpcSt[_si]));
+                _stNonce = Number(await _pSt.getTransactionCount(txP2.from, 'pending'));
+              } catch(_) { _stNonce = null; }
+            }
+            if (_stNonce === null || !isFinite(_stNonce)) throw new Error('Could not read the account nonce. Please try again.');
           }
           var wallet = new ethers.Wallet(pk5);
           // Use BigInt for ethers v6 compat; ethers v5 also accepts BigInt via shim

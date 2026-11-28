@@ -20,6 +20,10 @@ window._oneModalApproveFromBrowser = async function(reqId) {
   // Fix: mark modal closed FIRST, then sign, then dismiss (which by then has no modal to clear).
   _w3mOpen = false;
   _w3mCurrentReq = null;
+  // The approved request is signed / broadcast now. Until it is done nothing else may open: a second sheet would replace
+  // this one (and its "Transaction sent" screen), and two sends at the same time would race for the same nonce.
+  // A request that arrives meanwhile waits in the queue and is shown right after.
+  _w3mApprovingAt = Date.now();
   if (_isSignOnly) {
     // Dismiss Permit2/sign modal now — BEFORE _resolve() fires so the dApp's follow-up
     // eth_sendTransaction request arrives after _w3mOpen=false and opens a fresh modal.
@@ -28,22 +32,16 @@ window._oneModalApproveFromBrowser = async function(reqId) {
   try {
     await req.onApprove();
     // For eth_sendTransaction: dismissTxModal() is called INSIDE doSendTx after broadcast.
-    // Process queue immediately (no 300ms delay) so follow-up TX modal shows without lag.
-    if (_w3mQueue.length > 0) {
-      var next = _w3mQueue.shift();
-      if (next) next();
-    }
   } catch(err) {
     // On error: always dismiss so the modal doesn't stay stuck (both sign and tx paths)
     try { if (window.OneAndroid) OneAndroid.dismissTxModal(req.reqId); } catch(_) {}
     try { OneAndroid.web3Reject(req.reqId, err.message || 'Transaction failed'); } catch(_) {}
     // Show error notification so user can see what failed
     try { if (window.OneAndroid && OneAndroid.showNotification) OneAndroid.showNotification('Sign Failed ❌', (err.message || 'Unknown error').slice(0, 80)); } catch(_) {}
-
-    if (_w3mQueue.length > 0) {
-      var next = _w3mQueue.shift();
-      if (next) next();
-    }
+  } finally {
+    _w3mApprovingAt = 0;
+    // Show the next waiting request (no delay, so a follow-up request shows without lag)
+    _w3mNext(0);
   }
 };
 
@@ -57,9 +55,7 @@ window._oneModalRejectFromBrowser = function(reqId) {
   _w3mCurrentReq = null;
   // onReject already calls _reject() → web3Reject; don't double-reject
   if (req.onReject) req.onReject();
-  if (_w3mQueue.length > 0) {
-    setTimeout(function() { var next = _w3mQueue.shift(); if (next) next(); }, 300);
-  }
+  _w3mNext(300);
 };
 
 // Called by Java when the tabs behind these requests navigated away or closed. Only those requests

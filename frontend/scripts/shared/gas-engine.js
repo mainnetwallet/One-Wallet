@@ -222,6 +222,8 @@ window.OneGas = (function() {
   async function sendWithFallback(wallet, provider, txBase, onStatus, nonce) {
     // Attach nonce
     if (nonce !== undefined) txBase = { ...txBase, nonce };
+    // A nonce the caller put in txBase itself (dApp transactions reserve theirs) is kept on the legacy retry too
+    const callerFixedNonce = (nonce === undefined && txBase.nonce !== undefined);
 
     // Attach chainId
     if (txBase.chainId === undefined) {
@@ -269,7 +271,7 @@ window.OneGas = (function() {
 
     /* ─── Attempt 2 (or primary on Legacy mode): Legacy ─── */
     
-    if (attempt > 0) {
+    if (attempt > 0 && !callerFixedNonce) {
       try {
         const freshNonce = _ngChainId && typeof _withRpcFallback === 'function'
           ? await _withRpcFallback(_ngChainId, _p => _p.getTransactionCount(wallet.address, 'latest'))

@@ -36,6 +36,7 @@ function _openModal(opts) {
     _w3mOpen = false;
     _w3mCurrentReq = null;
     try { OneAndroid.web3Reject(opts.reqId, 'Could not open the confirmation sheet'); } catch(_) {}
+    _w3mNext(300);
     return;
   }
 
@@ -69,13 +70,8 @@ function _closeModal() {
   _w3mCurrentReq = null;
   var overlay = document.getElementById('one-w3-modal-overlay');
   overlay.classList.remove('active');
-  // Process queue
-  if (_w3mQueue.length > 0) {
-    setTimeout(function() {
-      var next = _w3mQueue.shift();
-      if (next) next();
-    }, 300);
-  }
+  // Show the next waiting request
+  _w3mNext(300);
 }
 
 window._oneW3ModalReject = function() {
