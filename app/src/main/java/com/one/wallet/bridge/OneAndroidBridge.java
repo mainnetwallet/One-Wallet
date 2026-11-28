@@ -336,6 +336,12 @@ public class OneAndroidBridge {
     }
 
     @JavascriptInterface
+    public boolean isTxModalShowing(final String reqIdStr) {
+        try { return InAppBrowserActivity.isTxConfirmShowing(Integer.parseInt(reqIdStr)); }
+        catch (Exception e) { return false; }
+    }
+
+    @JavascriptInterface
     public void dismissTxModal() {
         InAppBrowserActivity.dismissTxModal(-1);
     }

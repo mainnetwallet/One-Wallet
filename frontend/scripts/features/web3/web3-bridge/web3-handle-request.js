@@ -222,9 +222,9 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           } catch(e) { _reject('Could not add network'); }
         };
 
-        if (_w3mOpen) {
+        if (_w3mIsBusy()) {
           (function(_rId,_meth,_bHtml,_doAdd,_rej){
-            _w3mQueue.push(function() { _openModal({ reqId:_rId, method:_meth, actionLabel:'ADD NETWORK', siteHost:_siteHost, bodyHtml:_bHtml, approveLabel:'Add network', onApprove:_doAdd, onReject:function(){ _rej('User rejected'); } }); });
+            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, actionLabel:'ADD NETWORK', siteHost:_siteHost, bodyHtml:_bHtml, approveLabel:'Add network', onApprove:_doAdd, onReject:function(){ _rej('User rejected'); } }); });
           })(reqId, method, bodyHtmlAdd, doAddChain, _reject);
         } else {
           _openModal({ reqId, method, actionLabel: 'ADD NETWORK', siteHost: _siteHost, bodyHtml: bodyHtmlAdd, approveLabel: 'Add network', onApprove: doAddChain, onReject: function(){ _reject('User rejected'); } });
@@ -326,10 +326,10 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           _resolve(sig);
         };
 
-        if (_w3mOpen) {
+        if (_w3mIsBusy()) {
           // Snapshot all closure vars to prevent concurrent-request pollution
           (function(_rId,_meth,_bHtml,_doSign,_rej){
-            _w3mQueue.push(function() { _openModal({ reqId:_rId, method:_meth, title:'Sign Message', actionLabel:'personal_sign', siteHost:_siteHost, bodyHtml:_bHtml, approveLabel:'Sign', onApprove:_doSign, onReject:function(){ _rej('User rejected'); } }); });
+            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, title:'Sign Message', actionLabel:'personal_sign', siteHost:_siteHost, bodyHtml:_bHtml, approveLabel:'Sign', onApprove:_doSign, onReject:function(){ _rej('User rejected'); } }); });
           })(reqId, method, bodyHtml, doSign, _reject);
         } else {
           _openModal({ reqId, method, title: 'Sign Message', actionLabel: 'personal_sign', siteHost: _siteHost, bodyHtml, approveLabel: 'Sign', onApprove: doSign, onReject: function(){ _reject('User rejected'); } });
@@ -383,8 +383,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           _resolve(sig);
         };
 
-        if (_w3mOpen) {
-          _w3mQueue.push(function() { _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, approveLabel: 'Sign', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } }); });
+        if (_w3mIsBusy()) {
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, approveLabel: 'Sign', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } }); });
         } else {
           _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, approveLabel: 'Sign', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } });
         }
@@ -503,8 +503,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           _resolve(sig);
         };
 
-        if (_w3mOpen) {
-          _w3mQueue.push(function() { _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, approveLabel: 'Sign', onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } }); });
+        if (_w3mIsBusy()) {
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, approveLabel: 'Sign', onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } }); });
         } else {
           _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, approveLabel: 'Sign', onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } });
         }
@@ -633,7 +633,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                     _tokSym2 = _pairMeta.sym || null;
                   } else if (typeof fetchTokenInfo === 'function') {
                     // Layer 3: async on-chain decimals() call for unknown tokens
-                    var _onChainInfo = await fetchTokenInfo(txParams.to).catch(function(){ return null; });
+                    var _onChainInfo = await _w3Timeout(Promise.resolve(fetchTokenInfo(txParams.to)), 5000, 'Token lookup').catch(function(){ return null; });
                     if (_onChainInfo && _onChainInfo.decimals != null) {
                       _tokDec  = parseInt(_onChainInfo.decimals);
                       _tokSym2 = _onChainInfo.sym || null;
@@ -693,7 +693,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                     _tfSymResolved = _tfPairMeta.sym || null;
                   } else if (typeof fetchTokenInfo === 'function') {
                     // Layer 3: async on-chain decimals() call
-                    var _tfOnChain = await fetchTokenInfo(txParams.to).catch(function(){ return null; });
+                    var _tfOnChain = await _w3Timeout(Promise.resolve(fetchTokenInfo(txParams.to)), 5000, 'Token lookup').catch(function(){ return null; });
                     if (_tfOnChain && _tfOnChain.decimals != null) {
                       _tfDec = parseInt(_tfOnChain.decimals);
                       _tfSymResolved = _tfOnChain.sym || null;
@@ -1387,8 +1387,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           throw _lastErr || new Error('All RPCs failed for chain ' + chainId);
         };
 
-        if (_w3mOpen) {
-          _w3mQueue.push(function() { _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, approveLabel: 'Confirm & Send', onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } }); });
+        if (_w3mIsBusy()) {
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, approveLabel: 'Confirm & Send', onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } }); });
         } else {
           _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, approveLabel: 'Confirm & Send', onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } });
         }
@@ -1445,8 +1445,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           _resolve(signed);
         };
 
-        if (_w3mOpen) {
-          _w3mQueue.push(function() { _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } }); });
+        if (_w3mIsBusy()) {
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } }); });
         } else {
           _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } });
         }
@@ -1479,7 +1479,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               : (ethers.JsonRpcProvider
                   ? new ethers.JsonRpcProvider(rpcList2[_ri2])
                   : new ethers.providers.JsonRpcProvider({url: rpcList2[_ri2], timeout: 10000}));
-            rpc2Res = await prov2.send(method, params);
+            rpc2Res = await _w3Timeout(prov2.send(method, params), 12000, 'RPC');
             rpc2Done = true;
             break;
           } catch(e) { rpc2Err = e; }
@@ -1500,6 +1500,19 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
 };
 
 // ── Utility ────────────────────────────────────────────────
+// Rejects when `promise` does not settle within `ms`. Used so one slow RPC / lookup can never leave a dApp request
+// (and the dApp's "Preparing transaction" screen) waiting forever.
+function _w3Timeout(promise, ms, label) {
+  var timer;
+  var timeout = new Promise(function(_, reject) {
+    timer = setTimeout(function() { reject(new Error((label || 'Request') + ' timed out')); }, ms);
+  });
+  return Promise.race([promise, timeout]).then(
+    function(v) { clearTimeout(timer); return v; },
+    function(e) { clearTimeout(timer); throw e; }
+  );
+}
+
 function _escHtml(s) {
   if (!s) return '';
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');

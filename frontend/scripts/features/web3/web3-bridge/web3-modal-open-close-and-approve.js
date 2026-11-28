@@ -2,6 +2,7 @@
 // ── Modal open/close ───────────────────────────────────────
 function _openModal(opts) {
   // opts: { reqId, method, title, actionLabel, bodyHtml, siteHost, onApprove, onReject, approveLabel }
+  opts.openedAt = Date.now();
   _w3mCurrentReq = opts;
   _w3mOpen = true;
 
@@ -43,6 +44,12 @@ function _openModal(opts) {
       _sentToAndroid = true;
     } catch(_) {}
     if (_sentToAndroid) return; // modal is in dApp WebView; callbacks handle approve/reject
+    // The browser is on screen but the native sheet could not be opened. The built-in overlay below sits in the
+    // wallet page behind the browser and could never be tapped, so answer the dApp instead of leaving it hanging.
+    _w3mOpen = false;
+    _w3mCurrentReq = null;
+    try { OneAndroid.web3Reject(opts.reqId, 'Could not open the confirmation sheet'); } catch(_) {}
+    return;
   }
 
   // Fallback: show built-in overlay modal (non-browser context)

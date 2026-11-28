@@ -74,8 +74,8 @@ window._oneDropBrowserRequests = function(ids) {
     if (overlay) overlay.classList.remove('active');
     window._oneModalRejectFromBrowser(_w3mCurrentReq.reqId);
   }
-  // A dropped request that is still queued is discarded when its turn comes: Java has no record of
-  // it, so showTxModal answers with another call to this function.
+  // A dropped request that is still queued is removed now (nothing left to answer: its tab is gone).
+  _w3mQueue = _w3mQueue.filter(function(fn) { return !gone(fn.reqId); });
 };
 
 // Fallback: called by Java when InAppBrowserActivity is not open
@@ -139,7 +139,8 @@ window.oneSetBrowserSelectedWallet = function(address, chainId) {
   // dismiss + reject it so the dApp can re-fire with the new wallet address.
   // Without this, _w3mOpen stays true and the queue never processes the new request,
   // causing the TX modal to never appear after wallet change.
-  if (address && prevAddress && address.toLowerCase() !== prevAddress.toLowerCase() && _w3mOpen && _w3mCurrentReq) {
+  // Also covers deselecting the wallet (address null): the open request belongs to the wallet that is going away.
+  if (prevAddress && (!address || address.toLowerCase() !== prevAddress.toLowerCase()) && _w3mOpen && _w3mCurrentReq) {
     var _staleReq = _w3mCurrentReq;
     _w3mOpen = false;
     _w3mCurrentReq = null;
@@ -149,7 +150,7 @@ window.oneSetBrowserSelectedWallet = function(address, chainId) {
     try {
       _staleReq.onReject && _staleReq.onReject('Wallet changed — please try again');
     } catch(_) {}
-    // Drain queue too — queued requests also used the old wallet address
-    _w3mQueue.length = 0;
+    // Drain queue too — queued requests also used the old wallet address (and each one is answered)
+    _w3mDrainQueue('Wallet changed — please try again');
   }
 };
