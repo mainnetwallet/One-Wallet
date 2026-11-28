@@ -8,6 +8,64 @@
 // ══════════════════════════════════════════
 (function () {
 
+  // ── Helpers for the MODAL_MAP entries below ──
+  // Really on screen? (display / visibility / opacity / pointer-events, also through parents)
+  function _shown(el) {
+    try {
+      if (!el || !el.getClientRects().length) return false;
+      var cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' &&
+             parseFloat(cs.opacity || '1') > 0.05 && cs.pointerEvents !== 'none';
+    } catch (_) { return false; }
+  }
+  // Call window[name](...args) if it exists
+  function _call(name) {
+    var f = window[name];
+    if (typeof f !== 'function') return false;
+    f.apply(null, Array.prototype.slice.call(arguments, 1));
+    return true;
+  }
+  function _exc(method) {
+    if (window.EXC && typeof window.EXC[method] === 'function') window.EXC[method]();
+  }
+  // Sheets that build themselves in JS keep their close function inside a closure. Every one of them closes on a
+  // tap of the dim area, so Back taps it. mode: 'remove' / 'hide' = if it is still on screen afterwards, take it
+  // away; 'none' = trust the sheet's own close.
+  function _dismiss(id, mode) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    try { el.click(); } catch (_) {}
+    if (mode === 'none') return;
+    setTimeout(function () {
+      var e2 = document.getElementById(id);
+      if (!e2 || !_shown(e2)) return;
+      if (mode === 'hide') e2.style.display = 'none';
+      else if (e2.parentNode) e2.parentNode.removeChild(e2);
+    }, 450);
+  }
+  // Drawers with two levels (group list -> key list): Back first goes up one level, then closes the drawer
+  function _cwBack() {
+    if (typeof _cwExpandedGroupId !== 'undefined' && _cwExpandedGroupId && typeof cwDrawerGoBack === 'function') cwDrawerGoBack();
+    else _call('closeConnectedWalletsDrawer');
+  }
+  function _delBack() {
+    if (typeof _delExpandedGroupId !== 'undefined' && _delExpandedGroupId && typeof _delGoBack === 'function') _delGoBack();
+    else _call('closeDelGroupDrawer');
+  }
+  function _swapDrawerBack() {
+    if (typeof _swapWalletDrawerExpandedGroupId !== 'undefined' && _swapWalletDrawerExpandedGroupId && typeof swapWalletDrawerGoBack === 'function') swapWalletDrawerGoBack();
+    else _call('closeSwapWalletDrawer');
+  }
+  function _rpcBack() {
+    if (typeof _rpcDrawerChainId !== 'undefined' && _rpcDrawerChainId && typeof rpcDrawerGoBack === 'function') rpcDrawerGoBack();
+    else _call('closeRpcManager');
+  }
+  // Bridge result screen: only closable once the Done button is there (while the bridge runs, Back is swallowed)
+  function _bsoBack() {
+    var d = document.getElementById('bso-done-btn');
+    if (d && d.style.display !== 'none') _call('_bsoClose');
+  }
+
   const MODAL_MAP = [
     { id: 'receive-overlay',         close: () => typeof closeReceiveModal      === 'function' && closeReceiveModal()      },
     { id: 'addr-list-overlay',        close: () => typeof closeAddrListModal     === 'function' && closeAddrListModal()     },
@@ -39,9 +97,9 @@
     { id: 'hw-group-overlay',         close: () => typeof hwCloseGroupPicker     === 'function' && hwCloseGroupPicker()      },
     { id: 'hw-wallet-overlay',        close: () => typeof hwCloseWalletPicker    === 'function' && hwCloseWalletPicker()     },
     { id: 'token-chart-full-overlay',  close: () => typeof closeTokenChartFull   === 'function' && closeTokenChartFull()   },
-    { id: 'swap-wallet-drawer-overlay', close: () => typeof closeSwapWalletDrawer === 'function' && closeSwapWalletDrawer() },
+    { id: 'swap-wallet-drawer-overlay', close: _swapDrawerBack },
     { id: 'nx-console-modal',            isOpen: el => el.style.display === 'flex', close: () => typeof closeConsoleLogPanel === 'function' && closeConsoleLogPanel() },
-    { id: 'rpc-manager-overlay',          close: () => typeof closeRpcManager         === 'function' && closeRpcManager()         },
+    { id: 'rpc-manager-overlay',          close: _rpcBack },
     { id: 'wgm-delete-sheet',               close: () => { const s = document.getElementById('wgm-delete-sheet'); if (s) { s.classList.remove('open'); if (s.parentNode) s.parentNode.removeChild(s); } } },
     { id: 'sw-settings-modal',            close: () => typeof window.swCloseSettings  === 'function' && window.swCloseSettings()  },
     { id: 'sw-history-modal',             close: () => typeof window.swCloseHistory   === 'function' && window.swCloseHistory()   },
@@ -54,6 +112,50 @@
     { id: 'sup-wallet-picker-overlay',    close: () => typeof window.supCloseWalletPicker === 'function' && window.supCloseWalletPicker() },
     { id: 'th-chain-overlay',             close: () => typeof window.thCloseChainPicker  === 'function' && window.thCloseChainPicker()   },
     { id: 'one-lock-setup',             close: () => typeof oneLock !== 'undefined' && typeof oneLock.closeSetup === 'function' && oneLock.closeSetup(false) },
+    // ── Sheets / drawers / dialogs that the Back button did not close before ──
+    // Swap & Bridge
+    { id: 'sw-token-modal',            close: () => _call('swCloseTokenPicker') },
+    { id: 'sw-wallet-panel-overlay',   close: () => _call('swCloseWalletPanel') },
+    { id: 'br-confirm-modal',          isOpen: el => el.classList.contains('brc-visible'), close: () => _call('brCloseConfirm') },
+    { id: 'sw-success-overlay',        isOpen: el => el.classList.contains('sso-visible'), close: () => _call('_ssoClose') },
+    { id: 'snd-success-overlay',       isOpen: el => el.classList.contains('snd-visible'), close: () => _call('_sndSsoClose') },
+    { id: 'br-success-overlay',        isOpen: el => el.classList.contains('bso-visible'), close: _bsoBack },
+    // Wallet drawers / token manager
+    { id: 'cw-drawer-overlay',         close: _cwBack },
+    { id: 'del-group-drawer-overlay',  close: _delBack },
+    { id: 'br-browser-wallet-overlay', isOpen: _shown, close: () => _call('closeBrowserWalletDrawer') },   // also rejects the dApp's pending connect request
+    { id: 'tm-chain-overlay',          close: () => _call('closeTmChainPicker') },
+    { id: 'tm-chain-contract-overlay', isOpen: _shown, close: () => _dismiss('tm-chain-contract-overlay', 'remove') },
+    { id: 'token-action-sheet',        isOpen: _shown, close: () => _dismiss('token-action-sheet', 'remove') },
+    { id: 'tok-del-sheet',             isOpen: _shown, close: () => _dismiss('tok-del-sheet', 'remove') },
+    { id: 'wdu-rename-overlay',        isOpen: el => el.classList.contains('open'), close: () => _dismiss('wdu-rename-overlay', 'none') },
+    // Transfer Hub / Base Swap Bot / Smart-wallet transfer
+    { id: 'th-wallet-picker-overlay',  isOpen: _shown, close: () => _call('thCloseWalletPicker') },
+    { id: 'bsb-wallet-picker-overlay', isOpen: _shown, close: () => _call('bsbCloseWalletPicker') },
+    { id: 'bsb-sheet-overlay',         isOpen: el => el.classList.contains('bsb-open'), close: () => _call('bsbCloseSheet') },
+    { id: 'manualContractModal',       isOpen: el => el.classList.contains('active'), close: () => _call('closeManualContractModal') },
+    { id: 'wdDeleteModal',             isOpen: el => el.style.display === 'flex', close: () => _call('wdDeleteCancel') },
+    { id: 'cdmOverlay',                isOpen: el => el.style.display === 'block', close: () => _call('cdmClose') },
+    { id: 'th-rpc-log-modal',          isOpen: _shown, close: () => _dismiss('th-rpc-log-modal', 'remove') },
+    // Exchange
+    { id: 'trf-acct-overlay',          isOpen: _shown, close: () => _call('trfCloseAccountPicker') },
+    { id: 'trf-coin-overlay',          isOpen: _shown, close: () => _call('trfCloseCoinPicker') },
+    { id: 'exc-selector-sheet',        isOpen: _shown, close: () => _exc('closeSelector') },
+    { id: 'exc-apisetup-sheet',        isOpen: _shown, close: () => _exc('closeApiSetup') },
+    { id: 'exc-pair-sheet',            isOpen: _shown, close: () => _exc('closePairPicker') },
+    { id: 'exc-conv-picker-sheet',     isOpen: _shown, close: () => _exc('convClosePicker') },
+    { id: 'exc-conv-preview-sheet',    isOpen: _shown, close: () => _exc('convClosePreview') },
+    { id: 'exc-deposit-overlay',       isOpen: _shown, close: () => _call('excDepositCloseBtn') },
+    { id: 'exc-dep-net-overlay',       isOpen: _shown, close: () => _call('excDepositNetModalClose', null, true) },
+    { id: 'exc-dep-tok-overlay',       isOpen: _shown, close: () => _call('excDepTokenModalClose', null, true) },
+    { id: 'exc-withdraw-overlay',      isOpen: _shown, close: () => _call('excWithdrawClose', null, true) },
+    { id: 'exc-wd-net-overlay',        isOpen: _shown, close: () => _call('excWdNetModalClose', null, true) },
+    { id: 'exc-wd-tok-overlay',        isOpen: _shown, close: () => _call('excWdTokModalClose', null, true) },
+    { id: 'fut-lev-sheet',             isOpen: _shown, close: () => _dismiss('fut-lev-sheet', 'remove') },
+    { id: 'fut-pair-sheet',            isOpen: _shown, close: () => _dismiss('fut-pair-sheet', 'hide') },
+    // Clipboard permission dialogs
+    { id: '_pastePermModal',           isOpen: _shown, close: () => _dismiss('_pastePermModal', 'remove') },
+    { id: '_pasteDeniedModal',         isOpen: _shown, close: () => _dismiss('_pasteDeniedModal', 'remove') },
   ];
 
   // Find the topmost open modal by z-index
@@ -74,6 +176,34 @@
       }
     });
     return top;
+  }
+
+  // App lock screen on top? Then Back must not touch the screens behind it.
+  function _isLocked() {
+    var ov = document.getElementById('one-lock-overlay');
+    return !!(ov && _shown(ov));
+  }
+
+  // Steps inside a page (wizards, sub-tabs): Back goes one step back before it leaves the page. true = handled.
+  function _backInPage() {
+    var page = window.currentPage || (typeof currentPage !== 'undefined' ? currentPage : '');
+    // Delegation (EIP-7702): Execute -> Wallets -> Network
+    if (page === 'delegation' && typeof _delCurrentStep !== 'undefined' && _delCurrentStep > 1 && typeof delGoToStep === 'function') {
+      delGoToStep(_delCurrentStep - 1);
+      return true;
+    }
+    // Base Swap Bot wizard (3 steps)
+    if (page === 'base-swap-bot' && typeof window.bsbGoStep === 'function') {
+      for (var n = 3; n > 1; n--) {
+        if (_shown(document.getElementById('bsb-step' + n))) { window.bsbGoStep(n - 1); return true; }
+      }
+    }
+    // Exchange > Transfer tab -> back to Portfolio
+    if (page === 'exchange' && typeof window.trfBack === 'function' && _shown(document.getElementById('exc-panel-transfer'))) {
+      window.trfBack();
+      return true;
+    }
+    return false;
   }
 
   let _suppressing = false;
@@ -107,6 +237,17 @@
   window.addEventListener('popstate', function () {
     if (_suppressing) return;
     _suppressing = true;
+
+    // ── App lock screen: swallow Back (press twice quickly to leave the app) ──
+    if (_isLocked()) {
+      var _nowL = Date.now();
+      history.pushState({ one: true }, '');
+      _suppressing = false;
+      if (window._oneBackPressTime && (_nowL - window._oneBackPressTime) < 500) { _doExitApp(); return; }
+      window._oneBackPressTime = _nowL;
+      if (typeof showToast === 'function') showToast('Press back again to exit', 'exit_to_app');
+      return;
+    }
 
     // ── Token Chart fullscreen back handling ──
     var _tcOverlay = document.getElementById('token-chart-full-overlay');
@@ -151,6 +292,8 @@
     if (modal) {
       // Modal open — close it
       modal.close();
+    } else if (_backInPage()) {
+      // handled: one step back inside the page
     } else {
       // No modal — check page history stack
       if (!window._onePageHistory) window._onePageHistory = ['home'];
