@@ -2,6 +2,7 @@
 // ── Modal open/close ───────────────────────────────────────
 function _openModal(opts) {
   // opts: { reqId, method, title, actionLabel, bodyHtml, siteHost, onApprove, onReject, approveLabel }
+  opts.openedAt = Date.now();
   _w3mCurrentReq = opts;
   _w3mOpen = true;
 

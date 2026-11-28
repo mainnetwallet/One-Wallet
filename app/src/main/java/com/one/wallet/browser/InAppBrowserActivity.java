@@ -1514,6 +1514,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         txConfirmHandler.postDelayed(() -> {
             Web3Pending p = sPending.get(reqId);
             if (p == null || p.acked) return; // answered already, or the user is looking at the sheet
+            if (txConfirmOverlay != null) { armWeb3Watchdog(reqId, method); return; } // queued behind the open sheet
             android.util.Log.w("OneWeb3", "Request #" + reqId + " (" + method + ") got no answer from the wallet");
             rejectFromMain(reqId, "One Wallet did not respond. Please try again.");
             tellWalletToDrop(String.valueOf(reqId));
@@ -1659,9 +1660,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // Approve button. The request id that Approve/Reject act on is the one captured when the
     // sheet was opened, never a value supplied by page JS. The request summary is shown in a
     // JS-disabled WebView whose CSP forbids scripts, frames and navigation.
-    private FrameLayout txConfirmOverlay;
+    private volatile FrameLayout txConfirmOverlay;
     private WebView txConfirmBody;
-    private int txConfirmReqId = -1;
+    private volatile int txConfirmReqId = -1;
     private final android.os.Handler txConfirmHandler =
         new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable txConfirmTimeout;
@@ -1689,7 +1690,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
                                      String bodyHtml, String approveLabel) {
         dismissNativeTxConfirm();
         ViewGroup content = findViewById(android.R.id.content);
-        if (content == null) return;
+        // Not a silent return: the caller answers the dApp when the sheet cannot be built
+        if (content == null) throw new IllegalStateException("no content view for the confirmation sheet");
         txConfirmReqId = reqId;
 
         final FrameLayout overlay = new FrameLayout(this);
@@ -1829,6 +1831,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (mv == null) return;
         mv.post(() -> mv.evaluateJavascript(
             "(function(){ try { window._oneModalRejectFromBrowser(" + id + "); } catch(e){} })()", null));
+    }
+
+    /**
+     * True while the native confirmation sheet for {@code reqId} is on screen. The wallet page asks this so a
+     * confirmation that was closed without the wallet being told does not block every later request (any thread).
+     */
+    public static boolean isTxConfirmShowing(final int reqId) {
+        final InAppBrowserActivity a = sInstance != null ? sInstance.get() : null;
+        return a != null && a.txConfirmOverlay != null && a.txConfirmReqId == reqId;
     }
 
     public static void dismissTxModal() { dismissTxModal(-1); }
@@ -2203,7 +2214,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
             }
         }
         tabs.clear();
-        sInstance = null; // null AFTER WebViews destroyed so pending callbacks don't NPE
+        // null AFTER WebViews destroyed so pending callbacks don't NPE. Only if it is still this instance: a finishing
+        // activity can be destroyed after its replacement resumed, and clearing the new one made the wallet think
+        // no browser was open (the confirmation then went to the wallet page behind the browser, invisible).
+        if (sInstance != null && sInstance.get() == this) sInstance = null;
         super.onDestroy();
     }
 
