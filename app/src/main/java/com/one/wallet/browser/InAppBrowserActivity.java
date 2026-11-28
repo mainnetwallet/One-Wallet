@@ -1704,7 +1704,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
             + "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https: data:; "
             + "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
             + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            + "<style>html,body{margin:0;padding:0;background:transparent}</style>"
+            + "<style>html,body{margin:0;padding:0;background:transparent;scrollbar-width:none}"
+            + "::-webkit-scrollbar{display:none;width:0;height:0}</style>"
             + "</head><body>" + inner + "</body></html>";
         body.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
@@ -1781,6 +1782,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
         bs.setTextZoom(100);
         body.setBackgroundColor(0);
         body.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        body.setVerticalScrollBarEnabled(false);   // no scroll hint on the right while scrolling
+        body.setHorizontalScrollBarEnabled(false);
         body.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest rq) { return true; }
             @Override public void onPageFinished(WebView v, String url) {

@@ -73,7 +73,8 @@ var _W3S_CSS =
   '.w3s .tag{display:inline-block;margin-top:3px;font-size:11px;padding:1px 8px;border-radius:10px;background:rgba(255,255,255,0.07)}' +
   '.w3s .rc{flex-direction:column;align-items:stretch;gap:6px}' +
   '.w3s .code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#0f1115;border-radius:10px;padding:10px 12px;' +
-    'line-height:1.6;color:#c4c9d6;white-space:pre-wrap;word-break:break-all;max-height:190px;overflow-y:auto}' +
+    'line-height:1.6;color:#c4c9d6;white-space:pre-wrap;word-break:break-all;max-height:190px;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;overscroll-behavior:contain}' +
+  '.w3s .code::-webkit-scrollbar{display:none;width:0;height:0}' +
   '.w3s .ck{justify-content:flex-start;align-items:center;gap:10px}' +
   '.w3s .note{display:flex;gap:9px;align-items:flex-start;margin-top:10px;padding:10px 12px;border-radius:14px}' +
   '.w3s .note span{font-size:12px;line-height:1.5}' +
