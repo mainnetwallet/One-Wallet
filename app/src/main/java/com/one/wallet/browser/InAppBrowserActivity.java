@@ -1241,17 +1241,49 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     private void confirmCloseAllTabs() {
         int closable = 0, pinned = 0;
-        for (Tab t : tabs) { if (t.pinned) pinned++; else closable++; }
+        List<String> names = new ArrayList<>();
+        for (Tab t : tabs) {
+            if (t.pinned) { pinned++; continue; }
+            closable++;
+            String u = t.webView != null ? t.webView.getUrl() : null;
+            if (u == null || u.isEmpty()) u = t.url;
+            names.add(extractDomain(u));
+        }
         if (closable == 0) {
             Toast.makeText(this, "Only pinned tabs are open", Toast.LENGTH_SHORT).show();
             return;
         }
-        androidx.appcompat.app.AlertDialog.Builder b = new androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(closable == 1 ? "Close 1 tab?" : "Close " + closable + " tabs?")
-            .setPositiveButton("Close", (d, w) -> closeAllUnpinnedTabs())
-            .setNegativeButton("Cancel", null);
-        if (pinned > 0) b.setMessage("Pinned tabs stay open.");
-        b.show();
+
+        View content = LayoutInflater.from(this).inflate(R.layout.dialog_close_tabs, null);
+        ((TextView) content.findViewById(R.id.closeDlgTitle))
+            .setText(closable == 1 ? "Close 1 tab?" : "Close " + closable + " tabs?");
+        ((TextView) content.findViewById(R.id.closeDlgMessage))
+            .setText(pinned > 0 ? "Pinned tabs stay open." : "A new tab opens afterwards.");
+        StringBuilder list = new StringBuilder();
+        for (int i = 0; i < names.size() && i < 2; i++) {
+            if (i > 0) list.append(", ");
+            list.append(names.get(i));
+        }
+        if (names.size() > 2) list.append(" and ").append(names.size() - 2).append(" more");
+        ((TextView) content.findViewById(R.id.closeDlgTabs)).setText(list.toString());
+        ((TextView) content.findViewById(R.id.closeDlgConfirm)).setText(closable == 1 ? "Close tab" : "Close " + closable + " tabs");
+
+        final androidx.appcompat.app.AlertDialog dialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setView(content)
+            .create();
+        content.findViewById(R.id.closeDlgCancel).setOnClickListener(v -> dialog.dismiss());
+        content.findViewById(R.id.closeDlgConfirm).setOnClickListener(v -> {
+            dialog.dismiss();
+            closeAllUnpinnedTabs();
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int width = Math.min(Math.round(getResources().getDisplayMetrics().widthPixels - 48 * density),
+                Math.round(360 * density));
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            dialog.getWindow().setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private void closeAllUnpinnedTabs() {
