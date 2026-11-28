@@ -26,6 +26,30 @@ function _getWalletLabelForAddress(address) {
   return null;
 }
 
+// ── Which account is connected to the dApp ────────────────
+// The address the user connected (in memory, else the one Java persisted), or null when none is connected yet.
+function _w3ConnectedAddress() {
+  var a = window._oneBrowserSelectedAddress;
+  if (!a) {
+    try {
+      if (window.OneAndroid && OneAndroid.getPersistedBrowserWallet) {
+        var p = OneAndroid.getPersistedBrowserWallet();
+        if (p && /^0x[0-9a-fA-F]{40}$/.test(p)) a = p;
+      }
+    } catch(_) {}
+  }
+  return a || null;
+}
+// True when a dApp names an account other than the connected one (EIP-1193: that account is not authorized).
+// Nothing connected yet => false (unchanged behaviour: the existing reconnect flows keep working).
+function _w3FromNotAuthorized(from) {
+  var c = _w3ConnectedAddress();
+  return !!(c && from && /^0x[0-9a-fA-F]{40}$/.test(from) && String(from).toLowerCase() !== String(c).toLowerCase());
+}
+function _w3RejectUnauthorized(rejectFn) {
+  rejectFn(JSON.stringify({ code: 4100, message: 'The requested account has not been authorized by the user. Reconnect your wallet.' }));
+}
+
 function _getPrivateKeyForAddress(address) {
   // Search all wallet groups for the given address.
   // If _oneBrowserSelectedAddress is set and matches, use it (fast path).

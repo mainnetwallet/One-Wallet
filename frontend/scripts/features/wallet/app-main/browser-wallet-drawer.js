@@ -126,17 +126,7 @@ function _renderBrowserWalletDrawer() {
 function brBwdSelectWallet(address) {
   if (!address) return;
 
-  // 1. Store as the active browser wallet
-  window._oneBrowserSelectedAddress = address;
-
-  // 2. Notify Android → sets _oneBrowserSelectedAddress in main wallet JS for signing
-  try {
-    if (typeof OneAndroid !== 'undefined' && OneAndroid.web3SetSelectedWallet) {
-      OneAndroid.web3SetSelectedWallet(address);
-    }
-  } catch(_) {}
-
-  // 3. Get chainId directly from Java InAppBrowserActivity — single source of truth
+  // 1. Get chainId directly from Java InAppBrowserActivity — single source of truth
   var chainId = '0x1';
   try {
     if (typeof OneAndroid !== 'undefined' && OneAndroid.getSelectedBrowserChainId) {
@@ -147,8 +137,21 @@ function brBwdSelectWallet(address) {
 
   console.log('[OneWallet] brBwdSelectWallet addr=' + address + ' chain=' + chainId);
 
-  // 3b. Sync _oneBrowserChainId so signing always uses the correct chain
-  window._oneBrowserChainId = chainId;
+  // 2. Store as the active browser wallet. This goes through oneSetBrowserSelectedWallet (not a plain assignment)
+  // so a confirmation still open for the PREVIOUS wallet is rejected, and _oneBrowserChainId is synced too.
+  if (typeof window.oneSetBrowserSelectedWallet === 'function') {
+    window.oneSetBrowserSelectedWallet(address, chainId);
+  } else {
+    window._oneBrowserSelectedAddress = address;
+    window._oneBrowserChainId = chainId;
+  }
+
+  // 3. Notify Android (keeps the Java side in step)
+  try {
+    if (typeof OneAndroid !== 'undefined' && OneAndroid.web3SetSelectedWallet) {
+      OneAndroid.web3SetSelectedWallet(address);
+    }
+  } catch(_) {}
 
   // 4. Update window.ethereum state FIRST — dApp needs chain before resolve
   try { OneAndroid.web3UpdateAccount(JSON.stringify([address]), chainId); } catch(_) {}

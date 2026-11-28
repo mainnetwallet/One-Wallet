@@ -128,8 +128,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           } catch(_) { _swKnown = true; } // fail-open
           if (!_swKnown) {
             // Reject with EIP-3326 code 4902 — chain not added
-            try { OneAndroid.web3Reject(reqId, JSON.stringify({code:4902,message:'Chain ' + newChainIdHex + ' not added in One Wallet. Add it first.'})); } catch(_) {}
-            _reject('Chain ' + newChainIdHex + ' not added in One Wallet');
+            // EIP-3326: the page turns this JSON into an Error with .code = 4902 (see _oneW3Reject)
+            _reject(JSON.stringify({code:4902,message:'Chain ' + newChainIdHex + ' not added in One Wallet. Add it first.'}));
             break;
           }
           try {
@@ -361,6 +361,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         if (!fromAddr || !/^0x[0-9a-fA-F]{40}$/.test(fromAddr)) {
           fromAddr = window._oneBrowserSelectedAddress || null;
         }
+        if (_w3FromNotAuthorized(fromAddr)) { _w3RejectUnauthorized(_reject); break; }
         var pk = _getPrivateKeyForAddress(fromAddr);
         if (!pk) { _reject('Wallet not found: ' + fromAddr); break; }
 
@@ -424,6 +425,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         if (!fromAddr2 || !/^0x[0-9a-fA-F]{40}$/.test(fromAddr2)) {
           fromAddr2 = window._oneBrowserSelectedAddress || null;
         }
+        if (_w3FromNotAuthorized(fromAddr2)) { _w3RejectUnauthorized(_reject); break; }
         var pk2 = _getPrivateKeyForAddress(fromAddr2);
         if (!pk2) { _reject('Wallet not found: ' + fromAddr2); break; }
 
@@ -479,6 +481,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         if (!fromAddr3 || !/^0x[0-9a-fA-F]{40}$/.test(fromAddr3)) {
           fromAddr3 = window._oneBrowserSelectedAddress || null;
         }
+        if (_w3FromNotAuthorized(fromAddr3)) { _w3RejectUnauthorized(_reject); break; }
         var typedData = (typeof typedDataRaw === 'string') ? JSON.parse(typedDataRaw) : typedDataRaw;
         var pk3 = _getPrivateKeyForAddress(fromAddr3);
         if (!pk3) { _reject('Wallet not found: ' + fromAddr3); break; }
@@ -688,6 +691,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
             }
           } catch(_) {}
         }
+        if (_w3FromNotAuthorized(fromAddr4)) { _w3RejectUnauthorized(_reject); break; }
         var pk4 = _getPrivateKeyForAddress(fromAddr4);
         if (!pk4 && window._oneBrowserSelectedAddress) {
           // Retry with the currently connected browser wallet address
@@ -1561,6 +1565,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         if (!txP2.from || !/^0x[0-9a-fA-F]{40}$/.test(txP2.from)) {
           txP2.from = window._oneBrowserSelectedAddress || null;
         }
+        if (_w3FromNotAuthorized(txP2.from)) { _w3RejectUnauthorized(_reject); break; }
         var pk5 = _getPrivateKeyForAddress(txP2.from);
         if (!pk5 && window._oneBrowserSelectedAddress) {
           txP2.from = window._oneBrowserSelectedAddress;

@@ -128,6 +128,8 @@ window.oneSetBrowserSelectedWallet = function(address, chainId) {
     try {
       if (window.OneAndroid) OneAndroid.dismissTxModal(_staleReq.reqId);
     } catch(_) {}
+    // A request is answered only once: give the dApp the real reason first, then let the request clean up after itself.
+    try { OneAndroid.web3Reject(_staleReq.reqId, 'Wallet changed — please try again'); } catch(_) {}
     try {
       _staleReq.onReject && _staleReq.onReject('Wallet changed — please try again');
     } catch(_) {}

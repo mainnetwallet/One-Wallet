@@ -432,7 +432,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
         "    var p = window._oneW3Pending[reqId];\n" +
         "    if (!p) return;\n" +
         "    delete window._oneW3Pending[reqId];\n" +
-        "    p.reject(new Error(msg || 'User rejected'));\n" +
+        "    var m = msg, code;\n" +
+        "    if (typeof m === 'string' && m.charAt(0) === '{') { try { var o = JSON.parse(m); if (o && typeof o === 'object') { if (typeof o.code === 'number') code = o.code; if (o.message) m = String(o.message); } } catch(e) {} }\n" +
+        "    if (code === undefined && (!m || /^user rejected/i.test(m))) code = 4001;\n" +
+        "    var err = new Error(m || 'User rejected'); if (code !== undefined) err.code = code;\n" +
+        "    p.reject(err);\n" +
         "  };\n" +
         "  var _listeners = {};\n" +
         "  function _emit(event, data) {\n" +
@@ -445,7 +449,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         "  function _request(method, params) {\n" +
         "    return new Promise(function(resolve, reject) {\n" +
         "      var id = (window._oneW3ReqCounter = (window._oneW3ReqCounter||0)+1);\n" +
-        "      window._oneW3Pending[id] = {resolve: resolve, reject: reject};\n" +
+        "      window._oneW3Pending[id] = {resolve: resolve, reject: reject, method: method};\n" +
         "      try {\n" +
         "        window.OneWeb3Bridge.handleRequest(_bridgeToken, id, method, JSON.stringify(params || []));\n" +
         "      } catch(e) {\n" +
@@ -489,6 +493,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
         "    isConnected: function(){ return _connected; },\n" +
         "    enable: function(){ return provider.request({method:'eth_requestAccounts'}); },\n" +
         "    _updateState: function(accounts, chainId) {\n" +
+        "      // Accept an array (or a JSON array string). Anything else is ignored: it must never clear the accounts.\n" +
+        "      if (accounts == null) accounts = [];\n" +
+        "      if (typeof accounts === 'string') { try { accounts = JSON.parse(accounts); } catch(e) { return; } }\n" +
+        "      if (!Array.isArray(accounts)) return;\n" +
         "      var prevA=_accounts.slice(), prevC=_chainId;\n" +
         "      _accounts.length=0; (accounts||[]).forEach(function(a){_accounts.push(a);}); provider._accounts=_accounts;\n" +
         "      _chainId = chainId||'0x1'; _connected = _accounts.length>0; provider._isConnected=_connected;\n" +
@@ -1622,11 +1630,23 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (a == null) return;
         WebView wv = a.activeWebView();
         if (wv == null) return;
-        String safeAccounts = accountsJson == null ? "[]"
-            : accountsJson.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$");
+        // Rebuilt from validated addresses only, and passed as an ARRAY (a string made _updateState throw
+        // after it had already emptied the account list).
+        StringBuilder accts = new StringBuilder("[");
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(accountsJson == null ? "[]" : accountsJson);
+            for (int i = 0; i < arr.length(); i++) {
+                String addr = arr.optString(i, "");
+                if (!isValidAddress(addr)) continue;
+                if (accts.length() > 1) accts.append(',');
+                accts.append('"').append(addr).append('"');
+            }
+        } catch (Exception ignored) { /* malformed -> empty list */ }
+        accts.append(']');
+        final String safeAccounts = accts.toString();
         String safeChain = jsStr(isValidChainId(chainId) ? chainId : "0x1");
         wv.post(() -> wv.evaluateJavascript(
-            "window.ethereum && window.ethereum._updateState(`" + safeAccounts + "`, " + safeChain + ");", null));
+            "window.ethereum && window.ethereum._updateState(" + safeAccounts + ", " + safeChain + ");", null));
     }
 
     public static void injectTxModal(final int reqId, final String actionLabel, final String siteHost,
@@ -2863,7 +2883,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             "window.ethereum&&window.ethereum._updateState([\"" + safeAddrDQ + "\"],\"" + safeChainDQ + "\");", null);
                         // Resolve any dApp-side pending promises for eth_requestAccounts
                         dApp.evaluateJavascript(
-                            "(function(){var p=window._oneW3Pending||{};Object.keys(p).forEach(function(id){try{p[id].resolve([\"" + safeAddrDQ + "\"]);}catch(_){}delete p[id];});})()", null);
+                            "(function(){var p=window._oneW3Pending||{};Object.keys(p).forEach(function(id){if(!p[id]||p[id].method!=='eth_requestAccounts')return;try{p[id].resolve([\"" + safeAddrDQ + "\"]);}catch(_){}delete p[id];});})()", null);
                     });
                 }
                 WebView mv = MainActivity.getMainWebView();
