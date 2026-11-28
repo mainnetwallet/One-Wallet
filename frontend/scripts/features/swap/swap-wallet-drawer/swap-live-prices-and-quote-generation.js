@@ -160,7 +160,17 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
     } catch(_) {}
     // 5. Stablecoins always = $1
     const sym = (token.sym || '').toUpperCase();
-    if (!_symOk) return 0;   // unverified contract token: no ticker-based $1 / CoinGecko-id guess
+    if (!_symOk) {
+      // Unverified contract token: no ticker-based $1 / CoinGecko-id guess. Price it only by its own
+      // contract on the swap network's chain (DexScreener pair whose base token is exactly this contract).
+      try {
+        if (typeof _fetchPriceByContract === 'function') {
+          const cd = await _fetchPriceByContract({ contract: token.contract, chainId: SW.network && SW.network.chainId });
+          if (cd && cd.usd > 0) return cd.usd;
+        }
+      } catch(_) {}
+      return 0;
+    }
     if (/^(USDC|USDT|DAI|BUSD|TUSD|USDP|GUSD|FRAX|LUSD|CRVUSD|PYUSD)$/.test(sym)) return 1;
     // 6. CoinGecko fallback (no CORS issues, works for all chains)
     const cgId = token.cgId || sym.toLowerCase();
