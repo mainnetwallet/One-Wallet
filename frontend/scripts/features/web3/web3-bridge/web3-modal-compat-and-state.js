@@ -67,7 +67,7 @@ function _w3mUpdateQueueUi() {
     if (cur && window.OneAndroid && OneAndroid.setTxQueueCount) { try { OneAndroid.setTxQueueCount(String(cur.reqId), n); } catch(_) {} }
     var b = document.getElementById('w3m-btn-rejall');
     if (b) {
-      if (cur && n > 0 && !_w3mApprovingAt) { b.style.display = ''; b.textContent = 'Reject all (' + (n + 1) + ')'; }
+      if (cur && n > 0 && !_w3mApprovingAt && !cur.approving) { b.style.display = ''; b.textContent = 'Reject all (' + (n + 1) + ')'; }
       else { b.style.display = 'none'; }
     }
   } catch(_) {}
@@ -112,25 +112,39 @@ function _w3mIsBusy() {
   if (!_w3mOpen) return false;
   if (!_w3mCurrentReq) { _w3mOpen = false; return false; }
   var req = _w3mCurrentReq;
+  if (req.approving && Date.now() - req.approving < 180000) return true; // being signed / sent in the in-page overlay
   if (Date.now() - (req.openedAt || 0) < 2500) return true; // the sheet may still be opening
   var showing = true; // unknown => assume it is showing (never break a real confirmation)
+  var browserGone = false;
   try {
     var browserOpen = !req.inPage && !!(window.OneAndroid && OneAndroid.isBrowserOpen && OneAndroid.isBrowserOpen());
     if (browserOpen) {
       if (OneAndroid.isTxModalShowing) showing = !!OneAndroid.isTxModalShowing(String(req.reqId));
     } else {
+      browserGone = !req.inPage;
       var ov = document.getElementById('one-w3-modal-overlay');
       showing = !!(ov && ov.classList.contains('active'));
     }
   } catch(_) { showing = true; }
-  if (showing) return true;
+  if (showing) { req.goneAt = 0; return true; }
+  // The native sheet closes first and its "rejected" message reaches this page a moment later. A request arriving in
+  // between must not treat the sheet as lost (that rejected every waiting request): wait before concluding it is.
+  if (!req.goneAt) {
+    req.goneAt = Date.now();
+    setTimeout(function() { if (_w3mCurrentReq === req && !_w3mIsBusy()) _w3mNext(0); }, 1600);
+    return true;
+  }
+  if (Date.now() - req.goneAt < 1500) return true;
   console.warn('[OneWeb3] confirmation for request ' + req.reqId + ' is not on screen; clearing stale modal state');
   _w3mOpen = false;
   _w3mCurrentReq = null;
   try { OneAndroid.dismissTxModal(req.reqId); } catch(_) {}
   try { OneAndroid.web3Reject(req.reqId, 'The confirmation was closed. Please try again.'); } catch(_) {}
   if (req.isWc) { try { if (req.onReject) req.onReject(); } catch(_) {} }   // WalletConnect: answer the app through its own channel
-  _w3mDrainQueue('The confirmation was closed. Please try again.');
+  // The whole browser is gone: its waiting requests go with it. Otherwise only this sheet was lost, and the waiting
+  // requests are still shown one after the other.
+  if (browserGone) _w3mDrainQueue('The confirmation was closed. Please try again.', true);
+  if (_w3mQueue.length) { _w3mNext(1); return true; }
   return false;
 }
 

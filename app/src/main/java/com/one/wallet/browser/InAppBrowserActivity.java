@@ -1697,6 +1697,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private TextView txConfirmErr;
     private volatile int txConfirmReqId = -1;
     private volatile boolean txConfirmResult = false; // the sheet is showing "Transaction sent"
+    private boolean txConfirmSending = false;          // confirmed: being signed / sent, cannot be rejected any more
+    private long txConfirmShownAt = 0L;                // elapsedRealtime when the open sheet appeared
+    private static final long TX_OUTSIDE_TAP_GUARD_MS = 600L;
     private final android.os.Handler txConfirmHandler =
         new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable txConfirmTimeout;
@@ -1762,7 +1765,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
         overlay.setClickable(true);
         overlay.setFocusable(true);
         overlay.setElevation(txDp(64));
-        overlay.setOnClickListener(v -> rejectNativeTxConfirm());
+        txConfirmShownAt = android.os.SystemClock.elapsedRealtime();
+        overlay.setOnClickListener(v -> {
+            // a second quick tap must not reject the next request just as its sheet appears
+            if (android.os.SystemClock.elapsedRealtime() - txConfirmShownAt < TX_OUTSIDE_TAP_GUARD_MS) return;
+            closeTxConfirmByUser();
+        });
 
         final LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -1866,6 +1874,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         slide.setOnConfirmedListener(() -> {
             WebView mv = MainActivity.getMainWebView();
             if (mv == null) { rejectNativeTxConfirm(); return; }
+            txConfirmSending = true;
             rej.setEnabled(false);
             rej.setAlpha(0.4f);
             refreshTxRejectAll();
@@ -1879,6 +1888,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
             if (txConfirmTimeout != null) txConfirmHandler.removeCallbacks(txConfirmTimeout);
             txConfirmTimeout = () -> {
                 // no answer from the wallet: put the control back so the user can slide again
+                txConfirmSending = false;
                 slide.reset();
                 rej.setEnabled(true);
                 rej.setAlpha(1f);
@@ -1917,6 +1927,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (txConfirmOverlay == null || txConfirmReqId != reqId || txConfirmSheet == null || txConfirmResult) return;
         if (txConfirmTimeout != null) { txConfirmHandler.removeCallbacks(txConfirmTimeout); txConfirmTimeout = null; }
         txConfirmResult = true;
+        txConfirmSending = false;
         final LinearLayout sheet = txConfirmSheet;
         sheet.removeView(txConfirmSlide);
         sheet.removeView(txConfirmReject);
@@ -1962,7 +1973,20 @@ public class InAppBrowserActivity extends AppCompatActivity {
         txConfirmRejectAll = null;
         txConfirmErr = null;
         txConfirmResult = false;
+        txConfirmSending = false;
         txConfirmReqId = -1;
+    }
+
+    /**
+     * Outside tap or Back on the open sheet. Once confirmed, the request is being signed / sent and closing the sheet
+     * would not stop it (it only looked rejected, and hid the requests waiting behind it), so the sheet stays.
+     */
+    private void closeTxConfirmByUser() {
+        if (txConfirmSending) {
+            android.widget.Toast.makeText(this, "Already confirmed. Please wait…", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        rejectNativeTxConfirm();
     }
 
     private void rejectNativeTxConfirm() {
@@ -2029,6 +2053,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
             a.txConfirmErr.setTextColor(isError ? 0xFFF87171 : 0xFF9AA3B2);
             a.txConfirmErr.setVisibility(View.VISIBLE);
             if (isError) {
+                a.txConfirmSending = false;
                 if (a.txConfirmTimeout != null) { a.txConfirmHandler.removeCallbacks(a.txConfirmTimeout); a.txConfirmTimeout = null; }
                 if (a.txConfirmSlide != null) a.txConfirmSlide.reset();
                 if (a.txConfirmReject != null) { a.txConfirmReject.setEnabled(true); a.txConfirmReject.setAlpha(1f); }
@@ -2501,7 +2526,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (txConfirmOverlay != null) { rejectNativeTxConfirm(); return; }
+        if (txConfirmOverlay != null) { closeTxConfirmByUser(); return; }
         if (nativeChainPickerOverlay != null && nativeChainPickerOverlay.getVisibility() == View.VISIBLE) { hideNativeChainPicker(); return; }
         if (nativeWalletDrawerOverlay != null && nativeWalletDrawerOverlay.getVisibility() == View.VISIBLE) { hideNativeWalletDrawer(); return; }
         if (historyOverlay.getVisibility() == View.VISIBLE) { hideHistoryPanel(); return; }
