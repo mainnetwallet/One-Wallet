@@ -1,7 +1,8 @@
 
 'use strict';
 // ── Modal open/close ───────────────────────────────────────
-// opts: { reqId, method, actionLabel, bodyHtml (built by _w3sBody), tone, siteHost, onApprove, onReject, approveLabel }
+// opts: { reqId, method, actionLabel, bodyHtml (built by _w3sBody), tone, siteHost, onApprove, onReject, approveLabel,
+//         inPage (always the in-page overlay), isWc (a WalletConnect request), keepOpenOnError (failed approve: show why, stay open) }
 var _w3mSlider = null; // slide-to-confirm of the in-page overlay
 
 function _openModal(opts) {
@@ -15,8 +16,10 @@ function _openModal(opts) {
   // Only used if InAppBrowserActivity is actually running.
   // If browser was closed (back-press) but request arrived in-flight, isBrowserOpen()
   // returns false and we fall through to the built-in overlay in Main WebView instead.
+  // opts.inPage (WalletConnect): the native sheet only exists for requests the in-app browser itself made (it looks the
+  // request and its site up in its own table), so such a request always uses the in-page overlay - same design.
   var _browserActive = false;
-  try { _browserActive = !!(window.OneAndroid && OneAndroid.isBrowserOpen && OneAndroid.isBrowserOpen()); } catch(_) {}
+  try { _browserActive = !opts.inPage && !!(window.OneAndroid && OneAndroid.isBrowserOpen && OneAndroid.isBrowserOpen()); } catch(_) {}
   if (window.isOneAndroid && window.OneAndroid && _browserActive) {
     var _sentToAndroid = false;
     try {
@@ -99,11 +102,16 @@ window._oneW3ModalApprove = async function() {
     if (_w3mSlider) _w3mSlider.reset();
     var body = document.getElementById('w3m-body');
     if (body) {
+      var oldErr = body.querySelector('.w3m-err'); if (oldErr) oldErr.remove();
       var errDiv = document.createElement('div');
       errDiv.className = 'w3m-err';
       errDiv.textContent = (err && (err.message || err.toString())) || 'Failed';
       body.appendChild(errDiv);
+      try { body.scrollTop = body.scrollHeight; } catch(_) {}
     }
+    // Nothing was sent / signed and the request is still unanswered: keep the sheet so the user can slide again or Reject
+    // (Reject answers the app). Used by WalletConnect requests.
+    if (req.keepOpenOnError) { try { _w3mUpdateQueueUi(); } catch(_) {} return; }
     try { OneAndroid.web3Reject(req.reqId, (err && err.message) || 'Transaction failed'); } catch(_) {}
     _closeModal();
   }

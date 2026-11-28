@@ -18,14 +18,16 @@ Refused on purpose: `javascript:`, `file:`, `intent:`, `data:` and URLs with a `
 - `frontend/vendor/walletconnect.min.js` is an esbuild IIFE exposing `window.OneWC = { Core, WalletKit, buildApprovedNamespaces, getSdkError }`
   (`@reown/walletkit` 1.7.0, `@walletconnect/core` 2.26.1, `@walletconnect/utils` 2.26.1).
 - `scripts/features/walletconnect/wc-engine.js`: init, `wcPair(uri)`, proposal analysis, approve/reject, sessions, request execution.
-- `scripts/features/walletconnect/wc-ui.js`: every sheet (`#wc-overlay` from `html-src/partials/walletconnect.html`): connecting, connect-confirm,
-  sign / transaction request, Connected apps (Settings > Network), Project ID setup.
+- `scripts/features/walletconnect/wc-ui.js`: the management sheets (`#wc-overlay` from `html-src/partials/walletconnect.html`): connecting, connect-confirm,
+  Connected apps (Settings > Network), Project ID setup. It also builds the content of every **request** (sign, typed data, transaction, add network),
+  but does not draw it: requests use the same confirmation sheet as the in-app browser (`_w3sBody` in `web3-confirm-sheet.js`, shown by `_openModal` with
+  `inPage: true`, in the wallet page's overlay), so they look the same (slide to confirm, Reject, Reject all) and share one queue with the browser's requests.
 - **Project ID**: WalletConnect needs a Project ID from <https://cloud.reown.com>. One Wallet ships its own (`WC_DEFAULT_PROJECT_ID` in `wc-engine.js`), so
   users set up nothing. It is a public identifier, not a secret. Keep **Allowed domains** empty in that project (the app runs from `file://`).
   A valid ID saved in `localStorage` (`one_wc_project_id`) wins over the built-in one. Because an ID is always available, the old "Set up WalletConnect"
   sheet (`wcOpenProjectIdSheet`) is no longer shown; the code is kept as a fallback.
 - Supported requests: `personal_sign`, `eth_signTypedData(_v3/_v4)`, `eth_sendTransaction`, `wallet_switchEthereumChain`, `wallet_addEthereumChain`.
-  `eth_sign` and `eth_signTransaction` are refused. Every sign/send shows a sheet; unlimited ERC-20
+  `eth_sign` and `eth_signTransaction` are refused. Every sign/send shows the in-app browser's confirmation sheet (the app's name and the domain check are rows in it; a suspicious domain turns it red and the button reads "... anyway"); unlimited ERC-20
   approvals and `setApprovalForAll` get a red warning. Requests for a chain that is not added in One Wallet are refused.
 - **Transaction history**: every `eth_sendTransaction` the user confirms is saved in `one_tx_history` (Profile > Transaction History, filter "Send") as soon
   as it is broadcast, with the app name in the row details and in the search. A background wait for the receipt flips it to FAILED if it reverts

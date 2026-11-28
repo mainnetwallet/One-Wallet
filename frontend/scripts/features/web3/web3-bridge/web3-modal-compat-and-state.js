@@ -74,9 +74,12 @@ function _w3mUpdateQueueUi() {
 }
 
 // Answers every queued request with `message` and empties the queue (the dApp is never left waiting).
-function _w3mDrainQueue(message) {
+function _w3mDrainQueue(message, keepWc) {
   var items = _w3mQueue.splice(0, _w3mQueue.length);
-  items.forEach(function(fn) { try { if (fn.rej) fn.rej(message); } catch(_) {} });
+  items.forEach(function(fn) {
+    if (keepWc && fn.isWc) { _w3mQueue.push(fn); return; }   // a WalletConnect request belongs to its own session, not to the browser's wallet
+    try { if (fn.rej) fn.rej(message); } catch(_) {}
+  });
   _w3mUpdateQueueUi();
 }
 
@@ -112,7 +115,7 @@ function _w3mIsBusy() {
   if (Date.now() - (req.openedAt || 0) < 2500) return true; // the sheet may still be opening
   var showing = true; // unknown => assume it is showing (never break a real confirmation)
   try {
-    var browserOpen = !!(window.OneAndroid && OneAndroid.isBrowserOpen && OneAndroid.isBrowserOpen());
+    var browserOpen = !req.inPage && !!(window.OneAndroid && OneAndroid.isBrowserOpen && OneAndroid.isBrowserOpen());
     if (browserOpen) {
       if (OneAndroid.isTxModalShowing) showing = !!OneAndroid.isTxModalShowing(String(req.reqId));
     } else {
@@ -126,6 +129,7 @@ function _w3mIsBusy() {
   _w3mCurrentReq = null;
   try { OneAndroid.dismissTxModal(req.reqId); } catch(_) {}
   try { OneAndroid.web3Reject(req.reqId, 'The confirmation was closed. Please try again.'); } catch(_) {}
+  if (req.isWc) { try { if (req.onReject) req.onReject(); } catch(_) {} }   // WalletConnect: answer the app through its own channel
   _w3mDrainQueue('The confirmation was closed. Please try again.');
   return false;
 }

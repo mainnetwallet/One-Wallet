@@ -1,6 +1,9 @@
 // ── WalletConnect sheets ──────────────────────────────────────
-// One bottom-sheet container (#wc-overlay > #wc-sheet) renders every WalletConnect screen:
-// connecting spinner, connect-confirm, sign / transaction request, add network, connected apps, project-id setup.
+// One bottom-sheet container (#wc-overlay > #wc-sheet) renders the WalletConnect management screens:
+// connecting spinner, connect-confirm, connected apps, project-id setup.
+// Requests that ask for an answer (sign, typed data, transaction, add network) do NOT have a sheet of their own: they use
+// the same confirmation sheet as the in-app browser (_w3sBody + _openModal, see section 3 below), so every dApp request
+// looks and behaves the same (slide to confirm, Reject, Reject all) and shares one queue.
 // Engine calls (wc-engine.js): wcApproveProposal, wcRejectProposal, wcExecuteRequest, wcDisconnect ...
 var WCUI = { screen: null, state: null, queue: [], busy: false };
 
@@ -72,27 +75,22 @@ function _wcEnqueueOrRun(fn, rejectFn) {
   if (WCUI.screen && WCUI.screen !== 'connecting') { WCUI.queue.push(fn); _wcUpdateRejectAll(); return; }
   fn();
 }
-// Requests that wait for an answer (connect / sign / transaction / add network) behind the sheet that is open now
+// Connect proposals that wait behind the sheet that is open now
 function _wcWaitingCount() { return WCUI.queue.filter(function (f) { return f && f.rejectFn; }).length; }
-// "Reject all (N)" under the open request sheet while more than one request is waiting; N counts the open one too.
+// "Reject all (N)" under the open connect sheet while more than one proposal is waiting; N counts the open one too.
 function _wcUpdateRejectAll() {
   var old = document.getElementById('wc-rejall'); if (old && old.parentNode) old.parentNode.removeChild(old);
   var sh = document.getElementById('wc-sheet'); if (!sh) return;
-  var scr = WCUI.screen;
-  if ((scr !== 'request' && scr !== 'addchain' && scr !== 'connect') || WCUI.busy) return;
+  if (WCUI.screen !== 'connect' || WCUI.busy) return;
   var n = _wcWaitingCount(); if (n < 1) return;
   var row = document.createElement('div');
   row.id = 'wc-rejall'; row.className = 'wc-actions'; row.style.marginTop = '8px';
   row.innerHTML = '<button class="wc-btn ghost" onclick="WCUI.rejectAll()">Reject all (' + (n + 1) + ')</button>';
   sh.appendChild(row);
 }
-// How to answer the entry that is on screen with a rejection (null when it is not a request that waits for an answer)
+// How to answer the entry that is on screen with a rejection (null when it is not a proposal that waits for an answer)
 function _wcRejectCurrent() {
   var st = WCUI.state; if (!st) return null;
-  if (WCUI.screen === 'request' || WCUI.screen === 'addchain') {
-    var ctx = st.ctx;
-    return function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); };
-  }
   if (WCUI.screen === 'connect') {
     var proposal = st.proposal, unsupported = st.info && st.info.missingRequired && st.info.missingRequired.length > 0;
     return function () { wcRejectProposal(proposal, unsupported); };
@@ -104,18 +102,16 @@ WCUI.rejectAll = function () {
   var cur = _wcRejectCurrent();
   var keep = [], drop = [];
   WCUI.queue.forEach(function (f) { (f && f.rejectFn ? drop : keep).push(f); });
-  WCUI.queue = keep;                  // screens that are not requests (connected apps, ...) stay queued
+  WCUI.queue = keep;                  // screens that are not proposals (connected apps, ...) stay queued
   if (WCUI.state) WCUI.state._answered = true;
   wcCloseSheet();
   if (cur) { try { cur(); } catch (e) {} }
   drop.forEach(function (f) { try { f.rejectFn(); } catch (e) {} });
 };
-// Back button / tap outside: treated as "reject" on the screens that wait for an answer
+// Back button / tap outside: treated as "reject" on the connect screen
 function wcUiBack() {
   if (WCUI.busy) return;
   if (WCUI.screen === 'connect') return WCUI.reject();
-  if (WCUI.screen === 'request') return WCUI.rejectRequest();
-  if (WCUI.screen === 'addchain') return WCUI.rejectAddChain();
   wcCloseSheet();
 }
 
@@ -223,161 +219,149 @@ WCUI.approve = async function () {
   }
 };
 
-// ── 3. Sign / transaction request ──
+// ── 3. Sign / transaction / add-network requests: the in-app browser's confirmation sheet ──
+// The content is built by _w3sBody (web3-confirm-sheet.js) and shown by _openModal (web3-modal-open-close-and-approve.js):
+// hero, site pill, details card, note, slide-to-confirm + Reject, "Reject all (N)", and one queue shared with the in-app
+// browser's own requests. `inPage` keeps it in the wallet page's overlay (the native sheet only knows the browser's requests).
+var _wcReqSeq = 0;
+// Numeric (the Java bridge reads sheet ids as ints) and far above the ids the in-app browser hands out.
+function _wcNextReqId() { _wcReqSeq = (_wcReqSeq + 1) % 99999999; return 2000000000 + _wcReqSeq; }
+
 function _wcDecodeMsg(m) {
   try {
     if (typeof m === 'string' && /^0x([0-9a-fA-F]{2})*$/.test(m)) return new TextDecoder('utf-8', { fatal: false }).decode(ethers.getBytes(m));
   } catch (e) {}
   return String(m);
 }
-function wcShowRequestSheet(ctx) {
-  _wcEnqueueOrRun(function () {
-    if (WCUI.screen === 'connecting') { WCUI.screen = null; }
-    _wcOpen('request', '', { ctx: ctx });
-    _wcRenderRequest();
-  }, function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); });
-}
-function _wcRenderRequest() {
-  var ctx = WCUI.state.ctx, peer = ctx.peer || {};
-  var vb = _wcVerifyBadge(ctx.verified, peer);
-  var title, body = '', warn = '', actLabel = 'Approve';
-  var chainName = (typeof _getChainName === 'function') ? _getChainName(ctx.chainId) : ('Chain ' + ctx.chainId);
-  var wLabel = (typeof _getWalletLabelForAddress === 'function' && _getWalletLabelForAddress(ctx.from)) || 'Wallet';
 
-  var rows = '<div class="wc-row"><span>Wallet</span><b>' + _wcEsc(wLabel) + '</b></div>' +
-             '<div class="wc-row"><span>Network</span><b>' + _wcEsc(chainName) + '</b></div>';
+// The app's name and the WalletConnect domain check as two rows of the details card (+ a red note when it looks like phishing)
+function _wcVerifyRows(ctx) {
+  var peer = ctx.peer || {}, vb = _wcVerifyBadge(ctx.verified, peer), v = ctx.verified;
+  var label = vb.level === 'bad' ? (v && v.isScam ? 'Flagged as malicious' : 'Domain does not match') : (vb.level === 'ok' ? 'Verified' : 'Unverified');
+  return {
+    level: vb.level, warn: vb.warn,
+    rows: [['App', (peer.name || 'App') + ' (app-reported)'], ['Domain check', label, { b: true, c: vb.level === 'bad' ? 'red' : (vb.level === 'ok' ? 'green' : '') }]]
+  };
+}
+
+// Opens `o` = { spec, actionLabel, approveLabel, tone, onApprove } for a WalletConnect request, or queues it behind the one on screen.
+function _wcOpenConfirm(ctx, o) {
+  var peer = ctx.peer || {};
+  var reqId = _wcNextReqId();
+  var rej = function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); };
+  if (typeof _w3sBody !== 'function' || typeof _openModal !== 'function') { rej(); return; }
+  var open = function () {
+    _openModal({
+      reqId: reqId, method: ctx.method, actionLabel: o.actionLabel, siteHost: _wcHost(peer.url) || 'WalletConnect',
+      bodyHtml: _w3sBody(o.spec), tone: o.tone, approveLabel: o.approveLabel,
+      inPage: true, isWc: true, keepOpenOnError: true,
+      onApprove: o.onApprove, onReject: rej
+    });
+  };
+  open.isWc = true;
+  if (typeof _w3mIsBusy === 'function' && _w3mIsBusy()) _w3mQueuePush(reqId, rej, open); else open();
+}
+
+function wcShowRequestSheet(ctx) {
+  var peer = ctx.peer || {};
+  var vr = _wcVerifyRows(ctx), bad = vr.level === 'bad';
+  var chainName = (typeof _getChainName === 'function') ? _getChainName(ctx.chainId) : ('Chain ' + ctx.chainId);
+  var from = [['Wallet', (typeof _w3sWalletValue === 'function') ? _w3sWalletValue(ctx.from) : String(ctx.from || '')]];
+  var spec, tone = 'info', btn = 'Sign', label = ctx.method;
 
   if (ctx.method === 'personal_sign') {
-    title = 'Signature request'; actLabel = 'Sign';
     var a0 = String(ctx.params[0] || ''), a1 = String(ctx.params[1] || '');
     var m = /^0x[0-9a-fA-F]{40}$/.test(a1) ? a0 : (/^0x[0-9a-fA-F]{40}$/.test(a0) ? a1 : a0);
-    body = '<div class="wc-k">Message</div><div class="wc-data">' + _wcEsc(_wcDecodeMsg(m).slice(0, 1500)) + '</div>';
-    warn = 'Signing does not send a transaction or cost gas. Only sign messages you understand.';
+    var msg = _wcDecodeMsg(m);
+    spec = {
+      ic: 'signature', tone: 'info', ttl: 'Sign message', sub: 'Proves you own this wallet. No gas and no transaction.', net: chainName,
+      rows: vr.rows.concat(from, [['Message', msg.slice(0, 1500) + (msg.length > 1500 ? '\n...' : ''), { code: 1 }]]),
+      note: 'Only sign on sites you opened yourself.', nt: 'info'
+    };
   } else if (ctx.method.indexOf('eth_signTypedData') === 0) {
-    title = 'Signature request'; actLabel = 'Sign';
     var typed = {}; try { typed = typeof ctx.params[1] === 'string' ? JSON.parse(ctx.params[1]) : ctx.params[1]; } catch (e) {}
     var dom = (typed && typed.domain) || {};
-    if (dom.name) rows += '<div class="wc-row"><span>Contract</span><b>' + _wcEsc(dom.name) + '</b></div>';
-    if (typed && typed.primaryType) rows += '<div class="wc-row"><span>Type</span><b>' + _wcEsc(typed.primaryType) + '</b></div>';
     var pretty = ''; try { pretty = JSON.stringify((typed && typed.message) || typed, null, 2); } catch (e) { pretty = ''; }
-    body = '<div class="wc-k">Data</div><div class="wc-data">' + _wcEsc(pretty.slice(0, 1500)) + (pretty.length > 1500 ? '\n...' : '') + '</div>';
-    if (/permit|approval|order|seaport/i.test((typed && typed.primaryType) || '')) warn = 'This signature can give another address permission over your tokens. Make sure you trust this app.';
-    else warn = 'Signing does not send a transaction or cost gas. Only sign data you understand.';
+    var perm = /permit|approval|order|seaport/i.test((typed && typed.primaryType) || '');
+    var trows = vr.rows.concat(from);
+    if (dom.name) trows.push(['Contract', String(dom.name)]);
+    if (typed && typed.primaryType) trows.push(['Type', String(typed.primaryType)]);
+    trows.push(['Data', pretty.slice(0, 1500) + (pretty.length > 1500 ? '\n...' : ''), { code: 1 }]);
+    tone = perm ? 'warn' : 'info';
+    spec = {
+      ic: perm ? 'certificate' : 'signature', tone: tone, ttl: 'Sign data', sub: perm ? 'This signature can give permission over your tokens.' : 'No gas and no transaction.', net: chainName,
+      rows: trows,
+      note: perm ? 'This signature can give another address permission over your tokens. Make sure you trust this app.' : 'Only sign data you understand.', nt: perm ? 'warn' : 'info'
+    };
   } else {
-    title = 'Transaction request'; actLabel = 'Confirm';
+    // eth_sendTransaction
     var t = ctx.params[0] || {};
     var sym = (typeof _getChainSymbol === 'function') ? _getChainSymbol(ctx.chainId) : 'ETH';
     var val = (typeof _fmtValue === 'function') ? _fmtValue(t.value, ctx.chainId) : (t.value || '0');
     var data = String(t.data || t.input || '0x');
     var sel = data.length >= 10 ? data.slice(0, 10).toLowerCase() : '';
     var fn = WC_FN_NAMES[sel];
-    rows += '<div class="wc-row"><span>To</span><b class="mono">' + _wcEsc(_wcShort(t.to || 'New contract')) + '</b></div>';
-    if (val !== '0' || data === '0x') rows += '<div class="wc-row"><span>Value</span><b class="hi">' + _wcEsc(val + ' ' + sym) + '</b></div>';
-    if (data !== '0x') rows += '<div class="wc-row"><span>Action</span><b>' + _wcEsc(fn ? fn + '()' : 'Contract call (' + (sel || 'data') + ')') + '</b></div>';
+    var xrows = vr.rows.concat(from);
+    xrows.push(['To', _wcShort(t.to || 'New contract'), { mo: 1 }]);
+    if (val !== '0' || data === '0x') xrows.push(['Value', val + ' ' + sym, { b: true }]);
+    if (data !== '0x') xrows.push(['Action', fn ? fn + '()' : 'Contract call (' + (sel || 'data') + ')']);
+    var note = 'Network fees are paid from your wallet balance.', nt = 'info', ic = data === '0x' ? 'arrow-up-right' : 'code';
     if (sel === '0x095ea7b3' && data.length >= 138) {
       var amt = BigInt('0x' + data.slice(74, 138));
-      rows += '<div class="wc-row"><span>Spender</span><b class="mono">' + _wcEsc(_wcShort('0x' + data.slice(34, 74))) + '</b></div>';
-      if (amt >= (1n << 200n)) warn = 'Unlimited token approval: this lets the spender use ALL of that token in your wallet.';
+      xrows.push(['Spender', _wcShort('0x' + data.slice(34, 74)), { mo: 1 }]);
+      if (amt >= (1n << 200n)) { note = 'Unlimited token approval: this lets the spender use ALL of that token in your wallet.'; nt = 'danger'; ic = 'lock-open'; }
     } else if (sel === '0xa22cb465') {
-      warn = 'This gives the operator access to ALL your NFTs in this collection.';
+      note = 'This gives the operator access to ALL your NFTs in this collection.'; nt = 'danger'; ic = 'lock-open';
     }
-    if (!warn) warn = 'Network fees are paid from your wallet balance.';
+    tone = nt === 'danger' ? 'danger' : 'info';
+    btn = 'Confirm';
+    spec = { ic: ic, tone: tone, ttl: 'Confirm transaction', sub: 'Sent from your wallet when you confirm.', net: chainName, rows: xrows, note: note, nt: nt, fee: 'Network fee is paid from your wallet balance.' };
     // While the user reads the sheet, warm the gas engine so "Confirm" has fewer network calls left.
     try { if (window.OneGas && window.OneGas.prewarm) window.OneGas.prewarm(Number(ctx.chainId), null); } catch (e) {}
+    label = 'SEND TX';
   }
 
-  var danger = vb.level === 'bad' || /ALL|Unlimited|permission/.test(warn);
-  _wcRender(
-    '<div class="wc-head sm">' + _wcDappIcon(peer, 'sm') + '<div class="wc-grow"><div class="wc-h left">' + _wcEsc(title) + '</div>' +
-    '<div class="wc-sub left">' + _wcEsc(peer.name || 'App') + ' · ' + _wcEsc(_wcHost(peer.url)) + '</div></div>' + vb.html + '</div>' +
-    (vb.warn ? '<div class="wc-warn bad"><span class="material-icons-round">warning_amber</span><div>' + _wcEsc(vb.warn) + '</div></div>' : '') +
-    '<div class="wc-card col">' + rows + '</div>' +
-    (body ? '<div class="wc-card col">' + body + '</div>' : '') +
-    '<div class="wc-warn' + (danger ? ' bad' : '') + '"><span class="material-icons-round">' + (danger ? 'warning_amber' : 'info') + '</span><div>' + _wcEsc(warn) + '</div></div>' +
-    '<div id="wc-err" class="wc-err" style="display:none"></div>' +
-    '<div class="wc-actions"><button class="wc-btn ghost" onclick="WCUI.rejectRequest()">Reject</button>' +
-    '<button id="wc-go" class="wc-btn ' + (danger ? 'danger' : 'primary') + '" onclick="WCUI.approveRequest()">' + actLabel + '</button></div>');
-  _wcUpdateRejectAll();
+  // A suspicious domain turns the sheet red and puts the reason first
+  if (bad) { tone = 'danger'; spec.tone = 'danger'; spec.note = vr.warn; spec.nt = 'danger'; btn = (btn === 'Sign' ? 'Sign' : 'Confirm') + ' anyway'; }
+
+  _wcOpenConfirm(ctx, {
+    spec: spec, actionLabel: label, approveLabel: btn, tone: tone,
+    onApprove: async function () {
+      var result;
+      try { result = await wcExecuteRequest(ctx); }
+      catch (e) { throw new Error(String((e && (e.w3Retryable !== undefined ? e.message : (e.shortMessage || e.message))) || e).slice(0, 320)); }
+      await _wcRespond(ctx.topic, ctx.id, result);
+      if (ctx.method === 'eth_sendTransaction') _wcToast('Transaction sent: ' + _wcShort(result), 'send');
+      else _wcToast('Signed', 'draw');
+    }
+  });
 }
-WCUI.rejectRequest = function () {
-  var st = WCUI.state; if (!st || WCUI.busy) return;
-  var ctx = st.ctx; st._answered = true; wcCloseSheet();
-  _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected');
-};
-WCUI.approveRequest = async function () {
-  var st = WCUI.state; if (!st || WCUI.busy) return;
-  var ctx = st.ctx; WCUI.busy = true;
-  var b = document.getElementById('wc-go'), orig = b ? b.textContent : '';
-  if (b) { b.disabled = true; b.innerHTML = '<span class="wc-spin sm"></span>'; }
-  _wcUpdateRejectAll();
-  try {
-    var result = await wcExecuteRequest(ctx);
-    await _wcRespond(ctx.topic, ctx.id, result);
-    st._answered = true;
-    WCUI.busy = false; wcCloseSheet();
-    if (ctx.method === 'eth_sendTransaction') _wcToast('Transaction sent: ' + _wcShort(result), 'send');
-    else _wcToast('Signed', 'draw');
-  } catch (e) {
-    WCUI.busy = false;
-    var msg = String((e && (e.w3Retryable !== undefined ? e.message : (e.shortMessage || e.message))) || e).slice(0, 320);
-    var er = document.getElementById('wc-err'); if (er) { er.style.display = 'flex'; er.textContent = msg; }
-    if (b) { b.disabled = false; b.textContent = orig || 'Retry'; }
-    _wcUpdateRejectAll();
-    // transactions can fail for fixable reasons (gas, balance): keep the sheet so the user can retry or reject
-  }
-};
 
 // ── 4. wallet_addEthereumChain: confirm a network an app wants to add ──
-function wcShowAddChainSheet(ctx, chain) {
-  _wcEnqueueOrRun(function () {
-    if (WCUI.screen === 'connecting') { WCUI.screen = null; }
-    _wcOpen('addchain', '', { ctx: ctx, chain: chain });
-    _wcRenderAddChain();
-  }, function () { _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected'); });
+function wcShowAddChainSheet(ctx, c) {
+  var vr = _wcVerifyRows(ctx), bad = vr.level === 'bad';
+  var rows = vr.rows.concat([
+    ['Name', c.name + ' (app-reported)'],
+    ['Chain ID', String(c.chainId), { mo: 1 }],
+    ['Currency', c.symbol],
+    ['RPC', c.rpcs[0], { mo: 1 }]
+  ]);
+  if (c.rpcs.length > 1) rows.push(['More RPCs', String(c.rpcs.length - 1)]);
+  if (c.explorer) rows.push(['Explorer', c.explorer, { mo: 1 }]);
+  var tone = bad ? 'danger' : 'warn';
+  var spec = {
+    ic: 'plus', tone: tone, ttl: 'Add network', sub: 'Network details come from the app. Only add networks you trust.', net: 'New', rows: rows,
+    note: bad ? vr.warn : 'A bad RPC can show wrong balances and see your wallet address and activity.', nt: bad ? 'danger' : 'warn'
+  };
+  _wcOpenConfirm(ctx, {
+    spec: spec, actionLabel: 'ADD NETWORK', approveLabel: bad ? 'Add network anyway' : 'Add network', tone: tone,
+    onApprove: async function () {
+      try { await wcApplyAddChain(ctx, c); }
+      catch (e) { throw new Error(String((e && e.message) || e).slice(0, 160)); }
+      _wcToast('Network added: ' + c.name, 'add_circle');
+    }
+  });
 }
-function _wcRenderAddChain() {
-  var st = WCUI.state; if (!st) return;
-  var ctx = st.ctx, c = st.chain, peer = ctx.peer || {};
-  var vb = _wcVerifyBadge(ctx.verified, peer);
-  var rows =
-    '<div class="wc-row"><span>Name</span><b>' + _wcEsc(c.name) + '</b></div>' +
-    '<div class="wc-row"><span>Chain ID</span><b class="mono">' + _wcEsc(c.chainId) + '</b></div>' +
-    '<div class="wc-row"><span>Currency</span><b>' + _wcEsc(c.symbol) + '</b></div>' +
-    '<div class="wc-row"><span>RPC</span><b class="mono">' + _wcEsc(c.rpcs[0]) + '</b></div>' +
-    (c.rpcs.length > 1 ? '<div class="wc-row"><span>More RPCs</span><b>' + (c.rpcs.length - 1) + '</b></div>' : '') +
-    (c.explorer ? '<div class="wc-row"><span>Explorer</span><b class="mono">' + _wcEsc(c.explorer) + '</b></div>' : '');
-  var danger = vb.level === 'bad';
-  _wcRender(
-    '<div class="wc-head sm">' + _wcDappIcon(peer, 'sm') + '<div class="wc-grow"><div class="wc-h left">Add network</div>' +
-    '<div class="wc-sub left">' + _wcEsc(peer.name || 'App') + ' · ' + _wcEsc(_wcHost(peer.url)) + '</div></div>' + vb.html + '</div>' +
-    (vb.warn ? '<div class="wc-warn bad"><span class="material-icons-round">warning_amber</span><div>' + _wcEsc(vb.warn) + '</div></div>' : '') +
-    '<div class="wc-card col">' + rows + '</div>' +
-    '<div class="wc-warn' + (danger ? ' bad' : '') + '"><span class="material-icons-round">info</span><div>Only add networks you trust. The RPC server can see your wallet address and activity, and can show wrong balances.</div></div>' +
-    '<div id="wc-err" class="wc-err" style="display:none"></div>' +
-    '<div class="wc-actions"><button class="wc-btn ghost" onclick="WCUI.rejectAddChain()">Reject</button>' +
-    '<button id="wc-go" class="wc-btn ' + (danger ? 'danger' : 'primary') + '" onclick="WCUI.approveAddChain()">Add network</button></div>');
-  _wcUpdateRejectAll();
-}
-WCUI.rejectAddChain = function () {
-  var st = WCUI.state; if (!st || WCUI.busy) return;
-  var ctx = st.ctx; st._answered = true; wcCloseSheet();
-  _wcRespondError(ctx.topic, ctx.id, 4001, 'User rejected');
-};
-WCUI.approveAddChain = async function () {
-  var st = WCUI.state; if (!st || WCUI.busy) return;
-  var ctx = st.ctx, c = st.chain; WCUI.busy = true;
-  var b = document.getElementById('wc-go'); if (b) { b.disabled = true; b.innerHTML = '<span class="wc-spin sm"></span>'; }
-  try {
-    await wcApplyAddChain(ctx, c);
-    st._answered = true;
-    WCUI.busy = false; wcCloseSheet();
-    _wcToast('Network added: ' + c.name, 'add_circle');
-  } catch (e) {
-    WCUI.busy = false;
-    var er = document.getElementById('wc-err'); if (er) { er.style.display = 'flex'; er.textContent = String((e && e.message) || e).slice(0, 160); }
-    if (b) { b.disabled = false; b.textContent = 'Add network'; }
-  }
-};
 
 // ── 5. Connected apps (each app has its own network) ──
 function wcOpenSessions() {

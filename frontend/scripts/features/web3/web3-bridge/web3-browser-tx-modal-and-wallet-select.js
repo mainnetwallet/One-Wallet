@@ -150,7 +150,7 @@ window.oneSetBrowserSelectedWallet = function(address, chainId) {
   // Without this, _w3mOpen stays true and the queue never processes the new request,
   // causing the TX modal to never appear after wallet change.
   // Also covers deselecting the wallet (address null): the open request belongs to the wallet that is going away.
-  if (prevAddress && (!address || address.toLowerCase() !== prevAddress.toLowerCase()) && _w3mOpen && _w3mCurrentReq) {
+  if (prevAddress && (!address || address.toLowerCase() !== prevAddress.toLowerCase()) && _w3mOpen && _w3mCurrentReq && !_w3mCurrentReq.isWc) {
     var _staleReq = _w3mCurrentReq;
     _w3mOpen = false;
     _w3mCurrentReq = null;
@@ -163,6 +163,6 @@ window.oneSetBrowserSelectedWallet = function(address, chainId) {
       _staleReq.onReject && _staleReq.onReject('Wallet changed — please try again');
     } catch(_) {}
     // Drain queue too — queued requests also used the old wallet address (and each one is answered)
-    _w3mDrainQueue('Wallet changed — please try again');
+    _w3mDrainQueue('Wallet changed — please try again', true);
   }
 };
