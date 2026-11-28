@@ -817,13 +817,23 @@
           if (labelEl) labelEl.textContent = msg;
         };
 
-        // Fetch nonce before attempt
+        // Nonce from the wallet's shared nonce book (node 'pending' count + nonces handed out a moment ago)
         let brNonce;
-        try { brNonce = await _withRpcFallback(br.fromChain.id, _p => _p.getTransactionCount(wallet.address, 'pending'), 5000); } catch {}
+        if (typeof _w3NonceFor === 'function') {
+          brNonce = await _w3NonceFor(provider, br.fromChain.id, wallet.address);
+        } else {
+          try { brNonce = await _withRpcFallback(br.fromChain.id, _p => _p.getTransactionCount(wallet.address, 'pending'), 5000); } catch {}
+        }
 
-        const sent = await window.OneGas.sendWithFallback(
-          wallet, provider, brTxBase, _brOnStatus, brNonce
-        );
+        let sent;
+        try {
+          sent = await window.OneGas.sendWithFallback(
+            wallet, provider, brTxBase, _brOnStatus, brNonce
+          );
+        } catch (_brSendErr) {
+          if (typeof _w3NonceFailed === 'function') _w3NonceFailed(br.fromChain.id, wallet.address, brNonce, _brSendErr);
+          throw _brSendErr;
+        }
         finalTxHash = sent.hash;
         br.txHash   = finalTxHash;
         if (labelEl) labelEl.textContent = 'Confirming on ' + br.fromChain.name + '…';

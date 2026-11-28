@@ -482,13 +482,24 @@ async function executeSend() {
       }
 
       let sendNonce;
-      // 'pending', not 'latest': with a transaction still pending, 'latest' hands out ITS nonce, so this send would replace it
+      // From the wallet's shared nonce book (the node's 'pending' count plus the nonces this wallet handed out a moment ago).
+      // Never 'latest': with a transaction still pending, 'latest' hands out ITS nonce, so this send would replace it
       // (the first transfer silently disappears) or fail with "replacement underpriced".
-      try { sendNonce = await _withRpcFallback(sendSelectedChainId, _p => _p.getTransactionCount(sendWallet.address, 'pending')); } catch {}
+      if (typeof _w3NonceFor === 'function') {
+        sendNonce = await _w3NonceFor(sendProvider, sendSelectedChainId, sendWallet.address);
+      } else {
+        try { sendNonce = await _withRpcFallback(sendSelectedChainId, _p => _p.getTransactionCount(sendWallet.address, 'pending')); } catch {}
+      }
 
-      const tx = await window.OneGas.sendWithFallback(
-        sendWallet, sendProvider, txBase, _sendOnStatus, sendNonce
-      );
+      let tx;
+      try {
+        tx = await window.OneGas.sendWithFallback(
+          sendWallet, sendProvider, txBase, _sendOnStatus, sendNonce
+        );
+      } catch (_sendErr) {
+        if (typeof _w3NonceFailed === 'function') _w3NonceFailed(sendSelectedChainId, sendWallet.address, sendNonce, _sendErr);
+        throw _sendErr;
+      }
 
       _setSendBtnStep('confirming', 'Waiting for block confirmation…');
       _setBtn('<span class="del-spinner"></span> CONFIRMING…', true);

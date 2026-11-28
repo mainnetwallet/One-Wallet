@@ -575,16 +575,24 @@ async function _nxsw__swRunSwap() {
           gasLimit,
           chainId,
         };
-        tx = await window.OneGas.sendWithFallback(
-          signer, rpcProvider, swapTxBase,
-          (msg) => {
-            _swBtnLoading(msg.slice(0, 40));
-            if (typeof _txpSetStep === 'function') {
-              if (msg.includes('EIP-1559') || msg.includes('Legacy') || msg.includes('Submitted'))
-                _txpSetStep('send', msg.slice(0, 60));
-            }
-          }
-        );
+        // Nonce from the wallet's shared nonce book (node 'pending' count + nonces handed out a moment ago)
+        const _swNonce = (typeof _w3NonceFor === 'function') ? await _w3NonceFor(rpcProvider, chainId, walletAddr) : undefined;
+        try {
+          tx = await window.OneGas.sendWithFallback(
+            signer, rpcProvider, swapTxBase,
+            (msg) => {
+              _swBtnLoading(msg.slice(0, 40));
+              if (typeof _txpSetStep === 'function') {
+                if (msg.includes('EIP-1559') || msg.includes('Legacy') || msg.includes('Submitted'))
+                  _txpSetStep('send', msg.slice(0, 60));
+              }
+            },
+            _swNonce
+          );
+        } catch (_swSendErr) {
+          if (typeof _w3NonceFailed === 'function') _w3NonceFailed(chainId, walletAddr, _swNonce, _swSendErr);
+          throw _swSendErr;
+        }
         SW._lastTxHash = tx.hash;
       }
 

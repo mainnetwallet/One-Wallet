@@ -166,6 +166,22 @@ async function _w3ReserveNonce(provider, chainId, addr) {
   _w3NonceNext[key] = { n: next, t: Date.now(), free: free };
   return n;
 }
+// For the sends outside the dApp bridge (wallet send, swap, bridge): the same nonce book, so a send made right after a dApp
+// transaction (or the other way round) never takes the nonce of a transaction a lagging node has not counted yet.
+// Returns undefined when the count cannot be read: the caller then lets ethers pick the nonce, as before.
+async function _w3NonceFor(provider, chainId, addr) {
+  try { return await _w3ReserveNonce(provider, chainId, addr); } catch(_) { return undefined; }
+}
+// The send threw: give the nonce back ONLY when it is certain nothing went out (the transaction itself is refused, or the node
+// refused / was unreachable). After a silent failure it may be out, and the same nonce again would replace it.
+function _w3NonceFailed(chainId, addr, nonce, err) {
+  if (nonce === undefined || nonce === null) return;
+  try {
+    if ((typeof _w3IsFatalErr === 'function' && _w3IsFatalErr(err)) || (typeof _w3RefusedErr === 'function' && _w3RefusedErr(err))) {
+      _w3ReleaseNonce(chainId, addr, nonce);
+    }
+  } catch(_) {}
+}
 // The send failed and nothing went out: give the nonce back so it is not skipped
 function _w3ReleaseNonce(chainId, addr, nonce) {
   var key = chainId + ':' + String(addr).toLowerCase();
