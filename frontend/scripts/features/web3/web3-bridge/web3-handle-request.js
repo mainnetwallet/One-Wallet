@@ -1466,6 +1466,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           // never make the transaction run twice (a second broadcast with the same nonce is simply refused by the chain).
           var _nonceTaken = null;
           var _maybeSent  = false;   // a failed attempt may still have reached the network
+          var _attempts   = [];      // every failed attempt: { host, text, fatal } — the user is shown the real reason
           for (var _ri = 0; _ri < rpcList.length; _ri++) {
             try {
               var _rpcUrl  = rpcList[_ri];
@@ -1484,7 +1485,10 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               // Nonce: taken now, at send time (not when the sheet opened), so requests confirmed one after the other each get
               // the next free nonce. A nonce the site supplies is ignored (like MetaMask): it can be stale or already used.
               _w3Status(reqId, _ri === 0 ? 'Preparing transaction…' : 'Trying another network node…');
-              if (_nonceTaken === null) _nonceTaken = await _w3ReserveNonce(_provider, chainId, fromAddr4);
+              if (_nonceTaken === null) {
+                try { _nonceTaken = await _w3ReserveNonce(_provider, chainId, fromAddr4); }
+                catch(_ne) { _ne.w3Stage = 'nonce'; throw _ne; }   // already asked every RPC: no point asking them all again
+              }
               _txBase.nonce = _nonceTaken;
 
               // ── Use OneGas.sendWithFallback (EIP-1559 → Legacy fallback, +12% gas buffer) ──
@@ -1515,28 +1519,32 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
 
             } catch(_err) {
               _lastErr = _err;
-              var _msg = (_err.message || '').toLowerCase();
-              // Fatal errors — no point retrying next RPC
-              if (_msg.includes('revert') || _msg.includes('insufficient funds') ||
-                  _msg.includes('nonce') || _msg.includes('underpriced')) { break; }
-              // Not fatal: before the next RPC is tried, make sure this attempt did not reach the network. When the
-              // account's pending count has moved past our nonce, the transaction is (or may be) out there already.
-              if (_nonceTaken !== null) {
-                var _cnt = null;
-                try {
-                  _cnt = Number(await _withRpcFallback(chainId, function(_p) { return _p.getTransactionCount(fromAddr4, 'pending'); }, 5000));
-                } catch(_) { _cnt = null; }
-                if (_cnt === null || !isFinite(_cnt) || _cnt > _nonceTaken) { _maybeSent = true; break; }
+              var _hostNow = _w3Host(rpcList[_ri]);
+              var _isFatal = _w3IsFatalErr(_err);
+              _attempts.push({ host: _hostNow, text: _w3ErrText(_err), fatal: _isFatal });
+              // A real answer about the transaction (revert, no funds, ...) or no way to read the nonce at all: stop, show it
+              if (_isFatal || _err.w3Stage === 'nonce') { break; }
+              // Not fatal: go to the next RPC AT ONCE when this node refused / was unreachable (it cannot have sent anything).
+              // Only after a silent failure (timeout) look, in parallel and quickly, whether the transaction got out anyway:
+              // when the account's pending count has moved past our nonce it is (or may be) out there already.
+              if (_nonceTaken !== null && !_w3RefusedErr(_err)) {
+                var _cnt = await _w3PendingNow(chainId, fromAddr4, 4000);
+                if (_cnt !== null && _cnt > _nonceTaken) { _maybeSent = true; break; }
               }
-              // else try next RPC
+              if (_ri < rpcList.length - 1) _w3Status(reqId, _hostNow + ' failed — trying the next node…');
             }
           }
           if (_nonceTaken !== null && !_maybeSent) _w3ReleaseNonce(chainId, fromAddr4, _nonceTaken);
           if (_maybeSent) {
-            var _why = _lastErr ? String(_lastErr.shortMessage || _lastErr.message || '').slice(0, 100) : '';
-            throw new Error('The network did not confirm this transaction and it may have been sent. Check your history or the explorer before trying again.' + (_why ? ' (' + _why + ')' : ''));
+            var _why = _lastErr ? _w3ErrText(_lastErr).slice(0, 100) : '';
+            var _se = new Error('The network did not confirm this transaction and it may have been sent. Check your history or the explorer before trying again.' + (_why ? ' (' + _why + ')' : ''));
+            _se.w3Retryable = false;
+            throw _se;
           }
-          throw _lastErr || new Error('All RPCs failed for chain ' + chainId);
+          // Nothing was sent. The error carries the real reason (and every node's), and the sheet stays open for another try.
+          var _fe = new Error(_w3SendFailText(_attempts));
+          _fe.w3Retryable = true; _fe.w3Attempts = _attempts;
+          throw _fe;
         };
 
         if (_w3mIsBusy()) {
@@ -1693,6 +1701,71 @@ function _w3MakeProvider(url, chainId) {
 // isError: also puts the slide control back so the user can try again or reject. Old APKs have no such bridge method.
 function _w3Status(reqId, text, isError) {
   try { if (window.OneAndroid && OneAndroid.txSheetStatus) OneAndroid.txSheetStatus(String(reqId), String(text || ''), !!isError); } catch(_) {}
+}
+
+// ── Why a send failed: readable reason, and which failures are worth another RPC ──────────────────────────────
+// Host name of an RPC url, for messages ("base.drpc.org")
+function _w3Host(url) {
+  try { return new URL(String(url)).hostname || String(url); } catch(_) { return String(url || '?').slice(0, 40); }
+}
+// The real cause of an error, in plain words: the node's own message first (ethers v6 hides it in info.error), without
+// the "(action=..., code=..., version=...)" tail ethers appends.
+function _w3ErrText(e) {
+  if (!e) return 'Unknown error';
+  var c = [];
+  try { if (e.info && e.info.error && e.info.error.message) c.push(e.info.error.message); } catch(_) {}
+  try { if (e.error && e.error.message) c.push(e.error.message); } catch(_) {}
+  if (e.reason) c.push(e.reason);
+  if (e.shortMessage) c.push(e.shortMessage);
+  if (e.message) c.push(e.message);
+  var t = '';
+  for (var i = 0; i < c.length; i++) { if (c[i] && String(c[i]).trim()) { t = String(c[i]); break; } }
+  if (!t) t = String(e);
+  return t.replace(/\s*\((?:[^()]*\b(?:code|version|action)=)[^]*$/, '').replace(/\s+/g, ' ').trim().slice(0, 160) || 'Unknown error';
+}
+// A real answer about the transaction itself: another RPC will say the same, so stop and show it
+function _w3IsFatalErr(e) {
+  var m = (_w3ErrText(e) + ' ' + String((e && e.message) || '')).toLowerCase();
+  return /revert|insufficient funds|insufficient balance|nonce too (low|high)|nonce has already|already known|replacement transaction|underpriced|gas required exceeds|intrinsic gas|exceeds block gas|always failing|user rejected|invalid (address|argument)/.test(m);
+}
+// The node refused or could not be reached before it took the transaction: certainly NOT sent, go to the next RPC at once
+function _w3RefusedErr(e) {
+  var m = (_w3ErrText(e) + ' ' + String((e && e.message) || '') + ' ' + String((e && e.code) || '')).toLowerCase();
+  return /\b(429|401|403|502|503|504)\b|rate.?limit|too many requests|unauthori[sz]ed|forbidden|api key|bad gateway|unavailable|failed to fetch|load failed|econn|could not coalesce|missing response|limit exceeded/.test(m);
+}
+// Pending transaction count from the first RPC that answers (all asked at the same time), or null
+function _w3PendingNow(chainId, addr, ms) {
+  return new Promise(function(resolve) {
+    var list = [];
+    try { if (typeof _getRpcListForChain === 'function') list = _getRpcListForChain(chainId) || []; } catch(_) {}
+    list = list.slice(0, 4);
+    if (!list.length) { resolve(null); return; }
+    var left = list.length, done = false;
+    var finish = function(v) { if (!done) { done = true; resolve(v); } };
+    setTimeout(function() { finish(null); }, ms);
+    list.forEach(function(u) {
+      try {
+        _w3MakeProvider(u, chainId).getTransactionCount(addr, 'pending').then(function(n) {
+          n = Number(n); if (isFinite(n) && n >= 0) finish(n); else if (--left === 0) finish(null);
+        }, function() { if (--left === 0) finish(null); });
+      } catch(_) { if (--left === 0) finish(null); }
+    });
+  });
+}
+// The message the user sees when every attempt failed: the real reason, and which nodes failed how
+function _w3SendFailText(attempts) {
+  if (!attempts || !attempts.length) return 'Transaction not sent: no network node is configured for this chain.';
+  var f = null;
+  for (var i = 0; i < attempts.length; i++) { if (attempts[i].fatal) { f = attempts[i]; break; } }
+  if (f) {
+    var t = f.text, l = t.toLowerCase();
+    if (/insufficient funds|insufficient balance/.test(l)) return 'Not enough balance to pay the amount plus the network fee. (' + t + ')';
+    if (/revert|always failing|gas required exceeds/.test(l)) return 'The transaction would fail on-chain, so it was not sent: ' + t;
+    if (/nonce too low|already known/.test(l)) return 'Transaction not sent: ' + t + ' (an earlier transaction from this wallet may still be pending)';
+    return 'Transaction not sent: ' + t;
+  }
+  var tried = attempts.map(function(a) { return a.host + ' – ' + a.text.slice(0, 50); }).join('; ');
+  return ('Transaction not sent: all ' + attempts.length + ' network node' + (attempts.length > 1 ? 's' : '') + ' failed. ' + tried).slice(0, 320);
 }
 
 function _escHtml(s) {

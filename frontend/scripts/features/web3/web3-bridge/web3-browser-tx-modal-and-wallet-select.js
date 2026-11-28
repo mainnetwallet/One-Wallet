@@ -34,19 +34,32 @@ window._oneModalApproveFromBrowser = async function(reqId) {
     // eth_sendTransaction request arrives after _w3mOpen=false and opens a fresh modal.
     try { if (window.OneAndroid) OneAndroid.dismissTxModal(req.reqId); } catch(_) {}
   }
+  var _keepOpen = false;
   try {
     await req.onApprove();
     // For eth_sendTransaction: dismissTxModal() is called INSIDE doSendTx after broadcast.
   } catch(err) {
+    // Nothing was sent (every node failed or the node said no): show the real reason IN the sheet and leave it open, so the
+    // user can slide again or reject. Only when the sheet can show it (new APK); a send that may have gone out is never retried.
+    if (err && err.w3Retryable === true && req.method === 'eth_sendTransaction' &&
+        window.OneAndroid && OneAndroid.txSheetStatus && OneAndroid.isTxModalShowing) {
+      try {
+        if (OneAndroid.isTxModalShowing(String(req.reqId))) {
+          _w3mOpen = true; _w3mCurrentReq = req; req.openedAt = Date.now(); _keepOpen = true;
+          _w3Status(req.reqId, err.message || 'Transaction not sent', true);
+          return;
+        }
+      } catch(_) {}
+    }
     // On error: always dismiss so the modal doesn't stay stuck (both sign and tx paths)
     try { if (window.OneAndroid) OneAndroid.dismissTxModal(req.reqId); } catch(_) {}
     try { OneAndroid.web3Reject(req.reqId, err.message || 'Transaction failed'); } catch(_) {}
     // Show error notification so user can see what failed
-    try { if (window.OneAndroid && OneAndroid.showNotification) OneAndroid.showNotification('Sign Failed ❌', (err.message || 'Unknown error').slice(0, 80)); } catch(_) {}
+    try { if (window.OneAndroid && OneAndroid.showNotification) OneAndroid.showNotification('Sign Failed ❌', (err.message || 'Unknown error').slice(0, 160)); } catch(_) {}
   } finally {
     _w3mApprovingAt = 0;
-    // Show the next waiting request (no delay, so a follow-up request shows without lag)
-    _w3mNext(0);
+    // Show the next waiting request (no delay, so a follow-up request shows without lag) — not while this sheet stays open
+    if (!_keepOpen) _w3mNext(0);
   }
 };
 
