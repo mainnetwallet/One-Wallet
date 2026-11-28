@@ -142,7 +142,7 @@ window._oneBrowserSelectedAddress = window._oneBrowserSelectedAddress || null;
 // Taken when the user has approved and the transaction is about to be sent (never when the sheet opens), from the chain's
 // pending count. A node can lag a moment behind a transaction this wallet has only just broadcast, so the next nonce this
 // wallet handed out itself is remembered for a short time and wins if it is higher. The site's own nonce is ignored.
-var _w3NonceNext = {};          // 'chainId:0xaddress' -> { n: next free nonce, t: when, prev: the entry it replaced }
+var _w3NonceNext = {};          // 'chainId:0xaddress' -> { n: next never-used nonce, t: when, free: [nonces handed out and given back] }
 var _W3_NONCE_TTL = 90000;
 async function _w3ReserveNonce(provider, chainId, addr) {
   var key = chainId + ':' + String(addr).toLowerCase();
@@ -155,14 +155,27 @@ async function _w3ReserveNonce(provider, chainId, addr) {
   }
   if (!isFinite(pending) || pending < 0) throw new Error('Could not read the account transaction count. Check your network connection.');
   var rec = _w3NonceNext[key];
-  var n = (rec && Date.now() - rec.t < _W3_NONCE_TTL && rec.n > pending) ? rec.n : pending;
-  _w3NonceNext[key] = { n: n + 1, t: Date.now(), prev: rec || null };
+  if (rec && Date.now() - rec.t >= _W3_NONCE_TTL) rec = null;
+  // A nonce that was given back (its send failed, nothing went out) is used again BEFORE a new one: otherwise a transaction that
+  // already took the next nonce waits for ever behind the gap. Ones the chain has already passed are dropped.
+  var free = rec ? rec.free.filter(function(f) { return f >= pending; }) : [];
+  var next = (rec && rec.n > pending) ? rec.n : pending;     // the next nonce nobody has used
+  var n;
+  if (free.length) { free.sort(function(x, y) { return x - y; }); n = free.shift(); }
+  else { n = next; next = n + 1; }
+  _w3NonceNext[key] = { n: next, t: Date.now(), free: free };
   return n;
 }
-// The send failed: give the nonce back, so the next transaction does not skip it
+// The send failed and nothing went out: give the nonce back so it is not skipped
 function _w3ReleaseNonce(chainId, addr, nonce) {
   var key = chainId + ':' + String(addr).toLowerCase();
   var rec = _w3NonceNext[key];
-  if (!rec || rec.n !== nonce + 1) return;
-  if (rec.prev) _w3NonceNext[key] = rec.prev; else delete _w3NonceNext[key];
+  if (!rec) return;
+  if (nonce + 1 === rec.n) {
+    rec.n = nonce;                                            // it was the last one handed out: simply step back …
+    var i;
+    while ((i = rec.free.indexOf(rec.n - 1)) !== -1) { rec.free.splice(i, 1); rec.n--; }   // … and past any given-back ones just below
+  } else if (nonce < rec.n && rec.free.indexOf(nonce) === -1) {
+    rec.free.push(nonce);                                     // later ones are already out: it is used first next time
+  }
 }
