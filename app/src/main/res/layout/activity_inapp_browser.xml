@@ -583,7 +583,7 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingEnd="12dp"
                 android:background="#111120"
                 android:elevation="4dp">
 
@@ -591,47 +591,122 @@
                     android:id="@+id/btnCloseHistory"
                     android:layout_width="40dp"
                     android:layout_height="40dp"
+                    android:padding="8dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@android:drawable/ic_menu_close_clear_cancel"
+                    android:src="@drawable/ic_tab_close"
                     android:tint="#9CA3AF"
-                    android:contentDescription="Close History" />
+                    android:contentDescription="Close history" />
 
                 <TextView
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
                     android:layout_marginStart="8dp"
-                    android:text="History"
+                    android:text="Recent history"
                     android:textColor="#E5E7EB"
                     android:textSize="17sp"
                     android:textStyle="bold"
                     android:fontFamily="sans-serif-medium" />
 
                 <TextView
+                    android:id="@+id/tvHistoryCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="2dp"
+                    android:background="@drawable/tab_count_pill_bg"
+                    android:textColor="#A5B4FC"
+                    android:textSize="12sp"
+                    android:fontFamily="sans-serif-medium" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
                     android:id="@+id/btnClearHistory"
                     android:layout_width="wrap_content"
                     android:layout_height="34dp"
-                    android:text="Clear All"
-                    android:textColor="#FFFFFF"
+                    android:text="Clear all"
+                    android:textColor="#F87171"
                     android:textSize="13sp"
                     android:gravity="center"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
-                    android:background="@drawable/go_btn_bg"
+                    android:background="@drawable/tab_btn_secondary_bg"
                     android:fontFamily="sans-serif-medium"
                     android:clickable="true"
                     android:focusable="true" />
 
             </LinearLayout>
 
+            <!-- Search history -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:background="@drawable/tab_search_bg">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_tab_search"
+                    android:tint="#6B7280"
+                    android:importantForAccessibility="no" />
+
+                <EditText
+                    android:id="@+id/etHistorySearch"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="10dp"
+                    android:background="@null"
+                    android:hint="Search history"
+                    android:textColorHint="#6B7280"
+                    android:textColor="#E5E7EB"
+                    android:textSize="14sp"
+                    android:singleLine="true"
+                    android:inputType="text"
+                    android:imeOptions="actionSearch" />
+            </LinearLayout>
+
             <!-- History list -->
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvHistory"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:padding="12dp"
-                android:clipToPadding="false" />
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvHistory"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="12dp"
+                    android:clipToPadding="false" />
+
+                <TextView
+                    android:id="@+id/tvHistoryEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:paddingStart="32dp"
+                    android:paddingEnd="32dp"
+                    android:textColor="#6B7280"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+            </FrameLayout>
 
         </LinearLayout>
     </FrameLayout>

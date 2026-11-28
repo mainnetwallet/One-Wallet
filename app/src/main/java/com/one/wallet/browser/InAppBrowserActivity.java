@@ -124,6 +124,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private androidx.appcompat.widget.SwitchCompat switchDesktopSite;
     private EditText     etFind;
 
+    // History panel
+    private TextView     tvHistoryCount, tvHistoryEmpty;
+    private EditText     etHistorySearch;
+    private String       historyQuery = "";
+
     private boolean      pendingShowTabs = false;
 
     // History overlay
@@ -621,6 +626,23 @@ public class InAppBrowserActivity extends AppCompatActivity {
         historyAdapter = new HistoryAdapter();
         rvHistory.setLayoutManager(new LinearLayoutManager(this));
         rvHistory.setAdapter(historyAdapter);
+        tvHistoryCount  = findViewById(R.id.tvHistoryCount);
+        tvHistoryEmpty  = findViewById(R.id.tvHistoryEmpty);
+        etHistorySearch = findViewById(R.id.etHistorySearch);
+        etHistorySearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable e) {
+                historyQuery = e.toString();
+                historyAdapter.refresh();
+            }
+        });
+        etHistorySearch.setOnEditorActionListener((v, actionId, ev) -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(etHistorySearch.getWindowToken(), 0);
+            etHistorySearch.clearFocus();
+            return true;
+        });
         ImageButton btnCloseHistory = findViewById(R.id.btnCloseHistory);
         btnChainSelector  = findViewById(R.id.btnChainSelector);
         ivChainLogo       = findViewById(R.id.ivChainLogo);
@@ -1410,89 +1432,114 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // ══════════════════════════════════════════════════════════════
     // History RecyclerView Adapter
     // ══════════════════════════════════════════════════════════════
-    private class HistoryAdapter extends RecyclerView.Adapter<HistoryAdapter.VH> {
+    private class HistoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
-        private JSONArray data = new JSONArray();
+        private static final int TYPE_HEADER = 0, TYPE_ENTRY = 1;
+
+        /** Section titles (String) and history entries (JSONObject), newest first. */
+        private final List<Object> rows = new ArrayList<>();
+
+        private long startOfDay(int offsetDays) {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            c.set(java.util.Calendar.MINUTE, 0);
+            c.set(java.util.Calendar.SECOND, 0);
+            c.set(java.util.Calendar.MILLISECOND, 0);
+            c.add(java.util.Calendar.DAY_OF_YEAR, offsetDays);
+            return c.getTimeInMillis();
+        }
 
         void refresh() {
-            data = getHistory();
+            rows.clear();
+            JSONArray all = getHistory();
+            String q = historyQuery == null ? "" : historyQuery.trim().toLowerCase(java.util.Locale.ROOT);
+            long todayStart = startOfDay(0), yesterdayStart = startOfDay(-1);
+            String lastSection = null;
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject h = all.optJSONObject(i);
+                if (h == null) continue;
+                if (!q.isEmpty()) {
+                    String hay = (h.optString("title", "") + " " + h.optString("url", "")).toLowerCase(java.util.Locale.ROOT);
+                    if (!hay.contains(q)) continue;
+                }
+                long ts = h.optLong("ts", 0);
+                String section = ts >= todayStart ? "Today" : ts >= yesterdayStart ? "Yesterday" : "Earlier";
+                if (!section.equals(lastSection)) { rows.add(section); lastSection = section; }
+                rows.add(h);
+            }
             notifyDataSetChanged();
+            if (tvHistoryCount != null) {
+                tvHistoryCount.setText(String.valueOf(all.length()));
+                tvHistoryCount.setVisibility(all.length() > 0 ? View.VISIBLE : View.GONE);
+            }
+            if (tvHistoryEmpty != null) {
+                tvHistoryEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+                tvHistoryEmpty.setText(all.length() == 0 ? "No history yet. Pages you visit show up here."
+                    : "No pages match your search.");
+            }
         }
 
-        class VH extends RecyclerView.ViewHolder {
-            TextView tvTitle, tvUrl, tvTime;
-            VH(View v) {
+        class HeaderVH extends RecyclerView.ViewHolder {
+            final TextView label;
+            HeaderVH(TextView v) { super(v); label = v; }
+        }
+
+        class EntryVH extends RecyclerView.ViewHolder {
+            final TextView tvTitle, tvUrl, tvTime;
+            final ImageButton btnRemove;
+            EntryVH(View v) {
                 super(v);
-                tvTitle = v.findViewById(android.R.id.text1);
-                tvUrl   = v.findViewById(android.R.id.text2);
-                tvTime  = new TextView(v.getContext());
+                tvTitle   = v.findViewById(R.id.historyItemTitle);
+                tvUrl     = v.findViewById(R.id.historyItemUrl);
+                tvTime    = v.findViewById(R.id.historyItemTime);
+                btnRemove = v.findViewById(R.id.historyItemRemove);
             }
         }
 
+        @Override public int getItemViewType(int position) {
+            return rows.get(position) instanceof String ? TYPE_HEADER : TYPE_ENTRY;
+        }
+
         @Override
-        public VH onCreateViewHolder(ViewGroup parent, int viewType) {
-            // Build a simple two-line list item programmatically
-            LinearLayout row = new LinearLayout(parent.getContext());
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(32, 24, 32, 24);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-                row.setBackground(new android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(0x336366F1), null, null));
+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            LayoutInflater inflater = LayoutInflater.from(parent.getContext());
+            if (viewType == TYPE_HEADER) {
+                return new HeaderVH((TextView) inflater.inflate(R.layout.item_history_header, parent, false));
             }
-            // title
-            TextView title = new TextView(parent.getContext());
-            title.setId(android.R.id.text1);
-            title.setTextColor(0xFFE5E7EB);
-            title.setTextSize(14f);
-            title.setMaxLines(1);
-            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            // url + time row
-            LinearLayout sub = new LinearLayout(parent.getContext());
-            sub.setOrientation(LinearLayout.HORIZONTAL);
-            sub.setPadding(0, 4, 0, 0);
-            TextView url = new TextView(parent.getContext());
-            url.setId(android.R.id.text2);
-            url.setTextColor(0xFF6B7280);
-            url.setTextSize(12f);
-            url.setMaxLines(1);
-            url.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            sub.addView(url, urlLp);
-            TextView time = new TextView(parent.getContext());
-            time.setTextColor(0xFF6B7280);
-            time.setTextSize(11f);
-            time.setPadding(16, 0, 0, 0);
-            sub.addView(time);
-            row.addView(title);
-            row.addView(sub);
-            row.setLayoutParams(new RecyclerView.LayoutParams(
-                RecyclerView.LayoutParams.MATCH_PARENT,
-                RecyclerView.LayoutParams.WRAP_CONTENT));
-            VH vh = new VH(row);
-            vh.tvTime = time;
-            return vh;
+            return new EntryVH(inflater.inflate(R.layout.item_history, parent, false));
         }
 
         @Override
-        public void onBindViewHolder(VH holder, int position) {
-            try {
-                JSONObject h = data.getJSONObject(position);
-                String title = h.optString("title", "");
-                String url   = h.optString("url", "");
-                holder.tvTitle.setText(title.isEmpty() ? url : title);
-                holder.tvUrl.setText(url);
-                holder.tvTime.setText(timeAgo(h.optLong("ts", 0)));
-                holder.itemView.setOnClickListener(v -> {
-                    WebView wv = activeWebView();
-                    Tab cur = activeTabObj();
-                    if (cur != null) cur.loaded = true;
-                    if (wv != null && !url.isEmpty()) wv.loadUrl(url);
-                    hideHistoryPanel();
-                });
-            } catch (Exception ignored) {}
+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            Object row = rows.get(position);
+            if (holder instanceof HeaderVH) {
+                ((HeaderVH) holder).label.setText((String) row);
+                return;
+            }
+            EntryVH vh = (EntryVH) holder;
+            JSONObject h = (JSONObject) row;
+            final String url = h.optString("url", "");
+            String title = h.optString("title", "");
+            String domain = extractDomain(url);
+            vh.tvTitle.setText(title.isEmpty() ? domain : title);
+            vh.tvUrl.setText(domain);
+            long ts = h.optLong("ts", 0);
+            vh.tvTime.setText(ts >= startOfDay(0) ? timeAgo(ts)
+                : new java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(new java.util.Date(ts)));
+            vh.itemView.setOnClickListener(v -> {
+                WebView wv = activeWebView();
+                Tab cur = activeTabObj();
+                if (cur != null) cur.loaded = true;
+                if (wv != null && !url.isEmpty()) wv.loadUrl(url);
+                hideHistoryPanel();
+            });
+            vh.btnRemove.setOnClickListener(v -> {
+                removeHistoryEntry(url);
+                refresh();
+            });
         }
 
-        @Override public int getItemCount() { return data.length(); }
+        @Override public int getItemCount() { return rows.size(); }
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -1735,6 +1782,20 @@ public class InAppBrowserActivity extends AppCompatActivity {
     }
 
     private void clearHistory() { getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(HISTORY_KEY).apply(); }
+
+    private void removeHistoryEntry(String url) {
+        if (url == null) return;
+        try {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            JSONArray arr = new JSONArray(prefs.getString(HISTORY_KEY, "[]"));
+            JSONArray kept = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                if (!url.equals(o.optString("url"))) kept.put(o);
+            }
+            prefs.edit().putString(HISTORY_KEY, kept.toString()).apply();
+        } catch (Exception ignored) {}
+    }
 
     private String timeAgo(long ts) {
         long diff = (System.currentTimeMillis() - ts) / 1000;
@@ -2049,11 +2110,16 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // History panel
     // ══════════════════════════════════════════════════════════════
     private void showHistoryPanel() {
+        historyQuery = "";
+        if (etHistorySearch.getText().length() > 0) etHistorySearch.setText(""); // also refreshes the list
         historyAdapter.refresh();
         historyOverlay.setVisibility(View.VISIBLE);
     }
 
     private void hideHistoryPanel() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(etHistorySearch.getWindowToken(), 0);
+        etHistorySearch.clearFocus();
         historyOverlay.setVisibility(View.GONE);
     }
 
