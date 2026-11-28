@@ -482,7 +482,9 @@ async function executeSend() {
       }
 
       let sendNonce;
-      try { sendNonce = await _withRpcFallback(sendSelectedChainId, _p => _p.getTransactionCount(sendWallet.address, 'latest')); } catch {}
+      // 'pending', not 'latest': with a transaction still pending, 'latest' hands out ITS nonce, so this send would replace it
+      // (the first transfer silently disappears) or fail with "replacement underpriced".
+      try { sendNonce = await _withRpcFallback(sendSelectedChainId, _p => _p.getTransactionCount(sendWallet.address, 'pending')); } catch {}
 
       const tx = await window.OneGas.sendWithFallback(
         sendWallet, sendProvider, txBase, _sendOnStatus, sendNonce

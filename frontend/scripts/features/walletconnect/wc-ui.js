@@ -266,7 +266,7 @@ WCUI.approveRequest = async function () {
     else _wcToast('Signed', 'draw');
   } catch (e) {
     WCUI.busy = false;
-    var msg = String((e && (e.shortMessage || e.message)) || e).slice(0, 200);
+    var msg = String((e && (e.w3Retryable !== undefined ? e.message : (e.shortMessage || e.message))) || e).slice(0, 320);
     var er = document.getElementById('wc-err'); if (er) { er.style.display = 'flex'; er.textContent = msg; }
     if (b) { b.disabled = false; b.textContent = orig || 'Retry'; }
     // transactions can fail for fixable reasons (gas, balance): keep the sheet so the user can retry or reject

@@ -1769,6 +1769,55 @@ function _w3SendFailText(attempts) {
   return ('Transaction not sent: all ' + attempts.length + ' network node' + (attempts.length > 1 ? 's' : '') + ' failed. ' + tried).slice(0, 320);
 }
 
+// One EOA transaction through the gas engine, RPC after RPC (used by WalletConnect; same rules as the dApp browser send):
+// a node that refuses / cannot be reached → the next one AT ONCE; the nonce is taken once and reused by every retry (so the
+// transaction can never run twice); when every node fails the Error carries the real reason (w3Retryable = nothing was sent).
+// txBase: { to, data, value, _gasHint? } — fees, gas limit and nonce are decided here. Returns { hash, provider }.
+async function _w3SendEoaTx(pk, chainId, from, txBase, onStatus) {
+  var say = function(t) { try { if (onStatus) onStatus(t); } catch(_) {} };
+  var rpcList = [];
+  try { if (typeof _getRpcListForChain === 'function') rpcList = _getRpcListForChain(chainId) || []; } catch(_) {}
+  if (!rpcList.length) rpcList = [_getRpcForChain(chainId)];
+  var attempts = [], nonce = null, maybeSent = false, lastErr = null;
+  for (var i = 0; i < rpcList.length; i++) {
+    try {
+      var provider = _w3MakeProvider(rpcList[i], chainId);
+      var wallet = new ethers.Wallet(pk, provider);
+      var base = Object.assign({}, txBase, { chainId: chainId });
+      say(i === 0 ? 'Preparing transaction…' : 'Trying another network node…');
+      if (nonce === null) {
+        try { nonce = await _w3ReserveNonce(provider, chainId, from); }
+        catch(ne) { ne.w3Stage = 'nonce'; throw ne; }
+      }
+      base.nonce = nonce;
+      say('Sending transaction…');
+      var sent = await window.OneGas.sendWithFallback(wallet, provider, base, null);
+      return { hash: sent.hash, provider: provider };
+    } catch(err) {
+      lastErr = err;
+      var host = _w3Host(rpcList[i]);
+      var fatal = _w3IsFatalErr(err);
+      attempts.push({ host: host, text: _w3ErrText(err), fatal: fatal });
+      if (fatal || err.w3Stage === 'nonce') break;
+      if (nonce !== null && !_w3RefusedErr(err)) {
+        var cnt = await _w3PendingNow(chainId, from, 4000);
+        if (cnt !== null && cnt > nonce) { maybeSent = true; break; }
+      }
+      if (i < rpcList.length - 1) say(host + ' failed — trying the next node…');
+    }
+  }
+  if (nonce !== null && !maybeSent) _w3ReleaseNonce(chainId, from, nonce);
+  var e;
+  if (maybeSent) {
+    e = new Error('The network did not confirm this transaction and it may have been sent. Check your history or the explorer before trying again.' + (lastErr ? ' (' + _w3ErrText(lastErr).slice(0, 100) + ')' : ''));
+    e.w3Retryable = false;
+  } else {
+    e = new Error(_w3SendFailText(attempts));
+    e.w3Retryable = true; e.w3Attempts = attempts;
+  }
+  throw e;
+}
+
 function _escHtml(s) {
   if (!s) return '';
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');

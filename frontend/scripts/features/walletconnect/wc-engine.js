@@ -441,6 +441,18 @@ async function wcExecuteRequest(ctx) {
   }
   if (ctx.method === 'eth_sendTransaction') {
     var t = p[0] || {};
+    // Preferred: the same send as the in-app browser: every network call has a time limit, a node that fails hands over to the
+    // next one at once, fees come from the gas engine (the app's own fee / nonce fields can be stale and are ignored), the app's
+    // `gas` is used when it is higher than the estimate, a transaction that would revert is not sent, and a failure shows its
+    // real reason. Falls back to the plain send below only when those helpers are not loaded.
+    if (window.OneGas && typeof _w3SendEoaTx === 'function' && typeof _w3MakeProvider === 'function' &&
+        typeof _w3ReserveNonce === 'function' && typeof _w3SendFailText === 'function') {
+      var base = { to: t.to || null, data: t.data || t.input || '0x', value: t.value ? BigInt(t.value) : 0n };
+      if (t.gas || t.gasLimit) { try { var _g = BigInt(t.gas || t.gasLimit); if (_g > 0n) base._gasHint = _g; } catch (e) {} }
+      var res = await _w3SendEoaTx(pk, Number(ctx.chainId), wallet.address, base, null);
+      _wcRecordTx(ctx, t, res.hash, res.provider);
+      return res.hash;
+    }
     var provider = new ethers.JsonRpcProvider(_getRpcForChain(ctx.chainId), ctx.chainId, { staticNetwork: true });
     var w = wallet.connect(provider);
     var tx = { to: t.to || null, data: t.data || t.input || '0x' };
