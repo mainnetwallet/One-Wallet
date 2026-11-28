@@ -233,8 +233,86 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
       }
 
       // ── wallet_watchAsset ───────────────────────────────────
+      // EIP-747. Used to answer `true` without adding anything. Now: only ERC-20, the token's name / symbol / decimals
+      // are read from the contract itself (the site's values are never trusted or shown as fact), the user approves
+      // in the confirmation sheet, and the dApp is answered `true` only once the token is really in the saved list.
       case 'wallet_watchAsset': {
-        _resolve(true); break;
+        var waP = Array.isArray(params) ? (params[0] || {}) : (params || {});
+        var waO = (waP && typeof waP.options === 'object' && waP.options) ? waP.options : {};
+        var waAddr = String(waO.address || '');
+        if (String(waP.type || '').toUpperCase() !== 'ERC20') { _reject('Only ERC-20 tokens can be added'); break; }
+        if (!/^0x[0-9a-fA-F]{40}$/.test(waAddr)) { _reject('Invalid token address'); break; }
+        if (typeof loadSavedTokens !== 'function' || typeof addToken !== 'function' ||
+            typeof _readTokenMeta !== 'function' || typeof _getRpcListForChain !== 'function') {
+          _reject('Adding tokens is not available'); break;
+        }
+        var waSameToken = function(t) {
+          return t && t.contract && String(t.contract).toLowerCase() === waAddr.toLowerCase() &&
+                 (t.chainId || 8453) === chainId;
+        };
+        if (loadSavedTokens().some(waSameToken)) { _resolve(true); break; }   // already in the wallet
+
+        var waMeta = null;
+        try {
+          waMeta = await Promise.race([
+            _readTokenMeta(waAddr, _getRpcListForChain(chainId)),
+            new Promise(function(res) { setTimeout(function() { res(null); }, 15000); })
+          ]);
+        } catch(_) {}
+        var waDec = waMeta ? Number(waMeta.decimals) : NaN;
+        if (!waMeta || !waMeta.symbol || !isFinite(waDec) || waDec < 0 || waDec > 36) {
+          _reject('Could not read this token on ' + _getChainName(chainId)); break;
+        }
+        var waSym = String(waMeta.symbol).toUpperCase();
+        var waName = waMeta.name || waSym;
+
+        // What the site claimed vs what the contract says
+        var waClaimSym = (typeof oneCleanText === 'function') ? oneCleanText(waO.symbol, 24, '') : '';
+        var waDiff = (waClaimSym && waClaimSym.toUpperCase() !== waSym) ||
+                     (waO.decimals != null && Number(waO.decimals) !== waDec);
+
+        var waBody = _w3sBody({
+          ic: 'coin', tone: 'info', ttl: 'Add token',
+          sub: 'This site wants to show this token in your wallet.',
+          net: _getChainName(chainId),
+          rows: [
+            ['Name', waName],
+            ['Symbol', waSym, { b: 1 }],
+            ['Decimals', String(waDec), { mo: 1 }],
+            ['Contract', waAddr, { mo: 1 }]
+          ],
+          note: (waDiff ? 'The site gave different details. These come from the token contract. ' : '') +
+                'Anyone can create a token with any name. Only add tokens you trust.',
+          nt: 'warn'
+        });
+
+        var waColor = '#6366f1';
+        var doAddToken = async function() {
+          // Not a sign/send request, so nothing else closes the native confirmation sheet after Approve
+          try { if (window.OneAndroid && OneAndroid.dismissTxModal) OneAndroid.dismissTxModal(reqId); } catch(_) {}
+          try {
+            addToken({
+              id: 'custom-' + waAddr.slice(2, 10).toLowerCase(), chainId: chainId,
+              name: waName, sub: waSym, icon: waSym.slice(0, 2),
+              color: waColor, badge: waColor,
+              contract: waAddr, decimals: waDec, cgId: null,
+              cbPair: waSym + '-USD', isDefault: false, isCustomContract: true
+            });
+            // addToken() returns nothing and can bail out (e.g. no wallet selected): check it was really saved
+            if (!loadSavedTokens().some(waSameToken)) throw new Error('not saved');
+            try { if (window.OneAndroid && OneAndroid.showToast) OneAndroid.showToast(waSym + ' added'); } catch(_) {}
+            _resolve(true);
+          } catch(e) { _reject('Could not add token'); }
+        };
+
+        if (_w3mIsBusy()) {
+          (function(_rId, _meth, _bHtml, _doAdd, _rej) {
+            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, actionLabel:'ADD TOKEN', siteHost:_siteHost, bodyHtml:_bHtml, tone:'info', approveLabel:'Add token', onApprove:_doAdd, onReject:function(){ _rej('User rejected'); } }); });
+          })(reqId, method, waBody, doAddToken, _reject);
+        } else {
+          _openModal({ reqId, method, actionLabel: 'ADD TOKEN', siteHost: _siteHost, bodyHtml: waBody, tone: 'info', approveLabel: 'Add token', onApprove: doAddToken, onReject: function(){ _reject('User rejected'); } });
+        }
+        break;
       }
 
       // ── wallet_requestPermissions / wallet_getPermissions ───
