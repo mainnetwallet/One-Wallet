@@ -6,6 +6,7 @@ Per-build release notes are published on the [Releases](../../releases) page.
 ## [Unreleased]
 
 ### Fixed
+- **App closed when opening the in-app browser:** the tab switcher redesign turned the **New tab** button into a `LinearLayout`, but `InAppBrowserActivity.onCreate` still cast it to a `TextView`, which threw a `ClassCastException` as soon as the browser opened (from the Profile page, the 3-dot menu or the tab button). It is now bound as a plain `View`. Code: `InAppBrowserActivity.java` (`btnAddTabFromSwitcher`).
 - **Back after "View on explorer" returns to the website:** the explorer opens in a new in-app browser tab; pressing Back (the phone's Back button or the toolbar arrow) on it used to leave the in-app browser altogether. Now, once the explorer page has no history left, Back closes that tab and returns to the page that sent the transaction. Code: `InAppBrowserActivity.openNewTab(url, opener)` / `closeTabBackToOpener`.
 
 ### Changed

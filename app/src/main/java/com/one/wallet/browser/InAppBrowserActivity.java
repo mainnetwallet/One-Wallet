@@ -765,7 +765,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         ImageButton btnCloseTabSwitcher = findViewById(R.id.btnCloseTabSwitcher);
         btnCloseTabSwitcher.setOnClickListener(v -> hideTabSwitcher());
 
-        TextView btnAddTabFromSwitcher = findViewById(R.id.btnAddTabFromSwitcher);
+        View btnAddTabFromSwitcher = findViewById(R.id.btnAddTabFromSwitcher);
         btnAddTabFromSwitcher.setOnClickListener(v -> {
             hideTabSwitcher();
             openNewTab("about:blank");
