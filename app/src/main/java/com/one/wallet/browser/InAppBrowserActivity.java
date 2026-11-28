@@ -61,6 +61,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private static final String ACTIVE_TAB_KEY = "browser_active_tab";
     private static final String PINNED_TABS_KEY = "browser_tabs_pinned";
     private static final String TAB_LIST_MODE_KEY = "browser_tab_list_mode";
+    /** A new tab with no link opens this page instead of staying black. */
+    private static final String DEFAULT_NEW_TAB_URL = "https://www.google.com";
     private static final int FILTER_ALL = 0, FILTER_CONNECTED = 1, FILTER_PINNED = 2;
 
     // ── Tab model ────────────────────────────────────────────────
@@ -109,6 +111,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private int          tabFilter = FILTER_ALL;
     private String       tabQuery = "";
     private boolean      tabListMode = false;
+    /** While true, switchToTab does not load a tab that has not been opened yet (tab switcher launch). */
+    private boolean      suppressLazyLoad = false;
     private ClosedTab    lastClosedTab = null;
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable hideUndoRunnable = this::hideUndoBar;
@@ -763,7 +767,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
         // Tab switcher close btn
         ImageButton btnCloseTabSwitcher = findViewById(R.id.btnCloseTabSwitcher);
-        btnCloseTabSwitcher.setOnClickListener(v -> hideTabSwitcher());
+        btnCloseTabSwitcher.setOnClickListener(v -> { hideTabSwitcher(); ensureActiveTabLoaded(); });
 
         View btnAddTabFromSwitcher = findViewById(R.id.btnAddTabFromSwitcher);
         btnAddTabFromSwitcher.setOnClickListener(v -> {
@@ -780,7 +784,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
         boolean restored = restoreTabs();
         if (!restored) {
             if (intentUrl == null || intentUrl.isEmpty()) { finish(); return; }
-            openNewTab(intentUrl);
+            boolean tabsOnlyLaunch = intentUrl.equals("about:blank") && getIntent().getBooleanExtra(EXTRA_SHOW_TABS, false);
+            suppressLazyLoad = tabsOnlyLaunch;
+            try { openNewTab(intentUrl, null, !tabsOnlyLaunch); } finally { suppressLazyLoad = false; }
         } else if (intentUrl != null && !intentUrl.isEmpty() && !intentUrl.equals("about:blank")) {
             openNewTab(intentUrl);
         }
@@ -905,15 +911,22 @@ public class InAppBrowserActivity extends AppCompatActivity {
      */
     @SuppressLint("SetJavaScriptEnabled")
     private Tab openNewTab(String url, Tab opener) {
+        return openNewTab(url, opener, true);
+    }
+
+    /** {@code loadNow = false} leaves the page unloaded until the tab is actually opened (see switchToTab). */
+    @SuppressLint("SetJavaScriptEnabled")
+    private Tab openNewTab(String url, Tab opener, boolean loadNow) {
+        if (url == null || url.isEmpty() || url.equals("about:blank")) url = DEFAULT_NEW_TAB_URL;
         Tab tab = new Tab();
         tab.opener = opener;
         tab.url = url;
-        tab.loaded = true;
+        tab.loaded = loadNow;
         tab.webView = createWebView();
         webViewContainer.addView(tab.webView);
         tabs.add(tab);
         switchToTab(tabs.size() - 1);
-        if (!url.equals("about:blank")) tab.webView.loadUrl(url);
+        if (loadNow) tab.webView.loadUrl(url);
         updateTabCount();
         saveTabs();
         return tab;
@@ -933,7 +946,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         Tab tab = tabs.get(activeTab);
         tab.webView.setVisibility(View.VISIBLE);
         // Lazy load: if this tab was restored but never loaded, load it now
-        if (!tab.loaded && tab.url != null && !tab.url.isEmpty() && !tab.url.equals("about:blank")) {
+        if (!suppressLazyLoad && !tab.loaded && tab.url != null && !tab.url.isEmpty() && !tab.url.equals("about:blank")) {
             tab.loaded = true;
             tab.webView.loadUrl(tab.url);
         }
@@ -941,6 +954,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
         updateToolbarForTab(tab);
         tabAdapter.refresh();
         saveTabs();
+    }
+
+    /** Loads the active tab if it was restored but never opened; used when the tab switcher is dismissed. */
+    private void ensureActiveTabLoaded() {
+        Tab t = activeTabObj();
+        if (t == null || t.loaded || t.webView == null) return;
+        if (t.url == null || t.url.isEmpty() || t.url.equals("about:blank")) return;
+        t.loaded = true;
+        t.webView.loadUrl(t.url);
     }
 
     private void closeTab(int index) {
@@ -1005,6 +1027,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private void toggleTabSwitcher() {
         if (tabSwitcherOverlay.getVisibility() == View.VISIBLE) {
             hideTabSwitcher();
+            ensureActiveTabLoaded();
         } else {
             showTabSwitcher();
         }
@@ -1099,6 +1122,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (tab == null || tab.webView == null) return;
         String u = tab.url;
         if (u == null || u.isEmpty() || u.equals("about:blank")) return;
+        if (!tab.loaded) return; // never opened: nothing to preview
         WebView wv = tab.webView;
         if (wv.getVisibility() != View.VISIBLE) return;
         int w = wv.getWidth(), h = wv.getHeight();
@@ -1428,6 +1452,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 holder.tvTime.setText(timeAgo(h.optLong("ts", 0)));
                 holder.itemView.setOnClickListener(v -> {
                     WebView wv = activeWebView();
+                    Tab cur = activeTabObj();
+                    if (cur != null) cur.loaded = true;
                     if (wv != null && !url.isEmpty()) wv.loadUrl(url);
                     hideHistoryPanel();
                 });
@@ -1716,6 +1742,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (input.isEmpty()) { closeSearchOverlay(); return; }
         closeSearchOverlay();
         WebView wv = activeWebView();
+        Tab cur = activeTabObj();
+        if (cur != null) cur.loaded = true; // the typed address replaces the saved page
         if (wv != null) wv.loadUrl(resolveInput(input));
     }
 
@@ -3089,7 +3117,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
             // Use switchToTab so lazy-load triggers correctly for the active tab
             if (target >= 0 && target < tabs.size()) {
                 tabs.get(target).loaded = false; // ensure lazy-load fires in switchToTab
-                switchToTab(target);
+                // Opened only to look at the tabs (Profile page tab button): do not load any page until one is opened.
+                suppressLazyLoad = getIntent().getBooleanExtra(EXTRA_SHOW_TABS, false);
+                try { switchToTab(target); } finally { suppressLazyLoad = false; }
             }
             return !tabs.isEmpty();
         } catch (Exception e) {
@@ -3105,7 +3135,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (nativeChainPickerOverlay != null && nativeChainPickerOverlay.getVisibility() == View.VISIBLE) { hideNativeChainPicker(); return; }
         if (nativeWalletDrawerOverlay != null && nativeWalletDrawerOverlay.getVisibility() == View.VISIBLE) { hideNativeWalletDrawer(); return; }
         if (historyOverlay.getVisibility() == View.VISIBLE) { hideHistoryPanel(); return; }
-        if (tabSwitcherOverlay.getVisibility() == View.VISIBLE) { hideTabSwitcher(); return; }
+        if (tabSwitcherOverlay.getVisibility() == View.VISIBLE) { hideTabSwitcher(); ensureActiveTabLoaded(); return; }
         if (searchOverlay.getVisibility() == View.VISIBLE) { closeSearchOverlay(); return; }
         WebView wv = activeWebView();
         if (wv != null && wv.canGoBack()) wv.goBack();

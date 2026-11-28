@@ -6,6 +6,8 @@ Per-build release notes are published on the [Releases](../../releases) page.
 ## [Unreleased]
 
 ### Fixed
+- **New tab no longer stays black:** a new tab with no link now opens `https://www.google.com` (before, it showed an empty black page). Code: `InAppBrowserActivity.openNewTab` / `DEFAULT_NEW_TAB_URL`.
+- **Tabs no longer load before you open them:** opening the tab switcher from the Profile page used to reload the last active page (for example jumper.xyz) in the background before you picked a tab. A tab now loads only when you open it; closing the switcher with the X or Back loads the tab you return to. Code: `InAppBrowserActivity` (`suppressLazyLoad`, `ensureActiveTabLoaded`).
 - **App closed when opening the in-app browser:** the tab switcher redesign turned the **New tab** button into a `LinearLayout`, but `InAppBrowserActivity.onCreate` still cast it to a `TextView`, which threw a `ClassCastException` as soon as the browser opened (from the Profile page, the 3-dot menu or the tab button). It is now bound as a plain `View`. Code: `InAppBrowserActivity.java` (`btnAddTabFromSwitcher`).
 - **Back after "View on explorer" returns to the website:** the explorer opens in a new in-app browser tab; pressing Back (the phone's Back button or the toolbar arrow) on it used to leave the in-app browser altogether. Now, once the explorer page has no history left, Back closes that tab and returns to the page that sent the transaction. Code: `InAppBrowserActivity.openNewTab(url, opener)` / `closeTabBackToOpener`.
 
