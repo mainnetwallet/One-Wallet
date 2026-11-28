@@ -67,6 +67,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         Bitmap   favicon = null;
         boolean  desktopMode = false;
         boolean  loaded = false; // false = restored but not yet loaded (lazy)
+        Tab      opener = null;  // tab this one was opened from (e.g. "View on explorer"); Back returns to it
     }
 
     private final List<Tab> tabs    = new ArrayList<>();
@@ -742,6 +743,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         btnBack.setOnClickListener(v -> {
             WebView wv = activeWebView();
             if (wv != null && wv.canGoBack()) wv.goBack();
+            else closeTabBackToOpener();
         });
         btnForward.setOnClickListener(v -> {
             WebView wv = activeWebView();
@@ -835,9 +837,18 @@ public class InAppBrowserActivity extends AppCompatActivity {
         } catch (Exception e) { return url.toLowerCase().replaceAll("/+$", ""); }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private Tab openNewTab(String url) {
+        return openNewTab(url, null);
+    }
+
+    /**
+     * Opens {@code url} in a new tab. With an {@code opener}, pressing Back on the new tab (once it has no page
+     * history of its own) closes it and returns to the opener tab instead of leaving the browser.
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private Tab openNewTab(String url, Tab opener) {
         Tab tab = new Tab();
+        tab.opener = opener;
         tab.url = url;
         tab.loaded = true;
         tab.webView = createWebView();
@@ -899,6 +910,26 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private Tab activeTabObj() {
         if (activeTab < 0 || activeTab >= tabs.size()) return null;
         return tabs.get(activeTab);
+    }
+
+    /** True when the active tab was opened from another tab that is still open. */
+    private boolean activeTabHasOpener() {
+        Tab t = activeTabObj();
+        return t != null && t.opener != null && tabs.contains(t.opener) && t.opener != t;
+    }
+
+    /**
+     * Back on a tab that was opened from another tab and has no history left: close it and show the tab it came
+     * from (the dApp page), rather than leaving the browser. Returns false when there is nothing to go back to.
+     */
+    private boolean closeTabBackToOpener() {
+        if (!activeTabHasOpener()) return false;
+        Tab current = activeTabObj();
+        int openerIdx = tabs.indexOf(current.opener);
+        switchToTab(openerIdx);
+        int curIdx = tabs.indexOf(current);
+        if (curIdx >= 0) closeTab(curIdx);
+        return true;
     }
 
     private void updateTabCount() {
@@ -1953,8 +1984,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
             exlp.topMargin = txDp(14);
             sheet.addView(ex, exlp);
             ex.setOnClickListener(v -> {
+                Tab from = activeTabObj(); // the dApp page that sent the transaction
                 dismissNativeTxConfirm();
-                openNewTab(explorerUrl);
+                openNewTab(explorerUrl, from);
             });
         }
         android.widget.Button done = txButton("Done", 0xFF10B981, 0xFF04261B);
@@ -2554,13 +2586,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
         if (searchOverlay.getVisibility() == View.VISIBLE) { closeSearchOverlay(); return; }
         WebView wv = activeWebView();
         if (wv != null && wv.canGoBack()) wv.goBack();
+        else if (closeTabBackToOpener()) { /* back to the page that opened this tab */ }
         else returnToMain(); // no more history → return to MainActivity without destroying
     }
 
     // ── Helpers ──────────────────────────────────────────────────
     private void updateNavButtons() {
         WebView wv = activeWebView();
-        btnBack.setAlpha(wv != null && wv.canGoBack() ? 1.0f : 0.3f);
+        btnBack.setAlpha((wv != null && wv.canGoBack()) || activeTabHasOpener() ? 1.0f : 0.3f);
         if (btnForward != null) btnForward.setAlpha(wv != null && wv.canGoForward() ? 1.0f : 0.3f);
     }
 
