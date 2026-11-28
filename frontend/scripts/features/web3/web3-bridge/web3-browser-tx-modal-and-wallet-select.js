@@ -82,40 +82,7 @@ window._oneDropBrowserRequests = function(ids) {
 // Shows the built-in overlay modal instead of dApp-injected modal
 window._oneFallbackOpenModal = function(reqId) {
   if (!_w3mCurrentReq || _w3mCurrentReq.reqId !== reqId) return;
-  var opts = _w3mCurrentReq;
-  var overlay = document.getElementById('one-w3-modal-overlay');
-  var body    = document.getElementById('w3m-body');
-  var siteName = document.getElementById('w3m-site-name');
-  var actionLbl = document.getElementById('w3m-action-label');
-  var siteIcon = document.getElementById('w3m-site-icon');
-  var approveBtn = document.getElementById('w3m-btn-approve');
-  var rejectBtn = document.getElementById('w3m-btn-reject');
-  if (!overlay || !body) return;
-  body.innerHTML    = opts.bodyHtml || '';
-  siteName.textContent = opts.siteHost || 'dApp';
-  actionLbl.textContent = (opts.actionLabel || 'REQUEST').toUpperCase();
-  siteIcon.textContent  = _getSiteIcon(opts.siteHost);
-  approveBtn.textContent = opts.approveLabel || 'Approve';
-  approveBtn.disabled    = false;
-  rejectBtn.style.display = opts.hideReject ? 'none' : '';
-  // ── Show connected wallet name in modal header (fallback path) ──
-  var _fbWalletRow  = document.getElementById('w3m-wallet-row');
-  var _fbWalletLbl  = document.getElementById('w3m-wallet-label');
-  var _fbWalletAddr = document.getElementById('w3m-wallet-addr');
-  var _fbAddr = window._oneBrowserSelectedAddress || null;
-  if (!_fbAddr) {
-    try { if (window.OneAndroid && OneAndroid.getPersistedBrowserWallet) _fbAddr = OneAndroid.getPersistedBrowserWallet() || null; } catch(_) {}
-  }
-  if (_fbAddr && _fbWalletRow && _fbWalletLbl && _fbWalletAddr) {
-    var _fbLabel = (typeof _getWalletLabelForAddress === 'function') ? _getWalletLabelForAddress(_fbAddr) : null;
-    _fbWalletLbl.textContent  = _fbLabel || 'Connected Wallet';
-    _fbWalletAddr.textContent = _fbAddr.slice(0,6) + '…' + _fbAddr.slice(-4);
-    _fbWalletRow.style.display = '';
-  } else if (_fbWalletRow) {
-    _fbWalletRow.style.display = 'none';
-  }
-  overlay.classList.add('active');
-  if (typeof haptic === 'function') try { haptic(); } catch(_) {}
+  _w3mShowOverlay(_w3mCurrentReq);
 };
 
 // ── Browser wallet selection tracking ─────────────────────

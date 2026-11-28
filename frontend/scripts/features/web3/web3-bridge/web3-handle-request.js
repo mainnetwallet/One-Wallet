@@ -179,21 +179,21 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         var addIcon = (typeof oneSafeImgUrl === 'function') ? oneSafeImgUrl((Array.isArray(addP.iconUrls) && addP.iconUrls[0]) || addP.iconUrl || '') : '';
         if (/[\s"'<>`\\]/.test(addIcon)) addIcon = '';
 
-        var _addRow = function(label, value) {
-          return '<div class="w3m-tx-row"><span class="w3m-tx-label">' + label + '</span><span class="w3m-tx-value" style="word-break:break-all;">' + _escHtml(value) + '</span></div>';
-        };
-        var bodyHtmlAdd = _W3M_BODY_STYLES + '<div class="w3m-network-badge">➕ ADD NETWORK</div>' +
-          '<div class="w3m-section-title">NETWORK (SELF-REPORTED BY THE SITE)</div>' +
-          '<div class="w3m-address-box">' +
-            _addRow('Name', _addClean.name) +
-            _addRow('Chain ID', String(addChainId)) +
-            _addRow('Currency', _addClean.nativeCurrency.symbol) +
-            _addRow('RPC URL', addRpc || '(none)') +
-            _addRow('Explorer', addExplorer || '(none)') +
-          '</div>' +
-          '<div class="w3m-warn-box"><div class="w3m-warn-icon">⚠️</div>' +
-          '<div class="w3m-warn-text">' + (addRpc && /^http:\/\//i.test(addRpc) ? 'This RPC is not encrypted (http). ' : '') +
-          'The RPC server decides which balances and fees you see for this network. Only add networks you trust.</div></div>';
+        var bodyHtmlAdd = _w3sBody({
+          ic: 'plus', tone: 'warn', ttl: 'Add network',
+          sub: 'Network details come from the site. Only add networks you trust.',
+          net: 'New',
+          rows: [
+            ['Name', _addClean.name + ' (site-reported)'],
+            ['Chain ID', String(addChainId), { mo: 1 }],
+            ['Currency', _addClean.nativeCurrency.symbol],
+            ['RPC', addRpc || '(none)', { mo: 1 }],
+            ['Explorer', addExplorer || '(none)', { mo: 1 }]
+          ],
+          note: (addRpc && /^http:\/\//i.test(addRpc) ? 'This RPC is not encrypted (http). ' : '') +
+                'A bad RPC can show wrong balances and see your activity.',
+          nt: 'warn'
+        });
 
         var doAddChain = async function() {
           // Not a sign/send request, so nothing else closes the native confirmation sheet after Approve
@@ -224,10 +224,10 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
 
         if (_w3mIsBusy()) {
           (function(_rId,_meth,_bHtml,_doAdd,_rej){
-            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, actionLabel:'ADD NETWORK', siteHost:_siteHost, bodyHtml:_bHtml, approveLabel:'Add network', onApprove:_doAdd, onReject:function(){ _rej('User rejected'); } }); });
+            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, actionLabel:'ADD NETWORK', siteHost:_siteHost, bodyHtml:_bHtml, tone:'warn', approveLabel:'Add network', onApprove:_doAdd, onReject:function(){ _rej('User rejected'); } }); });
           })(reqId, method, bodyHtmlAdd, doAddChain, _reject);
         } else {
-          _openModal({ reqId, method, actionLabel: 'ADD NETWORK', siteHost: _siteHost, bodyHtml: bodyHtmlAdd, approveLabel: 'Add network', onApprove: doAddChain, onReject: function(){ _reject('User rejected'); } });
+          _openModal({ reqId, method, actionLabel: 'ADD NETWORK', siteHost: _siteHost, bodyHtml: bodyHtmlAdd, tone: 'warn', approveLabel: 'Add network', onApprove: doAddChain, onReject: function(){ _reject('User rejected'); } });
         }
         break;
       }
@@ -294,16 +294,16 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           }
         } catch(_) {}
 
-        var bodyHtml = _W3M_BODY_STYLES + '<div class="w3m-network-badge">🔑 PERSONAL SIGN</div>' +
-          '<div class="w3m-section-title">SIGNING AS</div>' +
-          '<div class="w3m-address-box" style="display:flex;flex-direction:column;gap:3px;">' +
-            '<div style="font-size:11px;font-weight:700;color:#a78bfa;">' + _escHtml(_getWalletLabelForAddress(fromAddr) || 'Wallet') + '</div>' +
-            '<div style="font-size:10px;color:#6b7280;font-family:monospace;word-break:break-all;">' + _escHtml(fromAddr || 'Unknown') + '</div>' +
-          '</div>' +
-          '<div class="w3m-section-title">MESSAGE</div>' +
-          '<div class="w3m-data-box">' + _escHtml(displayMsg) + '</div>' +
-          '<div class="w3m-warn-box"><div class="w3m-warn-icon">⚠️</div>' +
-          '<div class="w3m-warn-text">You are signing a message. This does not send any transaction or spend gas.</div></div>';
+        var bodyHtml = _w3sBody({
+          ic: 'signature', tone: 'info', ttl: 'Sign message',
+          sub: 'Proves you own this wallet. No gas and no transaction.',
+          net: _getChainName(chainId),
+          rows: [
+            ['Signing as', _w3sWalletValue(fromAddr)],
+            ['Message', String(displayMsg == null ? '' : displayMsg), { code: 1 }]
+          ],
+          note: 'Only sign on sites you opened yourself.', nt: 'info'
+        });
 
         var doSign = async function() {
           // Re-resolve pk at sign time in case _oneBrowserSelectedAddress was set
@@ -329,10 +329,10 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         if (_w3mIsBusy()) {
           // Snapshot all closure vars to prevent concurrent-request pollution
           (function(_rId,_meth,_bHtml,_doSign,_rej){
-            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, title:'Sign Message', actionLabel:'personal_sign', siteHost:_siteHost, bodyHtml:_bHtml, approveLabel:'Sign', onApprove:_doSign, onReject:function(){ _rej('User rejected'); } }); });
+            _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId:_rId, method:_meth, title:'Sign Message', actionLabel:'personal_sign', siteHost:_siteHost, bodyHtml:_bHtml, tone:'info', approveLabel:'Sign', onApprove:_doSign, onReject:function(){ _rej('User rejected'); } }); });
           })(reqId, method, bodyHtml, doSign, _reject);
         } else {
-          _openModal({ reqId, method, title: 'Sign Message', actionLabel: 'personal_sign', siteHost: _siteHost, bodyHtml, approveLabel: 'Sign', onApprove: doSign, onReject: function(){ _reject('User rejected'); } });
+          _openModal({ reqId, method, title: 'Sign Message', actionLabel: 'personal_sign', siteHost: _siteHost, bodyHtml, tone: 'info', approveLabel: 'Sign', onApprove: doSign, onReject: function(){ _reject('User rejected'); } });
         }
         break;
       }
@@ -349,16 +349,16 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         var pk2 = _getPrivateKeyForAddress(fromAddr2);
         if (!pk2) { _reject('Wallet not found: ' + fromAddr2); break; }
 
-        var bodyHtml2 = _W3M_BODY_STYLES + '<div class="w3m-network-badge">🔑 ETH SIGN (RAW)</div>' +
-          '<div class="w3m-section-title">SIGNING AS</div>' +
-          '<div class="w3m-address-box" style="display:flex;flex-direction:column;gap:3px;">' +
-            '<div style="font-size:11px;font-weight:700;color:#a78bfa;">' + _escHtml(_getWalletLabelForAddress(fromAddr2) || 'Wallet') + '</div>' +
-            '<div style="font-size:10px;color:#6b7280;font-family:monospace;word-break:break-all;">' + _escHtml(fromAddr2 || 'Unknown') + '</div>' +
-          '</div>' +
-          '<div class="w3m-section-title">HASH</div>' +
-          '<div class="w3m-data-box">' + _escHtml(hashToSign) + '</div>' +
-          '<div class="w3m-warn-box"><div class="w3m-warn-icon">🚨</div>' +
-          '<div class="w3m-warn-text">eth_sign signs arbitrary data. Only approve if you trust this site completely.</div></div>';
+        var bodyHtml2 = _w3sBody({
+          ic: 'alert-octagon', tone: 'danger', ttl: 'Sign raw data',
+          sub: 'Signs a hash you can’t read. A bad site can use it to authorize anything.',
+          net: _getChainName(chainId),
+          rows: [
+            ['Signing as', _w3sWalletValue(fromAddr2)],
+            ['Hash', String(hashToSign == null ? '' : hashToSign), { code: 1 }]
+          ],
+          note: 'Reject unless you fully trust this site.', nt: 'danger'
+        });
 
         var doEthSign = async function() {
           var _signPk2 = pk2;
@@ -384,9 +384,9 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         };
 
         if (_w3mIsBusy()) {
-          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, approveLabel: 'Sign', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } }); });
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, tone: 'danger', approveLabel: 'Sign anyway', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } }); });
         } else {
-          _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, approveLabel: 'Sign', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } });
+          _openModal({ reqId, method, actionLabel: 'eth_sign', siteHost: _siteHost, bodyHtml: bodyHtml2, tone: 'danger', approveLabel: 'Sign anyway', onApprove: doEthSign, onReject: function(){ _reject('User rejected'); } });
         }
         break;
       }
@@ -411,19 +411,49 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         if (msgPreview.length > 20000) msgPreview = msgPreview.slice(0,20000) + '\n… (truncated: message is too long to show in full)';
 
         var typedDomain = typedData.domain || {};
-        var bodyHtml3 = _W3M_BODY_STYLES + '<div class="w3m-network-badge">🔏 EIP-712 TYPED SIGN</div>' +
-          '<div class="w3m-section-title">SIGNING AS</div>' +
-          '<div class="w3m-address-box" style="display:flex;flex-direction:column;gap:3px;">' +
-            '<div style="font-size:11px;font-weight:700;color:#a78bfa;">' + _escHtml(_getWalletLabelForAddress(fromAddr3) || 'Wallet') + '</div>' +
-            '<div style="font-size:10px;color:#6b7280;font-family:monospace;word-break:break-all;">' + _escHtml(fromAddr3 || 'Unknown') + '</div>' +
-          '</div>' +
-          // domain.name is free text chosen by the requester; the address is what identifies the contract
-          (typedDomain.name ? '<div class="w3m-section-title">APP NAME (SELF-REPORTED)</div><div class="w3m-address-box">' + _escHtml(typedDomain.name) + '</div>' : '') +
-          (typedDomain.verifyingContract ? '<div class="w3m-section-title">VERIFYING CONTRACT</div><div class="w3m-address-box">' + _escHtml(typedDomain.verifyingContract) + '</div>' : '') +
-          '<div class="w3m-section-title">MESSAGE PREVIEW</div>' +
-          '<div class="w3m-data-box">' + _escHtml(msgPreview) + '</div>' +
-          '<div class="w3m-warn-box"><div class="w3m-warn-icon">⚠️</div>' +
-          '<div class="w3m-warn-text">Typed signature. Often used for gasless approvals or permit2. Review carefully.</div></div>';
+        var _tdMsg = (typedData.message || typedData.value || {});
+        var _tdPrimary = String(typedData.primaryType || '');
+        var _tdPermit = /permit/i.test(_tdPrimary);
+        var _tdDetails = (_tdMsg && typeof _tdMsg.details === 'object' && _tdMsg.details && !Array.isArray(_tdMsg.details)) ? _tdMsg.details : {};
+        var _tdSpender = (typeof _tdMsg.spender === 'string') ? _tdMsg.spender : '';
+        var _tdAmtRaw = (_tdMsg.value !== undefined ? _tdMsg.value : (_tdMsg.amount !== undefined ? _tdMsg.amount : _tdDetails.amount));
+        var _tdExpRaw = (_tdMsg.deadline !== undefined ? _tdMsg.deadline : (_tdDetails.expiration !== undefined ? _tdDetails.expiration : _tdMsg.sigDeadline));
+        var _tdUnlimited = false, _tdAmtText = '';
+        try {
+          if (_tdAmtRaw !== undefined && _tdAmtRaw !== null && /^\d+$/.test(String(_tdAmtRaw).replace(/n$/, ''))) {
+            var _tdBig = BigInt(String(_tdAmtRaw).replace(/n$/, ''));
+            _tdUnlimited = _tdBig >= (2n ** 128n);
+            _tdAmtText = _tdUnlimited ? 'Unlimited' : _tdBig.toString();
+          }
+        } catch(_) {}
+        var _tdExpText = '';
+        try {
+          if (_tdExpRaw !== undefined && _tdExpRaw !== null && /^\d+$/.test(String(_tdExpRaw).replace(/n$/, ''))) {
+            var _tdSec = Number(BigInt(String(_tdExpRaw).replace(/n$/, '')));
+            _tdExpText = (_tdSec > 4e12 || _tdSec <= 0) ? 'Never' : new Date(_tdSec * 1000).toISOString().slice(0, 10);
+          }
+        } catch(_) {}
+        var _tdRows = [['Signing as', _w3sWalletValue(fromAddr3)]];
+        // domain.name is free text chosen by the requester; the address is what identifies the contract
+        if (typedDomain.name) _tdRows.push(['App', String(typedDomain.name) + ' (site-reported)']);
+        if (typedDomain.verifyingContract) _tdRows.push(['Contract', String(typedDomain.verifyingContract), { mo: 1 }]);
+        if (_tdSpender) _tdRows.push(['Spender', _tdSpender, { mo: 1 }]);
+        if (_tdAmtText) _tdRows.push([_tdUnlimited ? 'Limit' : 'Limit (raw units)', _tdAmtText, _tdUnlimited ? { c: 'red', b: 1 } : { mo: 1, b: 1 }]);
+        if (_tdExpText) _tdRows.push(['Expires', _tdExpText]);
+        _tdRows.push(['Message', msgPreview, { code: 1 }]);
+        var _typedTone = _tdUnlimited ? 'danger' : (_tdPermit ? 'warn' : 'info');
+        var _typedBtn  = _tdUnlimited ? 'Sign anyway' : 'Sign';
+        var bodyHtml3 = _w3sBody({
+          ic: _tdPermit ? 'certificate' : 'signature', tone: _typedTone,
+          ttl: _tdPermit ? 'Permit signature' : 'Sign typed data',
+          sub: _tdPermit
+            ? (_tdSpender ? 'Lets ' + _w3sShortAddr(_tdSpender) + ' spend your tokens, with no transaction.' : 'Works like a token approval, with no transaction.')
+            : 'Signs structured data from the site. No gas and no transaction.',
+          net: _getChainName(chainId),
+          rows: _tdRows,
+          note: _tdPermit ? 'A permit works like an approval. Check the limit and expiry.' : 'Review the details before you sign.',
+          nt: _tdUnlimited ? 'danger' : (_tdPermit ? 'warn' : 'info')
+        });
 
         var doTypedSign = async function() {
           var _signPk3 = pk3;
@@ -504,9 +534,9 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         };
 
         if (_w3mIsBusy()) {
-          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, approveLabel: 'Sign', onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } }); });
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, tone: _typedTone, approveLabel: _typedBtn, onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } }); });
         } else {
-          _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, approveLabel: 'Sign', onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } });
+          _openModal({ reqId, method, actionLabel: method, siteHost: _siteHost, bodyHtml: bodyHtml3, tone: _typedTone, approveLabel: _typedBtn, onApprove: doTypedSign, onReject: function(){ _reject('User rejected'); } });
         }
         break;
       }
@@ -721,21 +751,12 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           }
         } catch(_e2) { _erc20Info = null; }
 
-        // ── Determine gas badge for modal ──
-        // Base (8453) + paymaster enabled → sponsored; else OneGas mode label
+        // Base (8453) + paymaster enabled → the fee may be sponsored (the real attempt also checks isDelegated())
         var _isBaseChain   = (chainId === 8453);
         var _pmEnabled     = (function() {
           try { return isPaymasterEnabled(); } catch(_) { return false; }
         })();
         var _willSponsor   = _isBaseChain && _pmEnabled;
-        // Note: actual sponsor attempt also checks isDelegated() at execution time.
-        // Modal badge shows "Checking..." for Base+paymaster; updated after delegation check.
-        var _gasBadgeLabel = _willSponsor
-          ? '⏳ Sponsors tnx'
-          : (window.OneGasMode === 'legacy' ? '⛽ Legacy Gas'
-            : window.OneGasMode === 'eip1559' ? '⚡ EIP-1559'
-            : '⚡ Auto Gas (OneGas)');
-        var _gasBadgeColor = _willSponsor ? 'var(--accent-green)' : 'var(--accent-amber)';
 
         // ── Known DeFi selectors (for unknown-tx Action display) ──────────
         var KNOWN_SELECTORS = {
@@ -1139,61 +1160,120 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           _knownSel = KNOWN_SELECTORS[_checkSel] || null;
         }
 
-        // ── Build modal rows based on tx type ──────────────────────────────────
-        var _modalToRow, _modalAmountRow, _modalTypeRow = '';
-        if (_erc20Info) {
-          // ERC20: show decoded recipient, amount, token symbol, contract
-          _modalToRow = '<div class="w3m-tx-row"><span class="w3m-tx-label">' + (_erc20Info.type === 'ERC-20 Approve' ? 'Spender' : 'To') + '</span><span class="w3m-tx-value">' + _escHtml(_erc20Info.recipient) + '</span></div>';
-          _modalAmountRow = '<div class="w3m-tx-row"><span class="w3m-tx-label">Amount</span><span class="w3m-tx-value" style="color:#10b981;font-weight:700;">' + _escHtml(_erc20Info.amount + ' ' + _erc20Info.symbol) + '</span></div>';
-          _modalTypeRow = '<div class="w3m-tx-row"><span class="w3m-tx-label">Type</span><span class="w3m-tx-value" style="color:#a78bfa;">' + _escHtml(_erc20Info.type) + '</span></div>' +
-            '<div class="w3m-tx-row"><span class="w3m-tx-label">Contract</span><span class="w3m-tx-value">' + _escHtml(_erc20Info.contract || '?') + '</span></div>';
+        // ── Classify the request and build the sheet ───────────────────────────
+        // send · token approve · NFT approval · contract call (see the confirmation sheet design)
+        var _txFromVal = _w3sWalletValue(fromAddr4);
+        var _txFee = _willSponsor
+          ? 'Sponsored on Base for delegated wallets, otherwise set by OneGas'
+          : 'Network fee is set automatically by OneGas';
+        var _txTone = 'info', _txBtn = 'Confirm', _txSpec;
+        var _txValText = valDisplay + ' ' + sym;
+        var _txSel = hasData ? txParams.data.slice(0, 10).toLowerCase() : '';
+
+        if (_erc20Info && _erc20Info.type === 'ERC-20 Approve') {
+          // approve(spender, amount)
+          var _apUnl = /^Unlimited/.test(_erc20Info.amount);
+          var _apSym = _erc20Info.symbol;
+          var _apAmt = _erc20Info.amount + ' ' + _apSym;
+          _txTone = _apUnl ? 'danger' : 'warn';
+          _txBtn  = _apUnl ? 'Approve anyway' : 'Approve';
+          _txSpec = {
+            ic: 'lock-open', tone: _txTone,
+            ttl: _apUnl ? 'Approve unlimited ' + _apSym : 'Approve ' + _apAmt,
+            sub: _apUnl ? 'Lets this contract spend any amount of your ' + _apSym + ', now and later.'
+                        : 'Lets this contract spend up to ' + _apAmt + ' from your wallet.',
+            net: chainName,
+            rows: [
+              ['Token', _apSym + '\n' + _w3sShortAddr(_erc20Info.contract)],
+              ['Spender', _erc20Info.recipient, { mo: 1 }],
+              ['Allowance', _apUnl ? 'Unlimited' : _apAmt, _apUnl ? { c: 'red', b: 1 } : { b: 1 }]
+            ],
+            note: _apUnl ? 'Approve a limited amount instead, or revoke this later in settings.'
+                         : 'You can revoke this approval later in settings.',
+            nt: _apUnl ? 'danger' : 'warn',
+            fee: _txFee
+          };
+        } else if (_txSel === '0xa22cb465' && txParams.data.length >= 10 + 128) {
+          // setApprovalForAll(operator, approved)
+          var _nftOp = '0x' + txParams.data.slice(10 + 24, 10 + 64);
+          var _nftOn = true;
+          try { _nftOn = BigInt('0x' + txParams.data.slice(10 + 64, 10 + 128)) !== 0n; } catch(_) {}
+          _txTone = _nftOn ? 'danger' : 'info';
+          _txBtn  = _nftOn ? 'Approve anyway' : 'Confirm';
+          _txSpec = {
+            ic: 'photo', tone: _txTone,
+            ttl: _nftOn ? 'Allow access to all your NFTs' : 'Remove access to your NFTs',
+            sub: _nftOn ? 'Lets this contract move every item in the collection, not just one.'
+                        : 'Stops this contract from moving items in the collection.',
+            net: chainName,
+            rows: [
+              ['Collection', toFull, { mo: 1 }],
+              ['Operator', _nftOp, { mo: 1 }],
+              ['Scope', _nftOn ? 'All items' : 'None', _nftOn ? { c: 'red', b: 1 } : { b: 1 }],
+              ['Method', 'setApprovalForAll', { mo: 1 }]
+            ],
+            note: _nftOn ? 'Scam sites use this to empty wallets. Reject unless you trust the operator.' : '',
+            nt: 'danger',
+            fee: _txFee
+          };
+        } else if (_erc20Info) {
+          // transfer / transferFrom
+          var _tkAmt = _erc20Info.amount + ' ' + _erc20Info.symbol;
+          _txBtn = 'Send';
+          _txSpec = {
+            ic: 'arrow-up-right', tone: 'info',
+            ttl: (_erc20Info.type === 'ERC-20 TransferFrom' ? 'Transfer ' : 'Send ') + _tkAmt,
+            sub: 'Moves ' + _erc20Info.symbol + ' from your wallet to another address.',
+            net: chainName,
+            rows: [
+              ['From', _txFromVal],
+              ['To', _erc20Info.recipient, { mo: 1 }],
+              ['Amount', _tkAmt, { b: 1 }],
+              ['Token', _erc20Info.symbol + '\n' + _w3sShortAddr(_erc20Info.contract)]
+            ],
+            note: 'Transfers can’t be reversed.', nt: 'info',
+            fee: _txFee
+          };
+        } else if (!hasData && txParams.to) {
+          // plain native-coin send
+          _txBtn = 'Send';
+          _txSpec = {
+            ic: 'arrow-up-right', tone: 'info',
+            ttl: 'Send ' + _txValText,
+            sub: 'Moves ' + sym + ' from your wallet to another address.',
+            net: chainName,
+            rows: [
+              ['From', _txFromVal],
+              ['To', toFull, { mo: 1 }],
+              ['Amount', _txValText, { b: 1 }]
+            ],
+            note: 'Transfers can’t be reversed.', nt: 'info',
+            fee: _txFee
+          };
         } else {
-          // Native ETH / generic contract tx
-          _modalToRow = '<div class="w3m-tx-row"><span class="w3m-tx-label">To</span><span class="w3m-tx-value">' + _escHtml(toFull) + '</span></div>';
-          // Only show Value row if ETH value is non-zero, OR if there is no calldata (pure ETH send)
-          var _rawVal = txParams.value ? BigInt(txParams.value) : 0n;
-          if (_rawVal > 0n || !hasData) {
-            _modalAmountRow = '<div class="w3m-tx-row"><span class="w3m-tx-label">Value</span><span class="w3m-tx-value">' + _escHtml(valDisplay + ' ' + sym) + '</span></div>';
-          } else {
-            _modalAmountRow = ''; // 0 ETH + has calldata → hide redundant zero value row
-          }
-          // Action row: known selector name + desc, plus Contract address row
-          if (hasData) {
-            var _actionLabel = _knownSel
-              ? _knownSel.name + ' — ' + _knownSel.desc
-              : txParams.data.slice(0,10) + '... (unknown)';
-            _modalTypeRow =
-              '<div class="w3m-tx-row"><span class="w3m-tx-label">Action</span><span class="w3m-tx-value" style="color:#a78bfa;">' + _escHtml(_actionLabel) + '</span></div>' +
-              '<div class="w3m-tx-row"><span class="w3m-tx-label">Contract</span><span class="w3m-tx-value">' + _escHtml(txParams.to || '?') + '</span></div>';
-          } else {
-            _modalTypeRow = '';
-          }
+          // any other contract call (or a deployment)
+          var _ccKnown = !!_knownSel;
+          var _ccBytes = hasData ? Math.max(0, Math.floor((txParams.data.length - 2) / 2)) : 0;
+          _txTone = _ccKnown ? 'info' : 'warn';
+          _txSpec = {
+            ic: 'code', tone: _txTone,
+            ttl: txParams.to ? 'Contract call' : 'Deploy contract',
+            sub: _ccKnown ? _knownSel.desc + ' on this contract.'
+                          : (txParams.to ? 'Runs a contract function the wallet can’t decode.' : 'Creates a new contract from the data the site sent.'),
+            net: chainName,
+            rows: [
+              ['From', _txFromVal],
+              ['Method', _ccKnown ? _knownSel.name.split('(')[0] : (hasData ? _txSel : 'None'), { mo: 1 }],
+              ['Contract', toFull, { mo: 1 }],
+              ['Value', _txValText],
+              ['Data', hasData ? (_txSel + '… (' + _ccBytes + ' bytes)') : '0x', { mo: 1 }]
+            ],
+            note: _ccKnown ? '' : 'Unknown action. Only continue if you trust this site.',
+            nt: 'warn',
+            fee: _txFee
+          };
         }
-
-        var _chainLogoUri  = _resolveChainLogoUri(chainId);
-        var _chainEmoji4   = _resolveChainEmoji(chainId);
-        var _chainBadgeImg = '<img src="' + _escHtml(_chainLogoUri) + '" width="14" height="14" ' +
-          'style="border-radius:50%;object-fit:cover;flex-shrink:0;vertical-align:middle;" ' +
-          'onerror="this.outerHTML=\'<span style=&quot;font-size:11px;line-height:1;&quot;>' + _chainEmoji4 + '</span>\'">';
-
-        var bodyHtml4 = _W3M_BODY_STYLES +
-          '<div class="w3m-network-badge">' + _chainBadgeImg + ' ' + _escHtml(chainName.toUpperCase()) + '</div>' +
-          '<div class="w3m-section-title">TRANSACTION DETAILS</div>' +
-          '<div class="w3m-address-box">' +
-          '<div class="w3m-tx-row"><span class="w3m-tx-label">From</span><span class="w3m-tx-value" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;">' +
-            '<span style="color:#a78bfa;font-weight:700;">' + _escHtml(_getWalletLabelForAddress(fromAddr4) || '') + '</span>' +
-            '<span style="word-break:break-all;">' + _escHtml(fromAddr4 || '?') + '</span>' +
-          '</span></div>' +
-          _modalToRow +
-          _modalAmountRow +
-          _modalTypeRow +
-          '<div class="w3m-tx-row"><span class="w3m-tx-label">Gas</span><span class="w3m-tx-value" data-gas="1" style="color:' + _gasBadgeColor + ';font-weight:700;">' + _gasBadgeLabel + '</span></div>' +
-          '</div>' +
-          '<div class="w3m-warn-box"><div class="w3m-warn-icon">' + (_willSponsor ? '✨' : '⛽') + '</div>' +
-          '<div class="w3m-warn-text">' + (_willSponsor
-            ? 'Gas fee is sponsored by Coinbase Paymaster. This transaction is free on Base.'
-            : 'This will send a transaction. OneGas will calculate optimal gas. This action cannot be undone.')
-          + '</div></div>';
+        var bodyHtml4 = _w3sBody(_txSpec);
 
         var doSendTx = async function() {
           // ── Sync Java chain selector now (after user confirmed) — safe to call here
@@ -1253,18 +1333,6 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
             // Non-delegated wallet → skip to PATH B immediately (avoids AA23 error + delay)
             var _isDel = false;
             try { _isDel = await isDelegated(fromAddr4); } catch(_) {}
-            // Update modal gas badge based on delegation result
-            try {
-              var _gb = document.querySelector('#_one_tx_modal_overlay .w3m-tx-value[data-gas]');
-              var _wb = document.querySelector('#_one_tx_modal_overlay .w3m-warn-text');
-              if (_isDel) {
-                if (_gb) { _gb.style.color = 'var(--accent-green)'; _gb.textContent = '✨ FREE · Coinbase Sponsored'; }
-                if (_wb) _wb.textContent = 'Gas fee is sponsored by Coinbase Paymaster. This transaction is free on Base.';
-              } else {
-                if (_gb) { _gb.style.color = 'var(--accent-amber)'; _gb.textContent = '⚡ Auto Gas (OneGas)'; }
-                if (_wb) { _wb.style.color = '#f59e0b'; _wb.textContent = 'Wallet not EIP-7702 delegated — gas fees apply. Delegate first to get free sponsored transactions.'; }
-              }
-            } catch(_) {}
             if (!_isDel) {
               console.log('[OneBrowser] Wallet not delegated — skipping sponsor, using OneGas');
             }
@@ -1293,28 +1361,12 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               var _pmHash = _pmSent.txHash || _pmSent.hash || _pmSent.userOpHash || (typeof _pmSent === 'string' ? _pmSent : '');
 
               _resolve(_pmHash);
-              try { if (window.OneAndroid) OneAndroid.dismissTxModal(reqId); } catch(_) {}
-              var _pmExpUrl = _getExpUrl(chainId, _pmHash);
-              try { if (window.OneAndroid && OneAndroid.showDappTxSuccess) OneAndroid.showDappTxSuccess(_pmHash, _pmExpUrl); } catch(_) {}
+              _w3sTxDone(reqId, chainName, _pmHash, _getExpUrl(chainId, _pmHash));
               try { if (OneAndroid.showNotification) OneAndroid.showNotification('Transaction Sent ✅ (Sponsored)', _pmHash.slice(0,10) + '...'); } catch(_) {}
               return;
             } catch(_pmErr) {
               // Paymaster failed → fall through to OneGas EOA path
               console.warn('[OneBrowser] Paymaster failed, falling back to EOA:', _pmErr.message || _pmErr);
-              // Update modal gas badge so user knows sponsor failed and gas will be charged
-              try {
-                var _gasEl = document.querySelector('#_one_tx_modal_overlay .w3m-tx-value[data-gas]');
-                if (_gasEl) {
-                  _gasEl.style.color = 'var(--accent-amber)';
-                  _gasEl.textContent = '⚡ OneGas (Sponsor failed)';
-                }
-                // Also update the warn box text
-                var _warnEl = document.querySelector('#_one_tx_modal_overlay .w3m-warn-text');
-                if (_warnEl) {
-                  _warnEl.style.color = '#f59e0b';
-                  _warnEl.textContent = '⚠️ Coinbase sponsorship failed (' + ((_pmErr.message||'unknown').slice(0,60)) + '). Transaction will use OneGas — gas fees apply.';
-                }
-              } catch(_) {}
             }
           }
 
@@ -1349,9 +1401,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               if (window.OneGas && typeof window.OneGas.sendWithFallback === 'function') {
                 var _sent = await window.OneGas.sendWithFallback(_wallet, _provider, _txBase, null);
                 _resolve(_sent.hash);
-                try { if (window.OneAndroid) OneAndroid.dismissTxModal(reqId); } catch(_) {}
-                var _expUrl = _getExpUrl(chainId, _sent.hash);
-                try { if (window.OneAndroid && OneAndroid.showDappTxSuccess) OneAndroid.showDappTxSuccess(_sent.hash, _expUrl); } catch(_) {}
+                _w3sTxDone(reqId, chainName, _sent.hash, _getExpUrl(chainId, _sent.hash));
                 try { if (OneAndroid.showNotification) OneAndroid.showNotification('Transaction Sent ✅', _sent.hash.slice(0,10) + '...'); } catch(_) {}
                 return;
               }
@@ -1369,9 +1419,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               }
               var _sent2 = await _wallet.sendTransaction({..._txBase, ..._gasOpts});
               _resolve(_sent2.hash);
-              try { if (window.OneAndroid) OneAndroid.dismissTxModal(reqId); } catch(_) {}
-              var _expUrl2 = _getExpUrl(chainId, _sent2.hash);
-              try { if (window.OneAndroid && OneAndroid.showDappTxSuccess) OneAndroid.showDappTxSuccess(_sent2.hash, _expUrl2); } catch(_) {}
+              _w3sTxDone(reqId, chainName, _sent2.hash, _getExpUrl(chainId, _sent2.hash));
               try { if (OneAndroid.showNotification) OneAndroid.showNotification('Transaction Sent ✅', _sent2.hash.slice(0,10) + '...'); } catch(_) {}
               return;
 
@@ -1388,9 +1436,9 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         };
 
         if (_w3mIsBusy()) {
-          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, approveLabel: 'Confirm & Send', onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } }); });
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, tone: _txTone, approveLabel: _txBtn, onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } }); });
         } else {
-          _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, approveLabel: 'Confirm & Send', onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } });
+          _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, tone: _txTone, approveLabel: _txBtn, onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } });
         }
         break;
       }
@@ -1408,12 +1456,17 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         }
         if (!pk5) { _reject('Wallet not found: ' + txP2.from); break; }
 
-        var bodyHtml5 = _W3M_BODY_STYLES + '<div class="w3m-network-badge">✍️ SIGN TX (NO SEND)</div>' +
-          '<div class="w3m-section-title">TRANSACTION</div>' +
-          '<div class="w3m-address-box">' +
-          '<div class="w3m-tx-row"><span class="w3m-tx-label">To</span><span class="w3m-tx-value" style="word-break:break-all;">' + _escHtml(txP2.to||'?') + '</span></div>' +
-          '<div class="w3m-tx-row"><span class="w3m-tx-label">Value</span><span class="w3m-tx-value">' + _escHtml(_fmtValue(txP2.value, chainId) + ' ' + _getChainSymbol(chainId)) + '</span></div>' +
-          '</div>';
+        var bodyHtml5 = _w3sBody({
+          ic: 'signature', tone: 'warn', ttl: 'Sign transaction',
+          sub: 'Signs a transaction without sending it. Whoever holds the signature can send it.',
+          net: _getChainName(chainId),
+          rows: [
+            ['Signing as', _w3sWalletValue(txP2.from)],
+            ['To', txP2.to || '?', { mo: 1 }],
+            ['Value', _fmtValue(txP2.value, chainId) + ' ' + _getChainSymbol(chainId), { b: 1 }]
+          ],
+          note: 'Only sign for sites you trust.', nt: 'warn'
+        });
 
         var doSignTx = async function() {
           // Fetch real nonce if not provided
@@ -1446,9 +1499,9 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
         };
 
         if (_w3mIsBusy()) {
-          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } }); });
+          _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, tone: 'warn', approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } }); });
         } else {
-          _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } });
+          _openModal({ reqId, method, actionLabel: 'SIGN TX', siteHost: _siteHost, bodyHtml: bodyHtml5, tone: 'warn', approveLabel: 'Sign', onApprove: doSignTx, onReject: function(){ _reject('User rejected'); } });
         }
         break;
       }

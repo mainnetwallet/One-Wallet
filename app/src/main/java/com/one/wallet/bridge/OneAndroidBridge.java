@@ -335,6 +335,38 @@ public class OneAndroidBridge {
         }
     }
 
+    /** Same as showTxModal, plus the tone ("info" / "ok" / "warn" / "danger") that colours the slide-to-confirm control. */
+    @JavascriptInterface
+    public void showTxSheet(final String reqIdStr, final String actionLabel,
+                            final String siteHost, final String bodyHtml,
+                            final String approveLabel, final String tone) {
+        int reqId;
+        try { reqId = Integer.parseInt(reqIdStr); } catch (Exception e) { return; }
+        final int fReqId = reqId;
+        InAppBrowserActivity browser = InAppBrowserActivity.getInstance();
+        if (browser != null) {
+            InAppBrowserActivity.injectTxModal(fReqId, actionLabel, siteHost, bodyHtml, approveLabel, tone);
+        } else {
+            WebView mv = MainActivity.getMainWebView();
+            if (mv != null) {
+                mv.post(() -> mv.evaluateJavascript(
+                    "(function(){ try { window._oneFallbackOpenModal(" + fReqId + "); } catch(e){} })()",
+                    null
+                ));
+            }
+        }
+    }
+
+    /**
+     * Turns the open confirmation sheet of this request into the "Transaction sent" screen.
+     * Returns false when that sheet is no longer on screen; the caller then shows its own success message.
+     */
+    @JavascriptInterface
+    public boolean showTxResult(final String reqIdStr, final String bodyHtml, final String explorerUrl) {
+        try { return InAppBrowserActivity.showTxResult(Integer.parseInt(reqIdStr), bodyHtml, explorerUrl); }
+        catch (Exception e) { return false; }
+    }
+
     @JavascriptInterface
     public boolean isTxModalShowing(final String reqIdStr) {
         try { return InAppBrowserActivity.isTxConfirmShowing(Integer.parseInt(reqIdStr)); }

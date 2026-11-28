@@ -1631,6 +1631,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     public static void injectTxModal(final int reqId, final String actionLabel, final String siteHost,
                                      final String bodyHtml, final String approveLabel) {
+        injectTxModal(reqId, actionLabel, siteHost, bodyHtml, approveLabel, "info");
+    }
+
+    public static void injectTxModal(final int reqId, final String actionLabel, final String siteHost,
+                                     final String bodyHtml, final String approveLabel, final String tone) {
         final InAppBrowserActivity a = sInstance != null ? sInstance.get() : null;
         if (a == null) return;
         a.runOnUiThread(() -> {
@@ -1644,7 +1649,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
             }
             pending.acked = true;
             try {
-                a.showNativeTxConfirm(reqId, actionLabel, pending.host, bodyHtml, approveLabel);
+                a.showNativeTxConfirm(reqId, actionLabel, pending.host, bodyHtml, approveLabel, tone);
             } catch (Throwable t) {
                 // The sheet could not be built: tell the dApp instead of leaving it waiting.
                 android.util.Log.e("OneWeb3", "Could not open the confirmation sheet", t);
@@ -1657,83 +1662,115 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     // ── Native transaction / signature confirmation ──────────────────────────────────────────
     // Rendered natively, NOT inside the dApp page, so page JS can neither see nor press the
-    // Approve button. The request id that Approve/Reject act on is the one captured when the
+    // slide-to-confirm control. The request id that Confirm/Reject act on is the one captured when the
     // sheet was opened, never a value supplied by page JS. The request summary is shown in a
-    // JS-disabled WebView whose CSP forbids scripts, frames and navigation.
+    // JS-disabled WebView whose CSP forbids scripts, frames and navigation; the site name in it is
+    // filled in here from the host recorded for the tab, not from anything the page sent.
     private volatile FrameLayout txConfirmOverlay;
+    private LinearLayout txConfirmSheet;
     private WebView txConfirmBody;
+    private SlideToConfirmView txConfirmSlide;
+    private android.widget.Button txConfirmReject;
+    private TextView txConfirmErr;
     private volatile int txConfirmReqId = -1;
+    private volatile boolean txConfirmResult = false; // the sheet is showing "Transaction sent"
     private final android.os.Handler txConfirmHandler =
         new android.os.Handler(android.os.Looper.getMainLooper());
     private Runnable txConfirmTimeout;
 
     private int txDp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private android.widget.Button txButton(String label, int fill, int textColor, int stroke) {
+    private android.widget.Button txButton(String label, int fill, int textColor) {
         android.widget.Button btn = new android.widget.Button(this);
         btn.setAllCaps(false);
         btn.setText(label);
         btn.setTextColor(textColor);
-        btn.setTextSize(14f);
-        btn.setTypeface(btn.getTypeface(), android.graphics.Typeface.BOLD);
+        btn.setTextSize(15f);
+        btn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         btn.setStateListAnimator(null);
         btn.setFilterTouchesWhenObscured(true); // ignore taps while another app draws over us
         android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
         bg.setColor(fill);
-        bg.setCornerRadius(txDp(12));
-        if (stroke != 0) bg.setStroke(txDp(1), stroke);
+        bg.setCornerRadius(txDp(14));
         btn.setBackground(bg);
         return btn;
     }
 
+    /** Loads the sheet content into the script-less body WebView; the site name comes from {@code host}. */
+    private void loadTxBody(WebView body, String bodyHtml, String host) {
+        String safeHost = android.text.TextUtils.htmlEncode(host == null || host.isEmpty() ? "dApp" : host);
+        String inner = (bodyHtml == null ? "" : bodyHtml).replace("<!--ONE_HOST-->", safeHost);
+        String html = "<!doctype html><html><head><meta charset=\"utf-8\">"
+            + "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https: data:; "
+            + "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<style>html,body{margin:0;padding:0;background:transparent}</style>"
+            + "</head><body>" + inner + "</body></html>";
+        body.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+    }
+
+    /** Sizes the body WebView to its content (up to a cap; longer content scrolls inside it). */
+    private void fitTxBody(WebView body) {
+        if (body == null || txConfirmBody != body) return;
+        final float density = getResources().getDisplayMetrics().density;
+        int h = Math.round(body.getContentHeight() * density);
+        if (h <= 0) return;
+        final int max = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
+        h = Math.max(txDp(120), Math.min(max, h));
+        ViewGroup.LayoutParams lp = body.getLayoutParams();
+        if (lp != null && lp.height != h) {
+            lp.height = h;
+            body.setLayoutParams(lp);
+        }
+    }
+
     private void showNativeTxConfirm(final int reqId, String actionLabel, String siteHost,
-                                     String bodyHtml, String approveLabel) {
+                                     String bodyHtml, String approveLabel, String tone) {
         dismissNativeTxConfirm();
         ViewGroup content = findViewById(android.R.id.content);
         // Not a silent return: the caller answers the dApp when the sheet cannot be built
         if (content == null) throw new IllegalStateException("no content view for the confirmation sheet");
         txConfirmReqId = reqId;
+        txConfirmResult = false;
 
         final FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(0xE004040A);
+        overlay.setBackgroundColor(0x80000000);
         overlay.setClickable(true);
         overlay.setFocusable(true);
         overlay.setElevation(txDp(64));
         overlay.setOnClickListener(v -> rejectNativeTxConfirm());
 
-        LinearLayout sheet = new LinearLayout(this);
+        final LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         android.graphics.drawable.GradientDrawable sheetBg = new android.graphics.drawable.GradientDrawable();
-        sheetBg.setColor(0xFF0C0C18);
-        float r = txDp(20);
+        sheetBg.setColor(0xFF0F1115);
+        float r = txDp(26);
         sheetBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
-        sheetBg.setStroke(txDp(1), 0x406366F1);
         sheet.setBackground(sheetBg);
-        sheet.setPadding(txDp(18), txDp(16), txDp(18), txDp(12));
+        final int padSide = txDp(16), padTop = txDp(10), padBottom = txDp(16);
+        sheet.setPadding(padSide, padTop, padSide, padBottom);
         sheet.setClickable(true); // swallow taps so they don't fall through to the dim area
+        sheet.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(padSide, padTop, padSide, padBottom + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
         overlay.addView(sheet, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             android.view.Gravity.BOTTOM));
 
-        TextView host = new TextView(this);
-        host.setText(siteHost == null || siteHost.isEmpty() ? "dApp" : siteHost);
-        host.setTextColor(0xFFE5E7EB);
-        host.setTextSize(13f);
-        host.setTypeface(host.getTypeface(), android.graphics.Typeface.BOLD);
-        // Never truncated: the end of a long host name is the part that identifies the site
-        host.setSingleLine(false);
-        sheet.addView(host);
+        // grab handle
+        View handle = new View(this);
+        android.graphics.drawable.GradientDrawable handleBg = new android.graphics.drawable.GradientDrawable();
+        handleBg.setColor(0x26FFFFFF);
+        handleBg.setCornerRadius(txDp(2));
+        handle.setBackground(handleBg);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(txDp(40), txDp(4));
+        hlp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = txDp(12);
+        sheet.addView(handle, hlp);
 
-        TextView action = new TextView(this);
-        action.setText(actionLabel == null || actionLabel.isEmpty() ? "REQUEST" : actionLabel);
-        action.setTextColor(0xFF6B7280);
-        action.setTextSize(10f);
-        action.setTypeface(android.graphics.Typeface.MONOSPACE);
-        action.setSingleLine(true);
-        action.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        sheet.addView(action);
-
-        WebView body = new WebView(this);
+        // request summary: script-less WebView, never lets the page act on the sheet
+        final WebView body = new WebView(this);
         WebSettings bs = body.getSettings();
         bs.setJavaScriptEnabled(false);
         bs.setAllowFileAccess(false);
@@ -1741,55 +1778,58 @@ public class InAppBrowserActivity extends AppCompatActivity {
         bs.setDomStorageEnabled(false);
         bs.setSupportMultipleWindows(false);
         bs.setJavaScriptCanOpenWindowsAutomatically(false);
+        bs.setTextZoom(100);
         body.setBackgroundColor(0);
+        body.setOverScrollMode(View.OVER_SCROLL_NEVER);
         body.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest rq) { return true; }
+            @Override public void onPageFinished(WebView v, String url) {
+                fitTxBody(v);
+                // the content height settles a moment after the page finishes
+                txConfirmHandler.postDelayed(() -> fitTxBody(v), 80);
+                txConfirmHandler.postDelayed(() -> fitTxBody(v), 300);
+            }
         });
-        String html = "<!doctype html><html><head><meta charset=\"utf-8\">"
-            + "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src https: data:; "
-            + "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
-            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            + "<style>html,body{margin:0;padding:0;background:transparent;color:#e5e7eb;"
-            + "font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;word-break:break-word}</style>"
-            + "</head><body>" + (bodyHtml == null ? "" : bodyHtml) + "</body></html>";
-        body.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            Math.round(getResources().getDisplayMetrics().heightPixels * 0.42f));
-        blp.topMargin = txDp(10);
-        sheet.addView(body, blp);
         txConfirmBody = body;
+        loadTxBody(body, bodyHtml, siteHost);
+        sheet.addView(body, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(220)));
 
         final TextView err = new TextView(this);
         err.setText("Wallet did not respond. Please try again.");
         err.setTextColor(0xFFF87171);
-        err.setTextSize(11f);
+        err.setTextSize(12f);
         err.setGravity(android.view.Gravity.CENTER);
         err.setVisibility(View.GONE);
-        sheet.addView(err);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        final android.widget.Button rej = txButton("Reject", 0x1AEF4444, 0xFFF87171, 0x40EF4444);
-        final android.widget.Button apr = txButton(
-            approveLabel == null || approveLabel.isEmpty() ? "Confirm" : approveLabel,
-            0xFF6366F1, 0xFFFFFFFF, 0);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, txDp(48), 1f);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(0, txDp(48), 1.4f);
-        alp.leftMargin = txDp(10);
-        row.addView(rej, rlp);
-        row.addView(apr, alp);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = txDp(10);
-        sheet.addView(row, rowLp);
+        elp.topMargin = txDp(8);
+        sheet.addView(err, elp);
+
+        // slide to confirm ("Slide to approve anyway" for the risky variants)
+        final boolean risky = approveLabel != null && approveLabel.toLowerCase(java.util.Locale.ROOT).contains("anyway");
+        final String slideLabel = risky ? "Slide to " + approveLabel.toLowerCase(java.util.Locale.ROOT) : "Slide to confirm";
+        final SlideToConfirmView slide = new SlideToConfirmView(this, tone, slideLabel);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(56));
+        slp.topMargin = txDp(10);
+        sheet.addView(slide, slp);
+
+        final android.widget.Button rej = txButton("Reject", 0xFF1D2027, 0xFFECEEF3);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(50));
+        rlp.topMargin = txDp(8);
+        sheet.addView(rej, rlp);
+
+        txConfirmSheet = sheet;
+        txConfirmSlide = slide;
+        txConfirmReject = rej;
+        txConfirmErr = err;
 
         rej.setOnClickListener(v -> rejectNativeTxConfirm());
-        apr.setOnClickListener(v -> {
+        slide.setOnConfirmedListener(() -> {
             WebView mv = MainActivity.getMainWebView();
             if (mv == null) { rejectNativeTxConfirm(); return; }
-            apr.setEnabled(false);
-            apr.setText("Processing…");
             rej.setEnabled(false);
             rej.setAlpha(0.4f);
             err.setVisibility(View.GONE);
@@ -1798,8 +1838,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 "(function(){ try { window._oneModalApproveFromBrowser(" + id + "); } catch(e){} })()", null));
             if (txConfirmTimeout != null) txConfirmHandler.removeCallbacks(txConfirmTimeout);
             txConfirmTimeout = () -> {
-                apr.setEnabled(true);
-                apr.setText("Try Again");
+                // no answer from the wallet: put the control back so the user can slide again
+                slide.reset();
                 rej.setEnabled(true);
                 rej.setAlpha(1f);
                 err.setVisibility(View.VISIBLE);
@@ -1810,6 +1850,55 @@ public class InAppBrowserActivity extends AppCompatActivity {
         txConfirmOverlay = overlay;
         content.addView(overlay, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        sheet.post(() -> {
+            if (txConfirmSheet != sheet) return;
+            sheet.setTranslationY(sheet.getHeight());
+            sheet.animate().translationY(0f).setDuration(280).start();
+        });
+    }
+
+    /**
+     * Turns the open sheet of {@code reqId} into the "Transaction sent" screen (View on explorer / Done).
+     * Returns false when that sheet is no longer on screen; the caller then shows its own success message.
+     */
+    public static boolean showTxResult(final int reqId, final String resultHtml, final String explorerUrl) {
+        final InAppBrowserActivity a = sInstance != null ? sInstance.get() : null;
+        if (a == null || a.txConfirmOverlay == null || a.txConfirmReqId != reqId) return false;
+        a.runOnUiThread(() -> a.showTxResultOnUi(reqId, resultHtml, explorerUrl));
+        return true;
+    }
+
+    private void showTxResultOnUi(int reqId, String resultHtml, final String explorerUrl) {
+        if (txConfirmOverlay == null || txConfirmReqId != reqId || txConfirmSheet == null || txConfirmResult) return;
+        if (txConfirmTimeout != null) { txConfirmHandler.removeCallbacks(txConfirmTimeout); txConfirmTimeout = null; }
+        txConfirmResult = true;
+        final LinearLayout sheet = txConfirmSheet;
+        sheet.removeView(txConfirmSlide);
+        sheet.removeView(txConfirmReject);
+        sheet.removeView(txConfirmErr);
+        txConfirmSlide = null;
+        txConfirmReject = null;
+        txConfirmErr = null;
+        loadTxBody(txConfirmBody, resultHtml, "");
+
+        boolean hasLink = isHttpUrl(explorerUrl);
+        if (hasLink) {
+            android.widget.Button ex = txButton("View on explorer", 0xFF181B21, 0xFF4C8DFF);
+            LinearLayout.LayoutParams exlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, txDp(50));
+            exlp.topMargin = txDp(14);
+            sheet.addView(ex, exlp);
+            ex.setOnClickListener(v -> {
+                dismissNativeTxConfirm();
+                openNewTab(explorerUrl);
+            });
+        }
+        android.widget.Button done = txButton("Done", 0xFF10B981, 0xFF04261B);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(50));
+        dlp.topMargin = txDp(hasLink ? 8 : 14);
+        sheet.addView(done, dlp);
+        done.setOnClickListener(v -> dismissNativeTxConfirm());
     }
 
     private void dismissNativeTxConfirm() {
@@ -1820,13 +1909,19 @@ public class InAppBrowserActivity extends AppCompatActivity {
             txConfirmOverlay = null;
         }
         if (txConfirmBody != null) { txConfirmBody.destroy(); txConfirmBody = null; }
+        txConfirmSheet = null;
+        txConfirmSlide = null;
+        txConfirmReject = null;
+        txConfirmErr = null;
+        txConfirmResult = false;
         txConfirmReqId = -1;
     }
 
     private void rejectNativeTxConfirm() {
         final int id = txConfirmReqId;
+        final boolean wasResult = txConfirmResult;
         dismissNativeTxConfirm();
-        if (id < 0) return;
+        if (id < 0 || wasResult) return; // a finished transaction has nothing left to reject
         WebView mv = MainActivity.getMainWebView();
         if (mv == null) return;
         mv.post(() -> mv.evaluateJavascript(
