@@ -554,6 +554,11 @@ async function _nxsw__swRunSwap() {
           tx = { hash: pmResult.txHash, wait: async () => pmResult.receipt?.receipt || {} };
           if (typeof _txpSetStep === 'function') _txpSetStep('confirm', '✅ Sponsored! Confirming…');
         } catch (_pmSwErr) {
+          // The UserOp already reached the bundler: sending the swap again from the wallet's own key could run it TWICE.
+          if (_pmSwErr && _pmSwErr.userOpSubmitted) {
+            throw new Error(/reverted/i.test(String(_pmSwErr.message || '')) ? String(_pmSwErr.message)
+              : 'The swap was sent but is not confirmed yet. Check your history or the explorer before trying again.');
+          }
           // Fallback to normal gas
           _swBtnLoading('⚠️ Sponsor failed, using wallet gas…');
           if (typeof _txpSetStep === 'function') _txpSetStep('send', `Sending via ${sourceName}…`);

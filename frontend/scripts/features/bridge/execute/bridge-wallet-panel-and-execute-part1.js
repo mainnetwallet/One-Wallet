@@ -758,6 +758,11 @@
           _resetExecBtn();
           // sendSwapViaUserOp already confirmed
         } catch (pmErr) {
+          // The UserOp already reached the bundler: sending the bridge transaction again from the wallet's own key could run it TWICE.
+          if (pmErr && pmErr.userOpSubmitted) {
+            throw new Error(/reverted/i.test(String(pmErr.message || '')) ? String(pmErr.message)
+              : 'The transaction was sent but is not confirmed yet. Check your history or the explorer before trying again.');
+          }
           // Paymaster failed → fallback to normal EOA TX
           if (labelEl) labelEl.textContent = '⚠️ Sponsor failed, sending normal TX…';
           await new Promise(r => setTimeout(r, 600));

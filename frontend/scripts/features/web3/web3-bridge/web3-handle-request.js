@@ -1759,6 +1759,7 @@ function _w3SendFailText(attempts) {
   for (var i = 0; i < attempts.length; i++) { if (attempts[i].fatal) { f = attempts[i]; break; } }
   if (f) {
     var t = f.text, l = t.toLowerCase();
+    if (/^the transaction would fail/.test(l)) return t;   // the gas engine already said it in full
     if (/insufficient funds|insufficient balance/.test(l)) return 'Not enough balance to pay the amount plus the network fee. (' + t + ')';
     if (/revert|always failing|gas required exceeds/.test(l)) return 'The transaction would fail on-chain, so it was not sent: ' + t;
     if (/nonce too low|already known/.test(l)) return 'Transaction not sent: ' + t + ' (an earlier transaction from this wallet may still be pending)';

@@ -3,15 +3,16 @@
 'use strict';
 
 /* ─────────────────────────────────────────────────
-   OneGas v3 — simplified gasPrice-based engine
+   OneGas v3 — gasPrice / EIP-1559 engine
    ─────────────────────────────────────────────────
-   Fee model (all derived from live eth_gasPrice):
-     maxFeePerGas         = gasPrice × 1.05   (+5%)
-     maxPriorityFeePerGas = gasPrice × 0.50   (+50% safety floor: ≥ 1 wei)
-     gasLimit             = estimateGas × 1.12 (+12% buffer)
-   Legacy fallback (on ANY EIP-1559 error):
-     gasPrice (fresh)     × 1.10   (+10% boost)
-   Max 1 retry — no infinite loops.
+   EIP-1559 (chain with a baseFee):
+     maxPriorityFeePerGas = node's eth_maxPriorityFeePerGas (chain minimum applied, never below 1 wei)
+     maxFeePerGas         = (baseFee + tip) × 1.20, at least baseFee × 1.5 + tip
+   Legacy (no baseFee, or fallback after an EIP-1559 failure that is not about the transaction itself):
+     gasPrice (fresh eth_gasPrice) × 1.10 on the retry
+   gasLimit = estimateGas × 1.12, raised to a gas amount the caller knows (dApp / aggregator), capped at 3 × estimate.
+   When estimateGas says the transaction REVERTS and the caller gave no gas amount, nothing is sent (no fee is burnt on a
+   transaction that will fail). Max 1 fallback attempt — no infinite loops.
    ───────────────────────────────────────────────── */
 window.OneGas = (function() {
 
@@ -56,13 +57,19 @@ window.OneGas = (function() {
   }
 
   /* ── Detect EIP-1559 support on current chain ── */
+  // Strict: THROWS when the node cannot answer, so a fallback wrapper moves on to the next RPC. (The lenient version below
+  // used to be wrapped by _withRpcFallback and answered "false" on a rate-limited node, so an EIP-1559 chain was treated as legacy.)
+  async function _detectEIP1559Strict(provider) {
+    const block = await provider.getBlock('latest');
+    if (!block) throw new Error('No block returned');
+    return block.baseFeePerGas !== null && block.baseFeePerGas !== undefined;
+  }
   async function detectEIP1559(provider, chainId) {
     try {
       const _wf = (chainId && typeof _withRpcFallback === 'function')
         ? (fn) => _withRpcFallback(chainId, fn, 4000)
         : (fn) => fn(provider);
-      const block = await _wf(_p => _p.getBlock('latest'));
-      return block && block.baseFeePerGas !== null && block.baseFeePerGas !== undefined;
+      return await _wf(_p => _detectEIP1559Strict(_p));
     } catch { return false; }
   }
 
@@ -141,7 +148,7 @@ window.OneGas = (function() {
 
   /* ─────────────────────────────────────────────────
      buildLegacyFees
-       gasPrice (fresh) boosted by +15% on retry
+       gasPrice (fresh) boosted by +10% on retry
      ───────────────────────────────────────────────── */
   async function buildLegacyFees(provider, boost = false, chainId) {
     let gasPrice = await _fetchLiveGasPrice(provider, chainId);
@@ -153,25 +160,53 @@ window.OneGas = (function() {
     return { gasPrice };
   }
 
-  /* ── Estimate gas with +12% safety buffer — uses _swWithFallback + timeout ── */
+  /* ── Does this error say something about the TRANSACTION itself (another node / another fee type will say the same)? ── */
+  function _isTxFatal(e) {
+    const m = String((e && (e.shortMessage || '')) + ' ' + (e && e.message || '') + ' ' + (e && e.info && e.info.error && e.info.error.message || '') + ' ' + (e && e.error && e.error.message || '') + ' ' + (e && e.reason || '')).toLowerCase();
+    return /revert|call_exception|insufficient funds|insufficient balance|nonce too low|already known|replacement transaction|always failing|user rejected|action_rejected|invalid (address|argument)/.test(m);
+  }
+  function _errText(e) {
+    const t = String((e && e.info && e.info.error && e.info.error.message) || (e && e.error && e.error.message) || (e && e.reason) || (e && e.shortMessage) || (e && e.message) || e || '');
+    return t.replace(/\s*\((?:[^()]*\b(?:code|version|action)=)[^]*$/, '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  }
+
+  /* ── Estimate gas with +12% safety buffer — tries every RPC (with timeout) ──
+     Caller-known gas amount (_gasHint from a dApp, _hintGasLimit from the bridge, gasLimit / gas from a swap quote):
+       · estimate works  → max(estimate × 1.12, hint) but never more than 3 × estimate (a silly hint must not demand a silly balance)
+       · estimate fails  → hint × 1.12 (the caller decided the send should go ahead, as swap and bridge do)
+     No hint:
+       · estimate says REVERT / no funds → throws: the transaction would fail, so no fee is burnt on it
+       · any other failure (every node unreachable) → 250k */
   async function estimateGasWithBuffer(provider, txObj) {
-    // Extract chainId from txObj for _swWithFallback, strip it from the estimate call
-    // _gasHint: a gas amount the caller knows is enough (a dApp's own estimate). Only used when estimateGas fails.
-    const { chainId: _cid, _gasHint, ...estObj } = txObj;
-    try {
-      // Use _swWithFallback if chainId is available (swap context) — RPC flood-safe + timeout
-      if (_cid && typeof _swWithFallback === 'function') {
-        const est = await _swWithFallback(_cid, _p => _p.estimateGas(estObj));
-        if (est) return BigInt(Math.ceil(Number(est) * GAS_BUFFER_MULTIPLIER));
-      }
-      // Fallback: direct provider call (non-swap context)
-      const est = await provider.estimateGas(estObj);
-      return BigInt(Math.ceil(Number(est) * GAS_BUFFER_MULTIPLIER));
-    } catch {
-      // Static fallback: use API-reported gasLimit hint if available, else 250k
-      const hint = _gasHint || txObj.gasLimit || txObj.gas;
-      return hint ? BigInt(Math.ceil(Number(hint) * GAS_BUFFER_MULTIPLIER)) : 250000n;
+    const { chainId: _cid, _gasHint, _hintGasLimit, gasLimit: _gl, gas: _g, ...estObj } = txObj;
+    let hint = null;
+    for (const h of [_gasHint, _hintGasLimit, _gl, _g]) {
+      try { if (h) { const b = BigInt(h); if (b > 0n && (hint === null || b > hint)) hint = b; } } catch {}
     }
+    let est = null, estErr = null;
+    try {
+      const raw = (_cid && typeof _withRpcFallback === 'function')
+        ? await _withRpcFallback(_cid, _p => _p.estimateGas(estObj), 8000)
+        : await provider.estimateGas(estObj);
+      if (raw !== null && raw !== undefined && BigInt(raw) > 0n) est = BigInt(raw);
+    } catch (e) { estErr = e; }
+
+    if (est !== null) {
+      let lim = BigInt(Math.ceil(Number(est) * GAS_BUFFER_MULTIPLIER));
+      if (hint !== null) {
+        const cap = est * 3n;
+        const h = hint > cap ? cap : hint;
+        if (h > lim) lim = h;
+      }
+      return lim;
+    }
+    if (hint !== null) return BigInt(Math.ceil(Number(hint) * GAS_BUFFER_MULTIPLIER));
+    if (estErr && _isTxFatal(estErr)) {
+      const er = new Error('The transaction would fail, so it was not sent: ' + _errText(estErr));
+      er.code = 'TX_WOULD_FAIL'; er.shortMessage = er.message; er.cause = estErr;
+      throw er;
+    }
+    return 250000n;
   }
 
   /* ─────────────────────────────────────────────────
@@ -184,7 +219,7 @@ window.OneGas = (function() {
     const gasLimit = await estimateGasWithBuffer(provider, { ...txBase, from: wallet.address });
 
     onStatus && onStatus('⚡ Sending via EIP-1559…', 'pending');
-    const { _gasHint: _gh1, ...txClean1 } = txBase;
+    const { _gasHint: _gh1, _hintGasLimit: _hl1, gasLimit: _cl1, ...txClean1 } = txBase;
     const tx = await wallet.sendTransaction({
       ...txClean1,
       type: 2,
@@ -205,7 +240,7 @@ window.OneGas = (function() {
     const gasLimit = await estimateGasWithBuffer(provider, { ...txBase, from: wallet.address });
 
     onStatus && onStatus('🔄 EIP-1559 failed, switching to Legacy…', 'pending');
-    const { _gasHint: _gh0, ...txClean0 } = txBase;
+    const { _gasHint: _gh0, _hintGasLimit: _hl0, gasLimit: _cl0, ...txClean0 } = txBase;
     const tx = await wallet.sendTransaction({
       ...txClean0,
       type: 0,
@@ -225,8 +260,10 @@ window.OneGas = (function() {
   async function sendWithFallback(wallet, provider, txBase, onStatus, nonce) {
     // Attach nonce
     if (nonce !== undefined) txBase = { ...txBase, nonce };
-    // A nonce the caller put in txBase itself (dApp transactions reserve theirs) is kept on the legacy retry too
-    const callerFixedNonce = (nonce === undefined && txBase.nonce !== undefined);
+    // Whoever gave a nonce (the caller's argument or txBase itself) keeps it on the legacy retry: a retry that moves to a
+    // different nonce could run the same transfer twice or collide with another pending transaction; the same nonce can
+    // only ever be mined once.
+    const callerFixedNonce = txBase.nonce !== undefined;
 
     // Attach chainId
     if (txBase.chainId === undefined) {
@@ -249,7 +286,7 @@ window.OneGas = (function() {
     // Check EIP-1559 support and respect manual gas mode override
     // Use _withRpcFallback if chainId available so dead RPC doesn't block EIP-1559 check
     const isEIP1559 = _ngChainId && typeof _withRpcFallback === 'function'
-      ? await _withRpcFallback(_ngChainId, _p => detectEIP1559(_p)).catch(() => detectEIP1559(provider))
+      ? await _withRpcFallback(_ngChainId, _p => _detectEIP1559Strict(_p)).catch(() => detectEIP1559(provider))
       : await detectEIP1559(provider);
     const gasMode   = window.OneGasMode || 'auto';
     const forceEIP1559 = gasMode === 'eip1559';
@@ -264,6 +301,9 @@ window.OneGas = (function() {
       } catch (e) {
         attempt++;
         if (attempt > MAX_RETRIES) throw e;
+        // The error is about the transaction (reverts, no funds, nonce taken, user said no): Legacy would only fail the
+        // same way, 400 ms later, with a second estimate — show THIS error now.
+        if (_isTxFatal(e)) throw e;
 
         // ANY error → fall through to legacy
         const reason = (e.shortMessage || e.message || String(e)).slice(0, 80);
