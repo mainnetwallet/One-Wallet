@@ -147,7 +147,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
     public static boolean isValidChainId(String s) { return s != null && CHAIN_ID_RE.matcher(s).matches(); }
     /** True only for absolute http(s) URLs; page JS must not open other schemes (file:, intent:, javascript:). */
     private static final java.util.Set<String> EXTERNAL_SCHEMES =
-        new java.util.HashSet<>(java.util.Arrays.asList("mailto", "tel", "sms", "smsto", "wc"));
+        new java.util.HashSet<>(java.util.Arrays.asList("mailto", "tel", "sms", "smsto"));
 
     /** Schemes a dApp page may hand to the system after a user tap. */
     static boolean isAllowedExternalScheme(Uri u) {
@@ -1216,6 +1216,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
                 if (url.startsWith("http://") || url.startsWith("https://")) return false;
+                // WalletConnect pairing link (wc:...): One Wallet handles it itself. Hand it to the wallet
+                // page (connect-confirm sheet) and bring it to the front; never to the system / other apps.
+                if (MainActivity.isWcUri(url)) {
+                    if (!request.isRedirect()) openWalletConnectFromDapp(url);
+                    return true;
+                }
                 // Non-web links: only well-known schemes, only after a real user tap (never from a
                 // redirect or script), and only as a plain browsable VIEW intent. Everything else
                 // (intent:, file:, content:, javascript:, market:, custom app schemes) is dropped.
@@ -2375,6 +2381,20 @@ public class InAppBrowserActivity extends AppCompatActivity {
             "    }" +
             "  }catch(_){}" +
             "})()", null);
+    }
+
+    private String lastWcUri = null;
+    private long lastWcAt = 0;
+
+    /** dApp asked to connect via WalletConnect: forward the link to the wallet UI (deduped, rate-limited). */
+    private void openWalletConnectFromDapp(String uri) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (uri.equals(lastWcUri) && now - lastWcAt < 5000) return; // same link fired twice
+        if (now - lastWcAt < 1500) return;                          // a page must not spam the wallet
+        lastWcUri = uri;
+        lastWcAt = now;
+        MainActivity.openWalletConnectUri(uri);
+        returnToMain();
     }
 
     /** Return to MainActivity without destroying this activity — preserves tab WebViews */

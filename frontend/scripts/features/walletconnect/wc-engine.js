@@ -240,6 +240,23 @@ async function wcPair(uri) {
   }
 }
 
+// ── Entry point for the native side ──
+// Android calls this with a wc: link that arrived from the in-app browser or from another app.
+// Returns true once the link has been taken (even if rejected), so native stops retrying.
+window.oneOpenWcUri = function (raw) {
+  try {
+    if (typeof wcPair !== 'function') return false; // scripts not loaded yet
+    var uri = String(raw || '').trim();
+    if (typeof qrClassify === 'function') {
+      var r = qrClassify(uri);
+      if (!r || r.type !== 'walletconnect') { _wcToast('Not a valid WalletConnect link', 'warning'); return true; }
+      uri = r.uri;
+    }
+    wcPair(uri);
+    return true;
+  } catch (e) { return false; }
+};
+
 // ── Proposal analysis (pure, unit-tested in tools/wc-selftest.js) ──
 function wcAnalyzeProposal(params, supportedChainIds) {
   var req = params.requiredNamespaces || {}, opt = params.optionalNamespaces || {};

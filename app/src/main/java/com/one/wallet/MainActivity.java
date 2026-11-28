@@ -64,6 +64,57 @@ public class MainActivity extends AppCompatActivity {
     public static WebView getMainWebView() {
         return sMainWebViewRef != null ? sMainWebViewRef.get() : null;
     }
+
+    // ── WalletConnect deep links (wc:...) ───────────────────────────────────────────────────
+    // The in-app browser (and other apps) hand a wc: pairing link to us. The wallet page owns the
+    // WalletConnect engine, so the link is forwarded to window.oneOpenWcUri() in the main WebView.
+    // If the page is not ready yet (cold start / still loading) the call is retried for a few seconds.
+    private static final int WC_MAX_TRIES = 30;
+    private static final long WC_RETRY_MS = 500;
+    private static final android.os.Handler sWcHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** True for wc:... (also wc://wc:...) links; the real validation happens in JS (qrClassify). */
+    public static boolean isWcUri(String s) {
+        return s != null && s.trim().toLowerCase(java.util.Locale.ROOT).startsWith("wc:");
+    }
+
+    /** Forward a WalletConnect link to the wallet page. Safe to call from any thread. */
+    public static void openWalletConnectUri(final String uri) {
+        if (!isWcUri(uri) || uri.length() > 4096) return;
+        sWcHandler.post(() -> sendWcToPage(uri.trim(), 0));
+    }
+
+    private static void sendWcToPage(final String uri, final int attempt) {
+        WebView wv = getMainWebView();
+        if (wv == null) {
+            if (attempt < WC_MAX_TRIES) sWcHandler.postDelayed(() -> sendWcToPage(uri, attempt + 1), WC_RETRY_MS);
+            return;
+        }
+        final String js = "(typeof window.oneOpenWcUri==='function')?window.oneOpenWcUri("
+            + org.json.JSONObject.quote(uri) + "):false";
+        wv.evaluateJavascript(js, result -> {
+            // "true" = the page took the link. Anything else: page still loading, try again shortly.
+            if (!"true".equals(result) && attempt < WC_MAX_TRIES) {
+                sWcHandler.postDelayed(() -> sendWcToPage(uri, attempt + 1), WC_RETRY_MS);
+            }
+        });
+    }
+
+    private void handleWcIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri data = intent.getData();
+        if (data == null || !"wc".equalsIgnoreCase(data.getScheme())) return;
+        String raw = data.toString();
+        intent.setData(null); // consume: do not re-handle on rotation / resume
+        openWalletConnectUri(raw);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWcIntent(intent);
+    }
     private ValueCallback<Uri[]> filePathCallback;
     private PermissionRequest pendingPermissionRequest = null;
     public static final int NOTIF_PERMISSION_REQUEST_CODE = 200;
@@ -160,6 +211,7 @@ public class MainActivity extends AppCompatActivity {
         sMainWebViewRef = new java.lang.ref.WeakReference<>(webView);
         setupWebView();
         loadOneWallet();
+        handleWcIntent(getIntent()); // app was cold-started by a wc: link
         startForegroundServiceCompat();
     }
 
