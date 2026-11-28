@@ -33,6 +33,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -57,6 +59,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private static final int    HISTORY_MAX  = 30;
     private static final String TABS_KEY     = "browser_tabs";
     private static final String ACTIVE_TAB_KEY = "browser_active_tab";
+    private static final String PINNED_TABS_KEY = "browser_tabs_pinned";
+    private static final String TAB_LIST_MODE_KEY = "browser_tab_list_mode";
+    private static final int FILTER_ALL = 0, FILTER_CONNECTED = 1, FILTER_PINNED = 2;
 
     // ── Tab model ────────────────────────────────────────────────
     private static class Tab {
@@ -68,6 +73,17 @@ public class InAppBrowserActivity extends AppCompatActivity {
         boolean  desktopMode = false;
         boolean  loaded = false; // false = restored but not yet loaded (lazy)
         Tab      opener = null;  // tab this one was opened from (e.g. "View on explorer"); Back returns to it
+        Bitmap   thumb = null;   // in-memory page preview for the tab switcher (never written to disk)
+        boolean  pinned = false; // pinned tabs sort first and survive "Close all"
+        boolean  connected = false; // dApp on this tab has a connected wallet (informational dot only)
+    }
+
+    /** What is needed to bring back a tab that was just closed from the switcher. */
+    private static class ClosedTab {
+        final String url, title; final boolean pinned; final int index;
+        ClosedTab(String url, String title, boolean pinned, int index) {
+            this.url = url; this.title = title; this.pinned = pinned; this.index = index;
+        }
     }
 
     private final List<Tab> tabs    = new ArrayList<>();
@@ -86,6 +102,16 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private View         tabSwitcherOverlay;
     private RecyclerView rvTabs;
     private TabAdapter   tabAdapter;
+    private TextView     tvSwitcherCount, tvTabsEmpty, chipTabsAll, chipTabsConnected, chipTabsPinned;
+    private EditText     etTabSearch;
+    private View         tabUndoBar;
+    private ImageButton  btnToggleTabLayout;
+    private int          tabFilter = FILTER_ALL;
+    private String       tabQuery = "";
+    private boolean      tabListMode = false;
+    private ClosedTab    lastClosedTab = null;
+    private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable hideUndoRunnable = this::hideUndoBar;
 
     private boolean      pendingShowTabs = false;
 
@@ -550,6 +576,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
         btnTabSwitcher    = findViewById(R.id.btnTabSwitcher);
         tabSwitcherOverlay = findViewById(R.id.tabSwitcherOverlay);
         rvTabs            = findViewById(R.id.rvTabs);
+        tvSwitcherCount   = findViewById(R.id.tvSwitcherCount);
+        tvTabsEmpty       = findViewById(R.id.tvTabsEmpty);
+        chipTabsAll       = findViewById(R.id.chipTabsAll);
+        chipTabsConnected = findViewById(R.id.chipTabsConnected);
+        chipTabsPinned    = findViewById(R.id.chipTabsPinned);
+        etTabSearch       = findViewById(R.id.etTabSearch);
+        tabUndoBar        = findViewById(R.id.tabUndoBar);
+        btnToggleTabLayout = findViewById(R.id.btnToggleTabLayout);
         searchOverlay     = findViewById(R.id.searchOverlay);
         etSearch          = findViewById(R.id.etSearch);
         btnSearchGo       = findViewById(R.id.btnSearchGo);
@@ -702,8 +736,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
         // Setup tab RecyclerView
         tabAdapter = new TabAdapter();
-        rvTabs.setLayoutManager(new LinearLayoutManager(this));
+        tabListMode = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(TAB_LIST_MODE_KEY, false);
+        rvTabs.setLayoutManager(new GridLayoutManager(this, tabListMode ? 1 : 2));
         rvTabs.setAdapter(tabAdapter);
+        setupTabSwitcherControls();
 
         // Tab switcher close btn
         ImageButton btnCloseTabSwitcher = findViewById(R.id.btnCloseTabSwitcher);
@@ -863,6 +899,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     private void switchToTab(int index) {
         if (index < 0 || index >= tabs.size()) return;
+        if (activeTab >= 0 && activeTab < tabs.size() && activeTab != index) captureThumb(tabs.get(activeTab));
         // Hide all
         for (int i = 0; i < tabs.size(); i++) {
             tabs.get(i).webView.setVisibility(View.GONE);
@@ -877,19 +914,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
         }
         applyDesktopMode(tab.webView, tab.desktopMode);
         updateToolbarForTab(tab);
-        tabAdapter.notifyDataSetChanged();
+        tabAdapter.refresh();
         saveTabs();
     }
 
     private void closeTab(int index) {
         if (tabs.size() == 1) { returnToMain(); return; } // last tab → return to wallet without destroying
         Tab tab = tabs.get(index);
-        webViewContainer.removeView(tab.webView);
-        tab.webView.stopLoading();
-        dropRequestsForTab(tab.webView);
-        mPageSeq.remove(tab.webView); // cancel any pending delayed restores for this WebView
-        tab.webView.destroy();
-        tab.webView = null; // prevent dangling reference
+        destroyTabView(tab);
         tabs.remove(index);
         // Adjust activeTab index if a tab before or at active was removed
         if (index < activeTab) activeTab--;
@@ -897,7 +929,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         activeTab = newActive; // set before switchToTab to avoid stale state
         switchToTab(newActive);
         updateTabCount();
-        tabAdapter.notifyDataSetChanged();
+        tabAdapter.refresh();
         saveTabs();
     }
 
@@ -954,12 +986,247 @@ public class InAppBrowserActivity extends AppCompatActivity {
     }
 
     private void showTabSwitcher() {
-        tabAdapter.notifyDataSetChanged();
+        captureThumb(activeTabObj());
+        refreshConnectedStates();
+        tabAdapter.refresh();
         tabSwitcherOverlay.setVisibility(View.VISIBLE);
     }
 
     private void hideTabSwitcher() {
         tabSwitcherOverlay.setVisibility(View.GONE);
+        lastClosedTab = null;
+        hideUndoBar();
+        if (etTabSearch != null) {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(etTabSearch.getWindowToken(), 0);
+            etTabSearch.clearFocus();
+            if (etTabSearch.getText().length() > 0) etTabSearch.setText(""); // also resets tabQuery
+        }
+        if (tabFilter != FILTER_ALL) { tabFilter = FILTER_ALL; applyChipStyles(); tabAdapter.refresh(); }
+    }
+
+    // ── Tab switcher: controls, preview capture, undo, pin, close all ──────────
+    private void setupTabSwitcherControls() {
+        etTabSearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable e) {
+                tabQuery = e.toString();
+                tabAdapter.refresh();
+            }
+        });
+        etTabSearch.setOnEditorActionListener((v, actionId, ev) -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(etTabSearch.getWindowToken(), 0);
+            etTabSearch.clearFocus();
+            return true;
+        });
+        chipTabsAll.setOnClickListener(v -> setTabFilter(FILTER_ALL));
+        chipTabsConnected.setOnClickListener(v -> setTabFilter(FILTER_CONNECTED));
+        chipTabsPinned.setOnClickListener(v -> setTabFilter(FILTER_PINNED));
+        applyChipStyles();
+
+        findViewById(R.id.btnCloseAllTabs).setOnClickListener(v -> confirmCloseAllTabs());
+        findViewById(R.id.btnUndoCloseTab).setOnClickListener(v -> undoCloseTab());
+        btnToggleTabLayout.setOnClickListener(v -> setTabListMode(!tabListMode, true));
+        setTabListMode(tabListMode, false);
+
+        // Swipe a card sideways to close it (with Undo).
+        new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
+            @Override public boolean onMove(RecyclerView rv, RecyclerView.ViewHolder vh, RecyclerView.ViewHolder target) { return false; }
+            @Override public void onSwiped(RecyclerView.ViewHolder vh, int direction) {
+                Tab t = tabAdapter.tabAt(vh.getAdapterPosition());
+                if (t != null) closeTabWithUndo(t); else tabAdapter.refresh();
+            }
+        }).attachToRecyclerView(rvTabs);
+    }
+
+    private void setTabFilter(int filter) {
+        tabFilter = filter;
+        applyChipStyles();
+        tabAdapter.refresh();
+    }
+
+    private void applyChipStyles() {
+        styleChip(chipTabsAll, tabFilter == FILTER_ALL);
+        styleChip(chipTabsConnected, tabFilter == FILTER_CONNECTED);
+        styleChip(chipTabsPinned, tabFilter == FILTER_PINNED);
+    }
+
+    private void styleChip(TextView chip, boolean on) {
+        chip.setBackgroundResource(on ? R.drawable.tab_chip_on_bg : R.drawable.tab_chip_off_bg);
+        chip.setTextColor(on ? 0xFFFFFFFF : 0xFF9CA3AF);
+    }
+
+    private void setTabListMode(boolean list, boolean persist) {
+        tabListMode = list;
+        RecyclerView.LayoutManager lm = rvTabs.getLayoutManager();
+        if (lm instanceof GridLayoutManager) ((GridLayoutManager) lm).setSpanCount(list ? 1 : 2);
+        btnToggleTabLayout.setImageResource(list ? R.drawable.ic_tab_grid : R.drawable.ic_tab_list);
+        if (persist) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putBoolean(TAB_LIST_MODE_KEY, list).apply();
+        }
+        tabAdapter.refresh();
+    }
+
+    /** Draws a small preview of the visible tab. Kept in memory only; never persisted. */
+    private void captureThumb(Tab tab) {
+        if (tab == null || tab.webView == null) return;
+        String u = tab.url;
+        if (u == null || u.isEmpty() || u.equals("about:blank")) return;
+        WebView wv = tab.webView;
+        if (wv.getVisibility() != View.VISIBLE) return;
+        int w = wv.getWidth(), h = wv.getHeight();
+        if (w <= 0 || h <= 0) return;
+        try {
+            final int targetW = 360;
+            float scale = (float) targetW / w;
+            int srcH = Math.min(h, Math.round(w * 1.1f));
+            Bitmap bmp = Bitmap.createBitmap(targetW, Math.max(1, Math.round(srcH * scale)), Bitmap.Config.RGB_565);
+            android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+            c.scale(scale, scale);
+            wv.draw(c);
+            tab.thumb = bmp;
+        } catch (Throwable ignored) { /* out of memory or a WebView that cannot draw right now: keep the placeholder */ }
+    }
+
+    /**
+     * Asks each loaded tab's injected provider whether a wallet is connected. Only a boolean is read and it only
+     * drives the status dot on the card; nothing security-relevant depends on it.
+     */
+    private void refreshConnectedStates() {
+        for (final Tab t : new ArrayList<>(tabs)) {
+            if (t.webView == null || !t.loaded) continue;
+            String u = t.url;
+            if (u == null || !(u.startsWith("https://") || u.startsWith("http://"))) { t.connected = false; continue; }
+            try {
+                t.webView.evaluateJavascript(
+                    "(function(){try{return !!(window.ethereum&&window.ethereum.isConnected&&window.ethereum.isConnected());}catch(e){return false;}})()",
+                    result -> {
+                        boolean c = "true".equals(result);
+                        if (c != t.connected) {
+                            t.connected = c;
+                            if (!isDestroyed()) tabAdapter.refresh();
+                        }
+                    });
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private void destroyTabView(Tab tab) {
+        if (tab.webView != null) {
+            webViewContainer.removeView(tab.webView);
+            tab.webView.stopLoading();
+            dropRequestsForTab(tab.webView);
+            mPageSeq.remove(tab.webView); // cancel any pending delayed restores for this WebView
+            tab.webView.destroy();
+            tab.webView = null; // prevent dangling reference
+        }
+        tab.thumb = null;
+    }
+
+    private void closeTabWithUndo(Tab tab) {
+        int idx = tabs.indexOf(tab);
+        if (idx < 0) { tabAdapter.refresh(); return; }
+        if (tabs.size() == 1) { closeTab(idx); tabAdapter.refresh(); return; } // last tab: leaves the browser, as before
+        String url = tab.webView != null ? tab.webView.getUrl() : null;
+        if (url == null || url.isEmpty()) url = tab.url;
+        ClosedTab closed = new ClosedTab(url, tab.title, tab.pinned, idx);
+        closeTab(idx);
+        if (url != null && !url.isEmpty() && !url.equals("about:blank")) {
+            lastClosedTab = closed;
+            showUndoBar();
+        }
+    }
+
+    private void showUndoBar() {
+        tabUndoBar.setVisibility(View.VISIBLE);
+        uiHandler.removeCallbacks(hideUndoRunnable);
+        uiHandler.postDelayed(hideUndoRunnable, 4000);
+    }
+
+    private void hideUndoBar() {
+        uiHandler.removeCallbacks(hideUndoRunnable);
+        if (tabUndoBar != null) tabUndoBar.setVisibility(View.GONE);
+    }
+
+    /** Brings back the tab closed last. The page reloads from its URL; its old page state is gone. */
+    private void undoCloseTab() {
+        ClosedTab c = lastClosedTab;
+        lastClosedTab = null;
+        hideUndoBar();
+        if (c == null) return;
+        Tab tab = new Tab();
+        tab.url = c.url;
+        tab.title = c.title;
+        tab.pinned = c.pinned;
+        tab.loaded = false; // loads lazily the first time it is opened
+        tab.webView = createWebView();
+        webViewContainer.addView(tab.webView);
+        tab.webView.setVisibility(View.GONE);
+        int at = Math.max(0, Math.min(c.index, tabs.size()));
+        tabs.add(at, tab);
+        if (at <= activeTab) activeTab++;
+        updateTabCount();
+        saveTabs();
+        tabAdapter.refresh();
+    }
+
+    private void togglePin(Tab tab) {
+        tab.pinned = !tab.pinned;
+        saveTabs();
+        tabAdapter.refresh();
+    }
+
+    private void showTabMenu(View anchor, final Tab tab) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 1, 0, tab.pinned ? "Unpin tab" : "Pin tab");
+        pm.getMenu().add(0, 2, 1, "Close tab");
+        pm.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) togglePin(tab);
+            else if (item.getItemId() == 2) closeTabWithUndo(tab);
+            return true;
+        });
+        pm.show();
+    }
+
+    private void confirmCloseAllTabs() {
+        int closable = 0, pinned = 0;
+        for (Tab t : tabs) { if (t.pinned) pinned++; else closable++; }
+        if (closable == 0) {
+            Toast.makeText(this, "Only pinned tabs are open", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        androidx.appcompat.app.AlertDialog.Builder b = new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(closable == 1 ? "Close 1 tab?" : "Close " + closable + " tabs?")
+            .setPositiveButton("Close", (d, w) -> closeAllUnpinnedTabs())
+            .setNegativeButton("Cancel", null);
+        if (pinned > 0) b.setMessage("Pinned tabs stay open.");
+        b.show();
+    }
+
+    private void closeAllUnpinnedTabs() {
+        Tab active = activeTabObj();
+        List<Tab> keep = new ArrayList<>();
+        for (Tab t : new ArrayList<>(tabs)) {
+            if (t.pinned) keep.add(t); else destroyTabView(t);
+        }
+        tabs.clear();
+        tabs.addAll(keep);
+        lastClosedTab = null;
+        hideUndoBar();
+        if (tabs.isEmpty()) {
+            hideTabSwitcher();
+            openNewTab("about:blank");
+            openSearchOverlayFresh();
+            return;
+        }
+        int idx = active != null ? tabs.indexOf(active) : -1;
+        activeTab = idx >= 0 ? idx : 0;
+        switchToTab(activeTab);
+        updateTabCount();
+        saveTabs();
+        tabAdapter.refresh();
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -967,17 +1234,54 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // ══════════════════════════════════════════════════════════════
     private class TabAdapter extends RecyclerView.Adapter<TabAdapter.VH> {
 
+        /** What the grid shows: pinned tabs first, then the rest, filtered by chip and search text. */
+        private final List<Tab> shown = new ArrayList<>();
+
         class VH extends RecyclerView.ViewHolder {
             TextView  tvTitle, tvUrl;
             ImageButton btnClose;
-            View      activeIndicator, itemRoot;
+            ImageView favicon, pin, thumb;
+            View      dot, itemRoot;
             VH(View v) {
                 super(v);
-                tvTitle       = v.findViewById(R.id.tabItemTitle);
-                tvUrl         = v.findViewById(R.id.tabItemUrl);
-                btnClose      = v.findViewById(R.id.tabItemClose);
-                activeIndicator = v.findViewById(R.id.tabActiveIndicator);
-                itemRoot      = v.findViewById(R.id.tabItemRoot);
+                tvTitle  = v.findViewById(R.id.tabItemTitle);
+                tvUrl    = v.findViewById(R.id.tabItemUrl);
+                btnClose = v.findViewById(R.id.tabItemClose);
+                favicon  = v.findViewById(R.id.tabItemFavicon);
+                pin      = v.findViewById(R.id.tabItemPin);
+                thumb    = v.findViewById(R.id.tabItemThumb);
+                dot      = v.findViewById(R.id.tabItemDot);
+                itemRoot = v.findViewById(R.id.tabItemRoot);
+            }
+        }
+
+        Tab tabAt(int position) {
+            return position >= 0 && position < shown.size() ? shown.get(position) : null;
+        }
+
+        void refresh() {
+            shown.clear();
+            String q = tabQuery == null ? "" : tabQuery.trim().toLowerCase(java.util.Locale.ROOT);
+            for (int pass = 0; pass < 2; pass++) {
+                for (Tab t : tabs) {
+                    if ((pass == 0) != t.pinned) continue; // pass 0 = pinned, pass 1 = the rest
+                    if (tabFilter == FILTER_CONNECTED && !t.connected) continue;
+                    if (tabFilter == FILTER_PINNED && !t.pinned) continue;
+                    if (!q.isEmpty()) {
+                        String hay = ((t.title == null ? "" : t.title) + " " + (t.url == null ? "" : t.url))
+                            .toLowerCase(java.util.Locale.ROOT);
+                        if (!hay.contains(q)) continue;
+                    }
+                    shown.add(t);
+                }
+            }
+            notifyDataSetChanged();
+            if (tvSwitcherCount != null) tvSwitcherCount.setText(String.valueOf(tabs.size()));
+            if (tvTabsEmpty != null) {
+                tvTabsEmpty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+                tvTabsEmpty.setText(!q.isEmpty() ? "No tabs match your search."
+                    : tabFilter == FILTER_CONNECTED ? "No connected tabs."
+                    : "No pinned tabs. Long-press a tab to pin it.");
             }
         }
 
@@ -990,26 +1294,36 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
         @Override
         public void onBindViewHolder(VH holder, int position) {
-            Tab tab = tabs.get(position);
+            final Tab tab = shown.get(position);
             String domain = extractDomain(tab.url);
             holder.tvTitle.setText(tab.title != null && !tab.title.isEmpty() ? tab.title : "New Tab");
             holder.tvUrl.setText(domain != null && !domain.isEmpty() ? domain : "about:blank");
 
-            boolean isActive = (position == activeTab);
-            holder.activeIndicator.setVisibility(isActive ? View.VISIBLE : View.INVISIBLE);
-            holder.itemRoot.setAlpha(isActive ? 1.0f : 0.75f);
+            boolean isActive = (tabs.indexOf(tab) == activeTab);
+            holder.itemRoot.setBackgroundResource(isActive ? R.drawable.tab_card_active_bg : R.drawable.tab_card_bg);
+            holder.pin.setVisibility(tab.pinned ? View.VISIBLE : View.GONE);
+            holder.dot.setBackgroundResource(tab.connected ? R.drawable.tab_dot_connected : R.drawable.tab_dot_idle);
+
+            if (tab.favicon != null) {
+                holder.favicon.setImageTintList(null);
+                holder.favicon.setImageBitmap(tab.favicon);
+            } else {
+                holder.favicon.setImageResource(R.drawable.ic_tab_globe);
+                holder.favicon.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF9CA3AF));
+            }
+
+            holder.thumb.setVisibility(tabListMode ? View.GONE : View.VISIBLE);
+            holder.thumb.setImageBitmap(tab.thumb); // null shows the placeholder background
 
             holder.itemRoot.setOnClickListener(v -> {
-                switchToTab(holder.getAdapterPosition());
-                hideTabSwitcher();
+                int idx = tabs.indexOf(tab);
+                if (idx >= 0) { switchToTab(idx); hideTabSwitcher(); }
             });
-            holder.btnClose.setOnClickListener(v -> {
-                int pos = holder.getAdapterPosition();
-                if (pos != RecyclerView.NO_POSITION) closeTab(pos);
-            });
+            holder.itemRoot.setOnLongClickListener(v -> { showTabMenu(v, tab); return true; });
+            holder.btnClose.setOnClickListener(v -> closeTabWithUndo(tab));
         }
 
-        @Override public int getItemCount() { return tabs.size(); }
+        @Override public int getItemCount() { return shown.size(); }
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -1143,7 +1457,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 Tab tab = tabForWebView(view);
-                if (tab != null) { tab.url = url; tab.loading = true; }
+                if (tab != null) { tab.url = url; tab.loading = true; tab.favicon = null; tab.connected = false; }
                 if (view == activeWebView()) {
                     progressBar.setVisibility(View.VISIBLE);
                     tvUrl.setText(extractDomain(url));
@@ -1188,6 +1502,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     updateNavButtons();
                 }
                 saveTabs(); // persist updated URL
+                // Refresh the switcher preview once the page has had a moment to paint
+                view.postDelayed(() -> {
+                    if (isDestroyed()) return;
+                    Tab t = tabForWebView(view);
+                    if (t != null && view == activeWebView()) captureThumb(t);
+                }, 1200);
                 // Inject desktop viewport override if desktop mode active
                 if (tab != null && tab.desktopMode) {
                     injectDesktopViewport(view);
@@ -1231,7 +1551,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     final String finalTitle = (pageTitle == null || pageTitle.equals("null"))
                         ? extractDomain(url) : pageTitle;
                     if (tab != null) tab.title = finalTitle;
-                    runOnUiThread(() -> { if (!isDestroyed()) tabAdapter.notifyDataSetChanged(); });
+                    runOnUiThread(() -> { if (!isDestroyed()) tabAdapter.refresh(); });
                     saveToHistory(url, finalTitle);
                     WebView mv = MainActivity.getMainWebView();
                     if (mv != null) {
@@ -1277,11 +1597,19 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 }
             }
             @Override
+            public void onReceivedIcon(WebView view, Bitmap icon) {
+                Tab tab = tabForWebView(view);
+                if (tab != null && icon != null) {
+                    tab.favicon = icon;
+                    runOnUiThread(() -> { if (!isDestroyed()) tabAdapter.refresh(); });
+                }
+            }
+            @Override
             public void onReceivedTitle(WebView view, String title) {
                 Tab tab = tabForWebView(view);
                 if (tab != null && title != null && !title.isEmpty()) {
                     tab.title = title;
-                    runOnUiThread(() -> { if (!isDestroyed()) tabAdapter.notifyDataSetChanged(); });
+                    runOnUiThread(() -> { if (!isDestroyed()) tabAdapter.refresh(); });
                 }
             }
         });
@@ -2489,8 +2817,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && pendingShowTabs) {
             pendingShowTabs = false;
-            tabAdapter.notifyDataSetChanged();
-            tabSwitcherOverlay.setVisibility(View.VISIBLE);
+            showTabSwitcher();
         }
     }
 
@@ -2502,6 +2829,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         // dApp never waits for an answer nobody can give any more.
         if (txConfirmOverlay != null) rejectAllNativeTxConfirm(); else dismissNativeTxConfirm();
         saveTabs();
+        uiHandler.removeCallbacksAndMessages(null);
         mPageSeq.clear();
         WebView _mvDestroy = MainActivity.getMainWebView();
         if (_mvDestroy != null) {
@@ -2529,14 +2857,17 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private void saveTabs() {
         try {
             JSONArray arr = new JSONArray();
+            JSONArray pins = new JSONArray(); // parallel to arr
             for (Tab tab : tabs) {
                 String url = tab.webView != null ? tab.webView.getUrl() : tab.url;
                 if (url == null || url.isEmpty()) url = tab.url;
                 if (url == null || url.isEmpty() || url.equals("about:blank")) continue;
                 arr.put(url);
+                pins.put(tab.pinned);
             }
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .putString(TABS_KEY, arr.toString())
+                .putString(PINNED_TABS_KEY, pins.toString())
                 .putInt(ACTIVE_TAB_KEY, activeTab)
                 .apply();
         } catch (Exception ignored) {}
@@ -2550,6 +2881,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
             if (json == null) return false;
             JSONArray arr = new JSONArray(json);
             if (arr.length() == 0) return false;
+            String pinsJson = prefs.getString(PINNED_TABS_KEY, null);
+            JSONArray pins = pinsJson != null ? new JSONArray(pinsJson) : null;
+            boolean pinsAligned = pins != null && pins.length() == arr.length();
             int savedActive = prefs.getInt(ACTIVE_TAB_KEY, 0);
             int target = Math.min(savedActive, arr.length() - 1);
             // Restore tabs without loading URLs — only load the active tab
@@ -2559,6 +2893,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 Tab tab = new Tab();
                 tab.url = url;
                 tab.title = extractDomain(url);
+                tab.pinned = pinsAligned && pins.optBoolean(i, false);
                 tab.webView = createWebView();
                 webViewContainer.addView(tab.webView);
                 tab.webView.setVisibility(View.GONE);

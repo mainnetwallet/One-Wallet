@@ -3,43 +3,37 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/tabItemRoot"
     android:layout_width="match_parent"
-    android:layout_height="64dp"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:paddingStart="14dp"
-    android:paddingEnd="10dp"
-    android:background="#1A1A2E"
-    android:layout_marginBottom="6dp">
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:layout_margin="5dp"
+    android:background="@drawable/tab_card_bg">
 
-    <!-- Active indicator bar (left edge) -->
-    <View
-        android:id="@+id/tabActiveIndicator"
-        android:layout_width="3dp"
-        android:layout_height="36dp"
-        android:background="#6366f1"
-        android:layout_marginEnd="12dp"
-        android:visibility="invisible" />
-
-    <!-- Globe / favicon placeholder -->
-    <TextView
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:text="🌐"
-        android:gravity="center"
-        android:textSize="16sp"
-        android:layout_marginEnd="12dp" />
-
-    <!-- Title + URL -->
+    <!-- Header: favicon · title · pin · close -->
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="4dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="2dp">
+
+        <ImageView
+            android:id="@+id/tabItemFavicon"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_tab_globe"
+            android:tint="#9CA3AF"
+            android:importantForAccessibility="no" />
 
         <TextView
             android:id="@+id/tabItemTitle"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
             android:text="New Tab"
             android:textColor="#E5E7EB"
             android:textSize="13sp"
@@ -47,28 +41,67 @@
             android:maxLines="1"
             android:ellipsize="end" />
 
-        <TextView
-            android:id="@+id/tabItemUrl"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text=""
-            android:textColor="#6B7280"
-            android:textSize="11sp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:layout_marginTop="1dp" />
+        <ImageView
+            android:id="@+id/tabItemPin"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="4dp"
+            android:src="@drawable/ic_tab_pin"
+            android:tint="#818CF8"
+            android:visibility="gone"
+            android:contentDescription="Pinned" />
 
+        <ImageButton
+            android:id="@+id/tabItemClose"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_tab_close"
+            android:tint="#6B7280"
+            android:contentDescription="Close tab"
+            android:padding="9dp" />
     </LinearLayout>
 
-    <!-- Close button -->
-    <ImageButton
-        android:id="@+id/tabItemClose"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:src="@android:drawable/ic_menu_close_clear_cancel"
-        android:tint="#6B7280"
-        android:contentDescription="Close tab"
-        android:padding="8dp" />
+    <!-- Page preview -->
+    <ImageView
+        android:id="@+id/tabItemThumb"
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/tab_thumb_bg"
+        android:clipToOutline="true"
+        android:scaleType="centerCrop"
+        android:importantForAccessibility="no" />
+
+    <!-- Footer: connection dot · domain -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="9dp">
+
+        <View
+            android:id="@+id/tabItemDot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:background="@drawable/tab_dot_idle" />
+
+        <TextView
+            android:id="@+id/tabItemUrl"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:text=""
+            android:textColor="#9CA3AF"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+    </LinearLayout>
 
 </LinearLayout>
