@@ -113,6 +113,13 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable hideUndoRunnable = this::hideUndoBar;
 
+    // 3-dot menu sheet + find in page
+    private View         browserMenuOverlay, browserMenuSheet, findBar;
+    private ImageView    ivMenuFavicon, ivMenuLock;
+    private TextView     tvMenuTitle, tvMenuHost, tvMenuConnected, tvMenuWalletTitle, tvMenuWalletSub, tvFindCount;
+    private androidx.appcompat.widget.SwitchCompat switchDesktopSite;
+    private EditText     etFind;
+
     private boolean      pendingShowTabs = false;
 
     // History overlay
@@ -584,6 +591,19 @@ public class InAppBrowserActivity extends AppCompatActivity {
         etTabSearch       = findViewById(R.id.etTabSearch);
         tabUndoBar        = findViewById(R.id.tabUndoBar);
         btnToggleTabLayout = findViewById(R.id.btnToggleTabLayout);
+        browserMenuOverlay = findViewById(R.id.browserMenuOverlay);
+        browserMenuSheet  = findViewById(R.id.browserMenuSheet);
+        ivMenuFavicon     = findViewById(R.id.ivMenuFavicon);
+        ivMenuLock        = findViewById(R.id.ivMenuLock);
+        tvMenuTitle       = findViewById(R.id.tvMenuTitle);
+        tvMenuHost        = findViewById(R.id.tvMenuHost);
+        tvMenuConnected   = findViewById(R.id.tvMenuConnected);
+        tvMenuWalletTitle = findViewById(R.id.tvMenuWalletTitle);
+        tvMenuWalletSub   = findViewById(R.id.tvMenuWalletSub);
+        switchDesktopSite = findViewById(R.id.switchDesktopSite);
+        findBar           = findViewById(R.id.findBar);
+        etFind            = findViewById(R.id.etFind);
+        tvFindCount       = findViewById(R.id.tvFindCount);
         searchOverlay     = findViewById(R.id.searchOverlay);
         etSearch          = findViewById(R.id.etSearch);
         btnSearchGo       = findViewById(R.id.btnSearchGo);
@@ -797,7 +817,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
         });
 
         btnWallet.setOnClickListener(v -> openWalletDrawerInBrowser());
-        btnMenu.setOnClickListener(this::showPopupMenu);
+        btnMenu.setOnClickListener(v -> showBrowserMenuSheet());
+        setupBrowserMenuSheet();
+        setupFindBar();
 
         LinearLayout urlPill = findViewById(R.id.urlPill);
         urlPill.setOnClickListener(v -> openSearchOverlay());
@@ -899,7 +921,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     private void switchToTab(int index) {
         if (index < 0 || index >= tabs.size()) return;
-        if (activeTab >= 0 && activeTab < tabs.size() && activeTab != index) captureThumb(tabs.get(activeTab));
+        if (activeTab >= 0 && activeTab < tabs.size() && activeTab != index) {
+            closeFindBar(); // matches belong to the tab being left
+            captureThumb(tabs.get(activeTab));
+        }
         // Hide all
         for (int i = 0; i < tabs.size(); i++) {
             tabs.get(i).webView.setVisibility(View.GONE);
@@ -1106,7 +1131,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                         boolean c = "true".equals(result);
                         if (c != t.connected) {
                             t.connected = c;
-                            if (!isDestroyed()) tabAdapter.refresh();
+                            if (!isDestroyed()) { tabAdapter.refresh(); bindMenuConnectedChip(); }
                         }
                     });
             } catch (Throwable ignored) {}
@@ -1703,39 +1728,200 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // ══════════════════════════════════════════════════════════════
     // Popup menu (3-dot)
     // ══════════════════════════════════════════════════════════════
-    private void showPopupMenu(View anchor) {
-        Tab activeTabObj = activeTabObj();
-        boolean isDesktop = activeTabObj != null && activeTabObj.desktopMode;
+    private void showBrowserMenuSheet() {
+        Tab tab = activeTabObj();
+        WebView wv = activeWebView();
+        String url = wv != null ? wv.getUrl() : null;
+        if ((url == null || url.isEmpty()) && tab != null) url = tab.url;
+        boolean blank = url == null || url.isEmpty() || url.equals("about:blank");
 
-        PopupMenu popup = new PopupMenu(this, anchor);
-        popup.getMenu().add(0, 1, 0, "Open in browser");
-        popup.getMenu().add(0, 2, 1, "Copy link");
-        popup.getMenu().add(0, 3, 2, "Refresh");
-        popup.getMenu().add(0, 4, 3, "Recent History");
-        popup.getMenu().add(0, 5, 4, isDesktop ? "✓ Desktop Site" : "Desktop Site");
+        tvMenuTitle.setText(tab != null && tab.title != null && !tab.title.isEmpty() ? tab.title : "New Tab");
+        tvMenuHost.setText(blank ? "New tab" : extractDomain(url));
+        ivMenuLock.setVisibility(!blank && url.startsWith("https://") ? View.VISIBLE : View.GONE);
+        if (tab != null && tab.favicon != null) {
+            ivMenuFavicon.setImageTintList(null);
+            ivMenuFavicon.setImageBitmap(tab.favicon);
+        } else {
+            ivMenuFavicon.setImageResource(R.drawable.ic_tab_globe);
+            ivMenuFavicon.setImageTintList(android.content.res.ColorStateList.valueOf(0xFF9CA3AF));
+        }
 
-        popup.setOnMenuItemClickListener(item -> {
-            WebView wv = activeWebView();
-            String currentUrl = wv != null ? wv.getUrl() : null;
-            int id = item.getItemId();
-            if (id == 1) {
-                if (currentUrl != null) try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
-                return true;
-            }
-            if (id == 2) {
-                if (currentUrl != null) {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", currentUrl));
-                    Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
-                }
-                return true;
-            }
-            if (id == 3) { if (wv != null) wv.reload(); return true; }
-            if (id == 4) { showHistoryPanel(); return true; }
-            if (id == 5) { toggleDesktopMode(); return true; }
-            return false;
+        if (selectedWalletAddress != null && selectedWalletAddress.length() > 10) {
+            String a = selectedWalletAddress;
+            tvMenuWalletTitle.setText("Connected wallet");
+            tvMenuWalletSub.setText(a.substring(0, 6) + "…" + a.substring(a.length() - 4)
+                + " on " + (selectedChainName != null ? selectedChainName : "ETH"));
+        } else {
+            tvMenuWalletTitle.setText("No wallet selected");
+            tvMenuWalletSub.setText("Tap to choose a wallet");
+        }
+
+        switchDesktopSite.setChecked(tab != null && tab.desktopMode);
+        float dim = blank ? 0.4f : 1f;
+        findViewById(R.id.menuActRefresh).setAlpha(dim);
+        findViewById(R.id.menuActCopy).setAlpha(dim);
+        findViewById(R.id.menuActShare).setAlpha(dim);
+        findViewById(R.id.menuActBrowser).setAlpha(dim);
+
+        bindMenuConnectedChip();
+        refreshConnectedStates(); // updates the chip again if the page answers differently
+
+        browserMenuSheet.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+        browserMenuOverlay.setVisibility(View.VISIBLE);
+        browserMenuSheet.post(() -> {
+            browserMenuSheet.setTranslationY(browserMenuSheet.getHeight());
+            browserMenuSheet.animate().translationY(0).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
         });
-        popup.show();
+    }
+
+    private void bindMenuConnectedChip() {
+        if (tvMenuConnected == null) return;
+        Tab tab = activeTabObj();
+        tvMenuConnected.setVisibility(tab != null && tab.connected ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean isBrowserMenuShowing() {
+        return browserMenuOverlay != null && browserMenuOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private void hideBrowserMenuSheet() {
+        if (!isBrowserMenuShowing()) return;
+        browserMenuSheet.animate().cancel();
+        browserMenuSheet.animate().translationY(browserMenuSheet.getHeight()).setDuration(180)
+            .setInterpolator(new android.view.animation.AccelerateInterpolator())
+            .withEndAction(() -> browserMenuOverlay.setVisibility(View.GONE)).start();
+    }
+
+    private void setupBrowserMenuSheet() {
+        browserMenuOverlay.setOnClickListener(v -> hideBrowserMenuSheet());
+
+        // Drag the handle down to dismiss
+        findViewById(R.id.menuHandleArea).setOnTouchListener(new View.OnTouchListener() {
+            float downY;
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downY = e.getRawY();
+                        browserMenuSheet.animate().cancel();
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        browserMenuSheet.setTranslationY(Math.max(0f, e.getRawY() - downY));
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        float limit = 100 * getResources().getDisplayMetrics().density;
+                        if (browserMenuSheet.getTranslationY() > limit) hideBrowserMenuSheet();
+                        else browserMenuSheet.animate().translationY(0).setDuration(150).start();
+                        return true;
+                }
+                return false;
+            }
+        });
+
+        findViewById(R.id.menuWalletRow).setOnClickListener(v -> {
+            hideBrowserMenuSheet();
+            openWalletDrawerInBrowser();
+        });
+        findViewById(R.id.menuActRefresh).setOnClickListener(v -> {
+            WebView wv = activeWebView();
+            if (wv != null) wv.reload();
+            hideBrowserMenuSheet();
+        });
+        findViewById(R.id.menuActCopy).setOnClickListener(v -> {
+            String url = currentPageUrl();
+            if (url != null) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", url));
+                Toast.makeText(this, "Link copied", Toast.LENGTH_SHORT).show();
+            }
+            hideBrowserMenuSheet();
+        });
+        findViewById(R.id.menuActShare).setOnClickListener(v -> {
+            String url = currentPageUrl();
+            if (url != null) {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url);
+                try { startActivity(Intent.createChooser(send, "Share link")); } catch (Exception ignored) {}
+            }
+            hideBrowserMenuSheet();
+        });
+        findViewById(R.id.menuActBrowser).setOnClickListener(v -> {
+            String url = currentPageUrl();
+            if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
+            }
+            hideBrowserMenuSheet();
+        });
+        findViewById(R.id.menuRowFind).setOnClickListener(v -> {
+            hideBrowserMenuSheet();
+            openFindBar();
+        });
+        findViewById(R.id.menuRowHistory).setOnClickListener(v -> {
+            hideBrowserMenuSheet();
+            showHistoryPanel();
+        });
+        findViewById(R.id.menuRowDesktop).setOnClickListener(v -> {
+            toggleDesktopMode();
+            Tab t = activeTabObj();
+            switchDesktopSite.setChecked(t != null && t.desktopMode);
+            hideBrowserMenuSheet();
+        });
+    }
+
+    /** URL of the page in the active tab, or null for a blank tab. */
+    private String currentPageUrl() {
+        WebView wv = activeWebView();
+        String url = wv != null ? wv.getUrl() : null;
+        if (url == null || url.isEmpty()) { Tab t = activeTabObj(); url = t != null ? t.url : null; }
+        return (url == null || url.isEmpty() || url.equals("about:blank")) ? null : url;
+    }
+
+    // ── Find in page ─────────────────────────────────────────────
+    private void setupFindBar() {
+        etFind.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable e) { runFind(e.toString()); }
+        });
+        etFind.setOnEditorActionListener((v, actionId, ev) -> {
+            WebView wv = activeWebView();
+            if (wv != null) wv.findNext(true);
+            return true;
+        });
+        findViewById(R.id.btnFindNext).setOnClickListener(v -> { WebView wv = activeWebView(); if (wv != null) wv.findNext(true); });
+        findViewById(R.id.btnFindPrev).setOnClickListener(v -> { WebView wv = activeWebView(); if (wv != null) wv.findNext(false); });
+        findViewById(R.id.btnFindClose).setOnClickListener(v -> closeFindBar());
+    }
+
+    private void runFind(String query) {
+        WebView wv = activeWebView();
+        if (wv == null) return;
+        if (query == null || query.isEmpty()) {
+            wv.clearMatches();
+            tvFindCount.setText("");
+            return;
+        }
+        wv.setFindListener((ordinal, count, done) ->
+            tvFindCount.setText(count == 0 ? "0/0" : (ordinal + 1) + "/" + count));
+        wv.findAllAsync(query);
+    }
+
+    private void openFindBar() {
+        findBar.setVisibility(View.VISIBLE);
+        etFind.setText("");
+        tvFindCount.setText("");
+        etFind.requestFocus();
+        showKeyboard(etFind);
+    }
+
+    private void closeFindBar() {
+        if (findBar == null || findBar.getVisibility() != View.VISIBLE) return;
+        WebView wv = activeWebView();
+        if (wv != null) { wv.clearMatches(); wv.setFindListener(null); }
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(etFind.getWindowToken(), 0);
+        etFind.clearFocus();
+        findBar.setVisibility(View.GONE);
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -2914,6 +3100,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (txConfirmOverlay != null) { closeTxConfirmByUser(); return; }
+        if (isBrowserMenuShowing()) { hideBrowserMenuSheet(); return; }
+        if (findBar != null && findBar.getVisibility() == View.VISIBLE) { closeFindBar(); return; }
         if (nativeChainPickerOverlay != null && nativeChainPickerOverlay.getVisibility() == View.VISIBLE) { hideNativeChainPicker(); return; }
         if (nativeWalletDrawerOverlay != null && nativeWalletDrawerOverlay.getVisibility() == View.VISIBLE) { hideNativeWalletDrawer(); return; }
         if (historyOverlay.getVisibility() == View.VISIBLE) { hideHistoryPanel(); return; }
