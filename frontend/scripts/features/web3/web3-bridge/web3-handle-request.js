@@ -633,7 +633,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                     _tokSym2 = _pairMeta.sym || null;
                   } else if (typeof fetchTokenInfo === 'function') {
                     // Layer 3: async on-chain decimals() call for unknown tokens
-                    var _onChainInfo = await fetchTokenInfo(txParams.to).catch(function(){ return null; });
+                    var _onChainInfo = await _w3Timeout(Promise.resolve(fetchTokenInfo(txParams.to)), 5000, 'Token lookup').catch(function(){ return null; });
                     if (_onChainInfo && _onChainInfo.decimals != null) {
                       _tokDec  = parseInt(_onChainInfo.decimals);
                       _tokSym2 = _onChainInfo.sym || null;
@@ -693,7 +693,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
                     _tfSymResolved = _tfPairMeta.sym || null;
                   } else if (typeof fetchTokenInfo === 'function') {
                     // Layer 3: async on-chain decimals() call
-                    var _tfOnChain = await fetchTokenInfo(txParams.to).catch(function(){ return null; });
+                    var _tfOnChain = await _w3Timeout(Promise.resolve(fetchTokenInfo(txParams.to)), 5000, 'Token lookup').catch(function(){ return null; });
                     if (_tfOnChain && _tfOnChain.decimals != null) {
                       _tfDec = parseInt(_tfOnChain.decimals);
                       _tfSymResolved = _tfOnChain.sym || null;
@@ -1479,7 +1479,7 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
               : (ethers.JsonRpcProvider
                   ? new ethers.JsonRpcProvider(rpcList2[_ri2])
                   : new ethers.providers.JsonRpcProvider({url: rpcList2[_ri2], timeout: 10000}));
-            rpc2Res = await prov2.send(method, params);
+            rpc2Res = await _w3Timeout(prov2.send(method, params), 12000, 'RPC');
             rpc2Done = true;
             break;
           } catch(e) { rpc2Err = e; }
@@ -1500,6 +1500,19 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
 };
 
 // ── Utility ────────────────────────────────────────────────
+// Rejects when `promise` does not settle within `ms`. Used so one slow RPC / lookup can never leave a dApp request
+// (and the dApp's "Preparing transaction" screen) waiting forever.
+function _w3Timeout(promise, ms, label) {
+  var timer;
+  var timeout = new Promise(function(_, reject) {
+    timer = setTimeout(function() { reject(new Error((label || 'Request') + ' timed out')); }, ms);
+  });
+  return Promise.race([promise, timeout]).then(
+    function(v) { clearTimeout(timer); return v; },
+    function(e) { clearTimeout(timer); throw e; }
+  );
+}
+
 function _escHtml(s) {
   if (!s) return '';
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');

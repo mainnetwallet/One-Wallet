@@ -1491,6 +1491,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         android.util.Log.d("OneWeb3", "Request #" + reqId + " method=" + method);
         final WebView mv = MainActivity.getMainWebView();
         if (mv == null) { rejectFromMain(reqId, "One Wallet not available"); return; }
+        armWeb3Watchdog(reqId, method);
         String escaped = paramsJson == null ? "[]" : paramsJson.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$");
         String args = reqId + ", " + jsStr(method) + ", `" + escaped + "`, " + jsStr(host);
         mv.post(() -> mv.evaluateJavascript(
@@ -1498,6 +1499,25 @@ public class InAppBrowserActivity extends AppCompatActivity {
             "      oneHandleWeb3Request(" + args + ");\n" +
             "    } else { window._oneWeb3Fallback && window._oneWeb3Fallback(" + args + "); }\n" +
             "  } catch(e) { console.error('[OneWeb3] dispatch error:', e); }\n})()", null));
+    }
+
+    /**
+     * Safety net: a request the wallet never answers and never shows a sheet for (a hung RPC call, a wallet page that
+     * is not responding, ...) used to leave the dApp on "Preparing transaction" forever. Requests that wait for the
+     * user (connect, or anything whose confirmation sheet is showing) are exempt; every other request is rejected
+     * with a clear message after 45 s, and the wallet is told to forget it.
+     */
+    private static final long WEB3_WATCHDOG_MS = 45_000L;
+
+    private void armWeb3Watchdog(final int reqId, final String method) {
+        if ("eth_requestAccounts".equals(method) || "eth_accounts".equals(method)) return; // wait for the user
+        txConfirmHandler.postDelayed(() -> {
+            Web3Pending p = sPending.get(reqId);
+            if (p == null || p.acked) return; // answered already, or the user is looking at the sheet
+            android.util.Log.w("OneWeb3", "Request #" + reqId + " (" + method + ") got no answer from the wallet");
+            rejectFromMain(reqId, "One Wallet did not respond. Please try again.");
+            tellWalletToDrop(String.valueOf(reqId));
+        }, WEB3_WATCHDOG_MS);
     }
 
     /** Forgets every pending request of {@code view} and tells the wallet to discard them. */
@@ -1549,6 +1569,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
         final int pageReqId;  // the id the page's provider is waiting on
         final String origin;  // top-document origin when the request was made
         final String host;    // what the confirmation sheet shows
+        // Set once the wallet has taken the request up (its confirmation sheet is showing). Until then a
+        // watchdog answers the page so a request the wallet never handles cannot hang the dApp forever.
+        volatile boolean acked = false;
 
         Web3Pending(WebView tabWv, int pageReqId, String origin, String host) {
             this.tab = new WeakReference<>(tabWv);
@@ -1618,7 +1641,16 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 tellWalletToDrop(String.valueOf(reqId));
                 return;
             }
-            a.showNativeTxConfirm(reqId, actionLabel, pending.host, bodyHtml, approveLabel);
+            pending.acked = true;
+            try {
+                a.showNativeTxConfirm(reqId, actionLabel, pending.host, bodyHtml, approveLabel);
+            } catch (Throwable t) {
+                // The sheet could not be built: tell the dApp instead of leaving it waiting.
+                android.util.Log.e("OneWeb3", "Could not open the confirmation sheet", t);
+                a.dismissNativeTxConfirm();
+                rejectFromMain(reqId, "Could not open the confirmation sheet");
+                tellWalletToDrop(String.valueOf(reqId));
+            }
         });
     }
 
