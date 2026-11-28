@@ -234,6 +234,8 @@ function _wcRenderRequest() {
       warn = 'This gives the operator access to ALL your NFTs in this collection.';
     }
     if (!warn) warn = 'Network fees are paid from your wallet balance.';
+    // While the user reads the sheet, warm the gas engine so "Confirm" has fewer network calls left.
+    try { if (window.OneGas && window.OneGas.prewarm) window.OneGas.prewarm(Number(ctx.chainId), null); } catch (e) {}
   }
 
   var danger = vb.level === 'bad' || /ALL|Unlimited|permission/.test(warn);

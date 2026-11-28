@@ -26,6 +26,7 @@ window.OneGas = (function() {
   // Chains that reject txs below a minimum priority fee (wei). Polygon PoS / Amoy: 25 gwei.
   const MIN_TIP_BY_CHAIN        = { 137: 25000000000n, 80002: 25000000000n };
   const ONE_TIP_CACHE         = {};     // chainId -> { v, exp } (60s cache of eth_maxPriorityFeePerGas)
+  const ONE_1559_CACHE        = {};     // chainId -> { v, exp } (10 min cache: whether the chain has a baseFee; this never changes)
 
   /* ─────────────────────────────────────────────────
      _fetchLiveGasPrice — always fetches a fresh price
@@ -84,6 +85,16 @@ window.OneGas = (function() {
     const _wf = (chainId && typeof _withRpcFallback === 'function')
       ? (fn) => _withRpcFallback(chainId, fn, 4000)
       : (fn) => fn(provider);
+    // The node's own tip (eth_maxPriorityFeePerGas, cached 60 s) is asked at the same time as the block and fee data, not after them.
+    let _cidTip = 0, _tipP = null;
+    try {
+      _cidTip = Number(chainId || (provider && provider._network && provider._network.chainId) || 0);
+      ONE_TIP_CACHE._m = ONE_TIP_CACHE._m || {};
+      const _c0 = ONE_TIP_CACHE._m[_cidTip];
+      if (!(_c0 && _c0.exp > Date.now())) {
+        _tipP = _wf(_p => _p.send('eth_maxPriorityFeePerGas', [])).then(h => BigInt(h), () => -1n);   // -1n = node does not support the method
+      }
+    } catch (_) { _tipP = null; }
     const [_block, _fd] = await Promise.all([
       _wf(_p => _p.getBlock('latest')).catch(() => null),
       _wf(_p => _p.getFeeData()).catch(() => null),
@@ -108,15 +119,11 @@ window.OneGas = (function() {
     // ethers v6 getFeeData() hardcodes a 1 gwei tip. Some chains (Polygon) enforce a higher minimum and reject
     // anything lower with "-32000 transaction underpriced". Ask the node for its own suggested tip and only ever RAISE ours.
     try {
-      const _cidTip = Number(chainId || (provider && provider._network && provider._network.chainId) || 0);
       const _now = Date.now();
       ONE_TIP_CACHE._m = ONE_TIP_CACHE._m || {};
       let _nodeTip = (ONE_TIP_CACHE._m[_cidTip] && ONE_TIP_CACHE._m[_cidTip].exp > _now) ? ONE_TIP_CACHE._m[_cidTip].v : null;
       if (_nodeTip === null) {
-        try {
-          const _hexTip = await _wf(_p => _p.send('eth_maxPriorityFeePerGas', []));
-          _nodeTip = BigInt(_hexTip);
-        } catch (_) { _nodeTip = -1n; }   // -1n = node does not support the method
+        try { _nodeTip = _tipP ? await _tipP : -1n; } catch (_) { _nodeTip = -1n; }
         ONE_TIP_CACHE._m[_cidTip] = { v: _nodeTip, exp: _now + 60000 };
       }
       // ethers v6 hardcodes a 1 gwei tip. On L2s like Arbitrum that makes maxFeePerGas ~100x the real price and
@@ -215,8 +222,11 @@ window.OneGas = (function() {
   async function sendWithEIP1559(wallet, provider, txBase, onStatus) {
     onStatus && onStatus('⛽ Calculating gas…', 'pending');
     const _cId = txBase.chainId || null;
-    const fees    = await buildEIP1559Fees(provider, _cId);
-    const gasLimit = await estimateGasWithBuffer(provider, { ...txBase, from: wallet.address });
+    // Fees and gas estimate do not depend on each other: ask for both at the same time (one network round-trip less).
+    const [fees, gasLimit] = await Promise.all([
+      buildEIP1559Fees(provider, _cId),
+      estimateGasWithBuffer(provider, { ...txBase, from: wallet.address }),
+    ]);
 
     onStatus && onStatus('⚡ Sending via EIP-1559…', 'pending');
     const { _gasHint: _gh1, _hintGasLimit: _hl1, gasLimit: _cl1, ...txClean1 } = txBase;
@@ -236,8 +246,10 @@ window.OneGas = (function() {
   async function sendWithLegacy(wallet, provider, txBase, onStatus, boost = false) {
     onStatus && onStatus('⛽ Calculating gas…', 'pending');
     const _cId = txBase.chainId || null;
-    const fees    = await buildLegacyFees(provider, boost, _cId);
-    const gasLimit = await estimateGasWithBuffer(provider, { ...txBase, from: wallet.address });
+    const [fees, gasLimit] = await Promise.all([
+      buildLegacyFees(provider, boost, _cId),
+      estimateGasWithBuffer(provider, { ...txBase, from: wallet.address }),
+    ]);
 
     onStatus && onStatus('🔄 EIP-1559 failed, switching to Legacy…', 'pending');
     const { _gasHint: _gh0, _hintGasLimit: _hl0, gasLimit: _cl0, ...txClean0 } = txBase;
@@ -248,6 +260,39 @@ window.OneGas = (function() {
       gasLimit,
     });
     return tx;
+  }
+
+  async function _isEIP1559Cached(provider, chainId) {
+    const hit = chainId ? ONE_1559_CACHE[chainId] : null;
+    if (hit && hit.exp > Date.now()) return hit.v;
+    if (chainId && typeof _withRpcFallback === 'function') {
+      try {
+        const v = !!(await _withRpcFallback(chainId, _p => _detectEIP1559Strict(_p)));
+        ONE_1559_CACHE[chainId] = { v, exp: Date.now() + 600000 };
+        return v;
+      } catch (_) { return await detectEIP1559(provider); }
+    }
+    return await detectEIP1559(provider);
+  }
+
+  /* ─────────────────────────────────────────────────
+     prewarm — call when a confirm sheet OPENS (the user needs seconds to read it): fills the EIP-1559 and node-tip caches so
+     the send after "Confirm" skips those two network round-trips. Never throws, never sends anything.
+     ───────────────────────────────────────────────── */
+  async function prewarm(chainId, provider) {
+    try {
+      if (!chainId) return;
+      const tasks = [_isEIP1559Cached(provider, chainId)];
+      ONE_TIP_CACHE._m = ONE_TIP_CACHE._m || {};
+      const _t = ONE_TIP_CACHE._m[Number(chainId)];
+      if (!(_t && _t.exp > Date.now()) && typeof _withRpcFallback === 'function') {
+        tasks.push(_withRpcFallback(chainId, _p => _p.send('eth_maxPriorityFeePerGas', []), 4000).then(
+          hex => { ONE_TIP_CACHE._m[Number(chainId)] = { v: BigInt(hex), exp: Date.now() + 60000 }; },
+          () => {}
+        ));
+      }
+      await Promise.all(tasks);
+    } catch (_) {}
   }
 
   /* ─────────────────────────────────────────────────
@@ -285,9 +330,9 @@ window.OneGas = (function() {
 
     // Check EIP-1559 support and respect manual gas mode override
     // Use _withRpcFallback if chainId available so dead RPC doesn't block EIP-1559 check
-    const isEIP1559 = _ngChainId && typeof _withRpcFallback === 'function'
-      ? await _withRpcFallback(_ngChainId, _p => _detectEIP1559Strict(_p)).catch(() => detectEIP1559(provider))
-      : await detectEIP1559(provider);
+    // A chain's baseFee support never changes: the answer is remembered for 10 min (only a real answer from a node, never the
+    // "could not ask" default), so a send does not spend a round-trip on it every time.
+    const isEIP1559 = await _isEIP1559Cached(provider, _ngChainId);
     const gasMode   = window.OneGasMode || 'auto';
     const forceEIP1559 = gasMode === 'eip1559';
     const forceLegacy  = gasMode === 'legacy';
@@ -331,6 +376,7 @@ window.OneGas = (function() {
 
   return {
     sendWithFallback,
+    prewarm,
     sendWithEIP1559,
     sendWithLegacy,
     buildEIP1559Fees,

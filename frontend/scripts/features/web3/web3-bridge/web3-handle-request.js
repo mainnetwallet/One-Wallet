@@ -1557,6 +1557,8 @@ window.oneHandleWeb3Request = async function(reqId, method, paramsJson, originHo
           throw _fe;
         };
 
+        // While the user reads the sheet, warm the gas engine (chain type + node tip) so "Confirm" has fewer network calls left.
+        try { if (window.OneGas && window.OneGas.prewarm) window.OneGas.prewarm(chainId, null); } catch(_) {}
         if (_w3mIsBusy()) {
           _w3mQueuePush(reqId, _reject, function() { _openModal({ reqId, method, actionLabel: 'SEND TX', siteHost: _siteHost, bodyHtml: bodyHtml4, tone: _txTone, approveLabel: _txBtn, onApprove: doSendTx, onReject: function(){ _reject('User rejected'); } }); });
         } else {
