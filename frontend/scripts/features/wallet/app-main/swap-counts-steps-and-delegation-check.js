@@ -39,7 +39,7 @@ function randomizeSwapCounts() {
   const preview = document.getElementById('randomize-preview');
   if (preview) { preview.style.display = 'flex'; preview.style.flexWrap = 'wrap'; preview.style.gap = '6px';
     preview.innerHTML = assignedSwapCounts.map((c, i) =>
-      `<div style="font-family:var(--font-mono);font-size:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.25);border-radius:7px;padding:4px 10px;color:var(--text-secondary);">W${i+1} <span style="color:var(--accent-primary);font-weight:700;">${c}</span></div>`
+      `<div style="font-family:var(--font-mono);font-size:10px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.25);border-radius:7px;padding:4px 10px;color:var(--text-secondary);">${WDU.esc(WDU.keyLabeler().label(validatedKeys[i], i+1))} <span style="color:var(--accent-primary);font-weight:700;">${c}</span></div>`
     ).join('');
   }
 

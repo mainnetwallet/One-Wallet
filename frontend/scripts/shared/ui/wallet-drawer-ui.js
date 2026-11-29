@@ -67,19 +67,50 @@
     return null;
   }
 
-  function labelFor(g, ki) {
-    if (g && g.labels && g.labels[ki]) return String(g.labels[ki]);
+  // The labels array to read for group `g`: its own when it has names, else the saved group's (g may be a stale copy).
+  function labelsOf(g) {
+    if (g && Array.isArray(g.labels) && g.labels.some(function (l) { return !!l; })) return g.labels;
     var lg = g ? liveGroup(g.id) : null;
-    return (lg && lg.labels && lg.labels[ki]) ? String(lg.labels[ki]) : '';
+    return (lg && Array.isArray(lg.labels)) ? lg.labels : [];
+  }
+
+  function labelFor(g, ki) {
+    var l = labelsOf(g)[ki];
+    return l ? String(l) : '';
   }
 
   // Default name of wallet `ki` when it has no custom name: "Wallet N", where N counts only the wallets
   // without a custom name (so after naming the first two, the next default one is "Wallet 1", not "Wallet 3").
   // `style` 'hash' gives "Wallet #N". For a named wallet this is the name it gets back after a reset.
   function defaultNumber(g, ki) {
+    var arr = labelsOf(g);
     var n = 1;
-    for (var j = 0; j < ki; j++) { if (!labelFor(g, j)) n++; }
+    for (var j = 0; j < ki; j++) { if (!arr[j]) n++; }
     return n;
+  }
+
+  // For lists of bare private keys (Receive, address list, bot chips): looks each key up in the saved groups and
+  // gives the same name the wallet has everywhere else. `fb` is the number used when the key is in no group.
+  //   var kl = WDU.keyLabeler(); kl.label(pk, i + 1)  ->  "Wallet 41" (or the custom name);  kl.number(pk, i + 1)  ->  41
+  function keyLabeler() {
+    var map = {};
+    function norm(k) { return String(k || '').trim().replace(/^0x/i, '').toLowerCase(); }
+    try {
+      (loadWalletGroups() || []).forEach(function (g) {
+        var arr = Array.isArray(g.labels) ? g.labels : [];
+        var unnamed = 0;
+        (g.keys || []).forEach(function (k, ki) {
+          var named = !!arr[ki];
+          if (!named) unnamed++;
+          var n = norm(k);
+          if (n && !map[n]) map[n] = { name: named ? String(arr[ki]) : '', num: unnamed + (named ? 1 : 0) };
+        });
+      });
+    } catch (_) {}
+    return {
+      label: function (pk, fb) { var f = map[norm(pk)]; return f ? (f.name || ('Wallet ' + f.num)) : ('Wallet ' + fb); },
+      number: function (pk, fb) { var f = map[norm(pk)]; return f ? f.num : fb; }
+    };
   }
   function defaultName(g, ki, style) {
     return 'Wallet ' + (style === 'hash' ? '#' : '') + defaultNumber(g, ki);
@@ -335,6 +366,7 @@
     labelFor: labelFor,
     defaultName: defaultName,
     defaultNumber: defaultNumber,
+    keyLabeler: keyLabeler,
     renameWallet: renameWallet,
     toggleInSet: toggleInSet
   };

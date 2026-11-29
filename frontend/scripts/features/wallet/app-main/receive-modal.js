@@ -92,7 +92,7 @@ function _receivePopulateWallets(groupId, targetKey) {
       const addr = new ethers.Wallet(k).address;
       const opt = document.createElement('option');
       opt.value = k;
-      if (opt) opt.textContent = 'W' + (i+1) + '  ' + addr.slice(0,6) + '...' + addr.slice(-4);
+      if (opt) opt.textContent = ((window.WDU && (WDU.labelFor(g, i) || WDU.defaultName(g, i))) || ('Wallet ' + (i+1))) + '  ' + addr.slice(0,6) + '...' + addr.slice(-4);
       walletSel.appendChild(opt);
     } catch {}
   });

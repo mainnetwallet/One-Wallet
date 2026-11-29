@@ -83,8 +83,10 @@ function homePopulateWallets(groupId) {
       const addr = new ethers.Wallet(k).address;
       const opt = document.createElement('option');
       opt.value = k;
-      opt.textContent = (i+1) + '  ' + addr.slice(0,6) + '...' + addr.slice(-4);
+      const _wl = (window.WDU && WDU.labelFor(g, i)) || (window.WDU ? WDU.defaultName(g, i) : 'Wallet ' + (i + 1));
+      opt.textContent = _wl + '  ' + addr.slice(0,6) + '...' + addr.slice(-4);
       opt.dataset.index = i + 1;
+      opt.dataset.label = _wl;
       walletSel.appendChild(opt);
     } catch {}
   });
@@ -130,7 +132,7 @@ function homeApplyWallet() {
   if (idxEl && walletSel) {
     const selectedOpt = walletSel.options[walletSel.selectedIndex];
     const idxNum = selectedOpt ? selectedOpt.dataset.index : null;
-    if (idxEl) idxEl.textContent = idxNum ? 'W' + idxNum : '—';
+    if (idxEl) idxEl.textContent = idxNum ? ((selectedOpt && selectedOpt.dataset.label) || ('Wallet ' + idxNum)) : '—';
   }
 
   // Update validatedKeys to ONLY the single selected wallet for token balance display

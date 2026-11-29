@@ -30,6 +30,7 @@ function openAddrListModal() {
   if (badge) badge.textContent = keysToShow.length + ' WALLET' + (keysToShow.length !== 1 ? 'S' : '');
   if (container) container.innerHTML = '';
 
+  const _kl = WDU.keyLabeler();
   keysToShow.forEach((pk, i) => {
     let addr = '';
     try { addr = new ethers.Wallet(pk).address; } catch { return; }
@@ -37,10 +38,10 @@ function openAddrListModal() {
     item.style.cssText = 'display:flex;align-items:center;gap:12px;padding:13px 14px;background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:var(--radius-md);cursor:pointer;transition:all 0.2s;animation:slideIn 0.25s ease both;animation-delay:' + (i*0.04) + 's;';
     item.innerHTML =
       '<div style="width:32px;height:32px;border-radius:10px;background:rgba(99,102,241,0.15);border:1px solid rgba(99,102,241,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;">' +
-        '<span style="font-size:11px;font-weight:800;color:var(--accent-primary);font-family:var(--font-mono);">' + (i+1) + '</span>' +
+        '<span style="font-size:11px;font-weight:800;color:var(--accent-primary);font-family:var(--font-mono);">' + _kl.number(pk, i+1) + '</span>' +
       '</div>' +
       '<div style="flex:1;min-width:0;">' +
-        '<div style="font-size:12px;font-weight:700;color:var(--text-secondary);font-family:var(--font-mono);">W' + (i+1) + '</div>' +
+        '<div style="font-size:12px;font-weight:700;color:var(--text-secondary);font-family:var(--font-mono);">' + WDU.esc(_kl.label(pk, i+1)) + '</div>' +
         '<div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:2px;word-break:break-all;line-height:1.5;">' + addr + '</div>' +
       '</div>' +
       '<div style="width:34px;height:34px;border-radius:10px;background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.2s;" id="addr-copy-btn-' + i + '">' +
@@ -57,7 +58,7 @@ function openAddrListModal() {
       setTimeout(() => {
         if (btn) { btn.style.background = 'rgba(99,102,241,0.1)'; btn.style.borderColor = 'rgba(99,102,241,0.2)'; btn.innerHTML = '<span class="material-icons-round" style="font-size:16px;color:var(--accent-primary);">content_copy</span>'; }
       }, 1500);
-      showToast('W' + (i+1) + ' copied!', 'content_copy');
+      showToast(_kl.label(pk, i+1) + ' copied!', 'content_copy');
       haptic();
     });
     item.addEventListener('mousedown', () => item.style.background = 'var(--bg-glass-hover)');

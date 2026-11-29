@@ -25,7 +25,7 @@ function _cwCopyAddress(addr, n) {
     ta.value = addr; document.body.appendChild(ta);
     ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
   });
-  showToast('W' + n + ' copied!', 'content_copy');
+  showToast(n + ' copied!', 'content_copy');
 }
 
 function _renderCwGroupList() {
@@ -68,7 +68,7 @@ function _renderCwGroupList() {
       icon: 'content_copy',
       label: 'Copy address',
       onTap: function(gi, ki, el) {
-        _cwCopyAddress(WDU.addressOf(groups[gi].keys[ki]), ki + 1);
+        _cwCopyAddress(WDU.addressOf(groups[gi].keys[ki]), WDU.labelFor(groups[gi], ki) || WDU.defaultName(groups[gi], ki));
         const ico = el.querySelector('.material-icons-round');
         if (ico) { ico.textContent = 'check'; setTimeout(function() { ico.textContent = 'content_copy'; }, 1500); }
       }
