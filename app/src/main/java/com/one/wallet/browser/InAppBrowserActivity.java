@@ -2430,8 +2430,6 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private static final String CF_PREFS = "one_browser_cf";
     private static final String CF_PHONE_IDENTITY_KEY = "phone_identity_sites";
     private java.util.Set<String> phoneIdentitySites;
-    private final java.util.Map<String, Integer> cfChallengeCount = new java.util.HashMap<>();
-    private final java.util.Map<String, Long> cfChallengeFirstSeen = new java.util.HashMap<>();
 
     private java.util.Set<String> phoneIdentitySites() {
         if (phoneIdentitySites == null) {
@@ -2454,31 +2452,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
     }
 
     /**
-     * A Cloudflare check showed up while Desktop mode (desktop identity) is on. If it does not finish (still the check
-     * page after 10 s) or keeps coming back (3rd time within 90 s), the site is switched to the phone identity, which is
-     * what Mobile mode uses and passes, and the page is reloaded. The layout stays the 1280px desktop one.
+     * A Cloudflare check showed up while Desktop mode (desktop identity) is on. WebView does not get through it with the
+     * desktop identity (Mobile mode and Chrome do), so the site is switched at once to the phone identity that Mobile mode
+     * uses and the page is reloaded. The layout stays the 1280px desktop one. The choice is remembered per site.
      */
     private void onChallengeInDesktopMode(WebView view, String url) {
         final String site = url == null ? null : siteOfUrl(url);
         if (site == null) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        Long first = cfChallengeFirstSeen.get(site);
-        if (first == null || now - first > 90_000L) {
-            cfChallengeFirstSeen.put(site, now);
-            cfChallengeCount.put(site, 1);
-        } else {
-            Integer c = cfChallengeCount.get(site);
-            cfChallengeCount.put(site, (c == null ? 0 : c) + 1);
-        }
-        Integer count = cfChallengeCount.get(site);
-        if (count != null && count >= 3) { switchSiteToPhoneIdentity(view, site); return; }
-        final int seq = mPageSeq.getOrDefault(view, 0);
-        view.postDelayed(() -> {
-            if (isDestroyed() || !isSeqCurrent(view, seq)) return;
-            view.evaluateJavascript(CF_CHALLENGE_CHECK_JS, res -> {
-                if (!isDestroyed() && "true".equals(res) && isSeqCurrent(view, seq)) switchSiteToPhoneIdentity(view, site);
-            });
-        }, 10_000L);
+        switchSiteToPhoneIdentity(view, site);
     }
 
     private void switchSiteToPhoneIdentity(WebView view, String site) {
