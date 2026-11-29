@@ -6,6 +6,7 @@ Per-build release notes are published on the [Releases](../../releases) page.
 ## [Unreleased]
 
 ### Fixed
+- **Manage Tokens: "Please select a wallet first!" when adding a token:** pressing **ADD** on a token found by contract address or search could say no wallet was selected even though one was chosen on the Home pill. Adding a token now accepts the Home pill wallet, the same as opening Manage Tokens does. Code: `addToken` in `add-token-by-contract-and-platform-lookup-part1.js`.
 - **Manage Tokens: no keyboard on the network picker:** tapping the network pill no longer raises the keyboard (the picker's search box used to take focus on its own; an open keyboard is also closed). You can still tap the picker's search box to type. Code: `token-manager.js` (`openTmChainPicker`).
 - **Manage Tokens: pasted contract address is kept after you pick a network:** with **All Networks** selected, pasting a contract asks you to choose a network; before, you then had to delete the address and paste it again. Now the address stays and is looked up on the network you pick. Code: `token-manager.js` (`_tmBuildChainItem` select handler calls `onTmSearch`).
 - **Manage Tokens no longer closes with a swipe down:** pulling the sheet down used to close it by accident while scrolling the token list. It now closes only with the back arrow or the phone's Back button. Code: `html-src/partials/tm-overlay.html` (`data-no-swipe="1"`).

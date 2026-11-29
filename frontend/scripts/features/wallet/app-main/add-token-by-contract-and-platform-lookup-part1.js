@@ -169,7 +169,10 @@ async function addTokenByContractFromSearch(addr) {
 function addToken(tokenData) {
   // Guard: must have a wallet selected to add tokens
   const _atGroups = (typeof loadWalletGroups === 'function') ? loadWalletGroups() : [];
-  const _atSelected = (typeof selectedGroupIds !== 'undefined' && selectedGroupIds.length > 0)
+  // The wallet chosen on the Home pill (hwSelectedKey) counts as selected - same rule as openTokenManager()
+  const _atHwKey = (typeof hwSelectedKey !== 'undefined' && hwSelectedKey);
+  const _atSelected = !!_atHwKey
+    || (typeof selectedGroupIds !== 'undefined' && selectedGroupIds.length > 0)
     || (typeof activeGroupId !== 'undefined' && activeGroupId);
   if (!_atGroups || _atGroups.length === 0 || !_atSelected) {
     showToast('Please select a wallet first!', 'account_balance_wallet');
