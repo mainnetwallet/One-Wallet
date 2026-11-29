@@ -69,6 +69,7 @@ function excConvSetMode(m)      { EXC.convSetMode(m); }
 function excConvOnInput()       { EXC.convOnInput(); }
 function excConvSwap()          { EXC.convSwap(); }
 function excConvSetMax()        { EXC.convSetMax(); }
+function excConvSetPct(p)       { EXC.convSetPct(p); }
 function excConvOpenPicker(s)   { EXC.convOpenPicker(s); }
 function excConvClosePicker()   { EXC.convClosePicker(); }
 function excConvFilterPicker()  { EXC.convFilterPicker(); }

@@ -137,6 +137,7 @@ window.EXC = (function() {
     convOnInput: __NX.convOnInput,
     convSwap: __NX.convSwap,
     convSetMax: __NX.convSetMax,
+    convSetPct: __NX.convSetPct,
     convOpenPicker: __NX.convOpenPicker,
     convClosePicker: __NX.convClosePicker,
     convFilterPicker: __NX.convFilterPicker,

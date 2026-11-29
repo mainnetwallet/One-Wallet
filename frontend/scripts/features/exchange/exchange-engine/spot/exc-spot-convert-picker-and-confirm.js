@@ -4,6 +4,7 @@
   __NX.convSetToAmt = convSetToAmt;
   __NX.convSetRate = convSetRate;
   __NX.convSetMax = convSetMax;
+  __NX.convSetPct = convSetPct;
   __NX.convSwap = convSwap;
   __NX.convOpenPicker = convOpenPicker;
   __NX.convClosePicker = convClosePicker;
@@ -22,6 +23,19 @@
   function convSetRate(txt) {
     var el = document.getElementById('exc-conv-rate');
     if (el) el.textContent = txt;
+  }
+
+  // ── Set a percentage of the From balance (25 / 50 / 75) ──
+  function convSetPct(pct) {
+    var balEl = document.getElementById('exc-conv-from-bal');
+    var amtEl = document.getElementById('exc-conv-from-amt');
+    if (!balEl || !amtEl) return;
+    var match = (balEl.textContent || '').match(/Balance:\s*([\d.]+)/);
+    if (!match) return;
+    var v = Math.floor(parseFloat(match[1]) * pct / 100 * 1e6) / 1e6;
+    if (!(v > 0)) return;
+    amtEl.value = v;
+    __NX.convOnInput();
   }
 
   // ── Set Max balance ──
