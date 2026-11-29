@@ -154,7 +154,7 @@
         // Reset confirm sheet button for next use
         var cBtn = document.getElementById('confirm-send-btn');
         if (cBtn) {
-          cBtn.innerHTML = '<span class="material-icons-round">send</span> CONFIRM & SEND';
+          cBtn.innerHTML = '<span class="material-icons-round" style="font-size:18px;">send</span> Confirm and send';
           cBtn.disabled = false;
           if (typeof confirmAndSend === 'function') cBtn.onclick = confirmAndSend;
         }

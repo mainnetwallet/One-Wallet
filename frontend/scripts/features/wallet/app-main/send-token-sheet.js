@@ -349,7 +349,7 @@ function _sendUiRefresh() {
   else if (!sendWallet) text = 'Preparing wallet…';
   else {
     const info = (typeof getSendTokenInfo === 'function') ? getSendTokenInfo(sendSelectedToken) : null;
-    text = 'Send ' + ((info && info.symbol) || 'ETH');
+    text = 'Review';
     if (btn.disabled) text = 'Select a wallet';
   }
   let lab = document.getElementById('send-btn-label');

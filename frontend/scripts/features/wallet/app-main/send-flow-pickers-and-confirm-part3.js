@@ -44,19 +44,9 @@ async function openSendConfirmSheet() {
   // ── Always reset confirm btn to original state on open ──
   const _cBtnReset = document.getElementById('confirm-send-btn');
   if (_cBtnReset) {
-    _cBtnReset.style.cssText = [
-      'width:100%','padding:16px',
-      'background:linear-gradient(135deg,#f59e0b,#d97706)',
-      'border:none','border-radius:var(--radius-md)',
-      'font-family:var(--font-display)','font-size:14px','font-weight:700',
-      'color:#fff','letter-spacing:0.5px','cursor:pointer',
-      'transition:all 0.3s cubic-bezier(0.34,1.56,0.64,1)',
-      'box-shadow:0 0 24px rgba(245,158,11,0.35),0 4px 16px rgba(0,0,0,0.4)',
-      'display:flex','align-items:center','justify-content:center','gap:8px',
-      'opacity:1'
-    ].join(';');
+    _cBtnReset.style.cssText = '';   // look comes from .csheet-confirm-btn
     _cBtnReset.disabled = false;
-    _cBtnReset.innerHTML = '<span class="material-icons-round" style="font-size:18px;">rocket_launch</span> CONFIRM &amp; SEND';
+    _cBtnReset.innerHTML = '<span class="material-icons-round" style="font-size:18px;">send</span> Confirm and send';
     _cBtnReset.onclick = confirmAndSend;
   }
   if (overlay) {
@@ -384,7 +374,7 @@ async function executeSend() {
     cBtn.disabled  = !!disabled;
   };
 
-  _setBtn('<span class="del-spinner"></span> SENDING…', true);
+  _setBtn('<span class="del-spinner"></span> Sending…', true);
 
   // ── Helper: update send-btn with step info ──
   const _setSendBtnStep = (step, sub) => {
@@ -462,7 +452,7 @@ async function executeSend() {
 
     if (!_sendSponsored) {
       if (cGasEl) cGasEl.textContent = '⛽ Live gas (auto-optimized)';
-      _setBtn('<span class="del-spinner"></span> SENDING…', true);
+      _setBtn('<span class="del-spinner"></span> Sending…', true);
       _setSendBtnStep('sending', 'Broadcasting transaction…');
 
       const _sendOnStatus = (msg, _type) => {
@@ -650,9 +640,9 @@ async function executeSend() {
     if (typeof window._updateAllToolBadges === 'function') window._updateAllToolBadges();
 
     if (cBtn) {
-      cBtn.style.background = 'linear-gradient(135deg,#f59e0b,#d97706)';
+      cBtn.style.background = '';
       cBtn.style.opacity    = '1';
-      cBtn.innerHTML = '<span class="material-icons-round">send</span> RETRY SEND';
+      cBtn.innerHTML = '<span class="material-icons-round">send</span> Retry send';
       cBtn.disabled  = false;
       cBtn.onclick   = confirmAndSend;
     }
