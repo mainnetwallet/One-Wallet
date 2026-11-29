@@ -91,7 +91,7 @@ async function openWgDetailUI(groupId) {
     const setName = () => {
       const lg = (loadWalletGroups().find(x => x.id === groupId) || {});
       const custom = lg.labels && lg.labels[i];
-      nameEl.textContent = custom ? custom : 'WALLET #' + (i + 1);
+      nameEl.textContent = custom ? custom : ((window.WDU && WDU.defaultName) ? WDU.defaultName(lg, i, 'hash').toUpperCase() : 'WALLET #' + (i + 1));
       nameEl.style.color = custom ? 'var(--text-primary)' : 'var(--text-secondary)';
     };
     setName();

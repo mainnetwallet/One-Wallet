@@ -35,7 +35,7 @@ function getBrowserWalletDataJson() {
         try {
           var addr = new ethers.Wallet(pk).address;
           var short = addr.slice(0,6) + '...' + addr.slice(-4);
-          wallets.push({ address: addr, short: short, label: g.labels && g.labels[i] ? g.labels[i] : ('Wallet ' + (i+1)) });
+          wallets.push({ address: addr, short: short, label: g.labels && g.labels[i] ? g.labels[i] : ((window.WDU && WDU.defaultName) ? WDU.defaultName(g, i) : ('Wallet ' + (i+1))) });
         } catch(e) {}
       });
       return { id: g.id || ('g'+gi), name: g.name || ('Group '+(gi+1)), wallets: wallets };
@@ -109,7 +109,7 @@ function _renderBrowserWalletDrawer() {
       var addr = WDU.addressOf(pk);
       var isSel = selLower && addr && addr.toLowerCase() === selLower;
       return {
-        title: (g.labels && g.labels[ki]) || ('Wallet ' + (ki + 1)),
+        title: (g.labels && g.labels[ki]) || WDU.defaultName(g, ki),
         sub: WDU.short(addr, 8, 6) + (isSel ? ' \u00b7 connected' : '')
       };
     },

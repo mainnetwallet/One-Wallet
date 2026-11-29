@@ -62,7 +62,7 @@ function _renderCwGroupList() {
     isOpen: function(gi) { return _cwOpen.has(gi); },
     isKeySel: function(gi, ki) { return _cwGetSelectedKeys(groups[gi].id).has(ki); },
     keyInfo: function(gi, ki, pk) {
-      return { title: 'Wallet #' + (ki + 1), sub: WDU.short(WDU.addressOf(pk), 10, 8) };
+      return { title: WDU.defaultName(groups[gi], ki, 'hash'), sub: WDU.short(WDU.addressOf(pk), 10, 8) };
     },
     keyAction: {
       icon: 'content_copy',

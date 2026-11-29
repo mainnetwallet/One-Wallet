@@ -73,6 +73,15 @@
     return (lg && lg.labels && lg.labels[ki]) ? String(lg.labels[ki]) : '';
   }
 
+  // Default name of wallet `ki` when it has no custom name: "Wallet N", where N counts only the wallets
+  // without a custom name (so after naming the first two, the next default one is "Wallet 1", not "Wallet 3").
+  // `style` 'hash' gives "Wallet #N". For a named wallet this is the name it gets back after a reset.
+  function defaultName(g, ki, style) {
+    var n = 1;
+    for (var j = 0; j < ki; j++) { if (!labelFor(g, j)) n++; }
+    return 'Wallet ' + (style === 'hash' ? '#' : '') + n;
+  }
+
   var _rn = null;
   var QUICK_NAMES = ['Main', 'Trading', 'Savings', 'Gas', 'Bot'];
 
@@ -185,10 +194,10 @@
     card.style.setProperty('--wdu-ac', clr.accent);
     var inp = el('wdu-rename-input');
     inp.value = cur;
-    inp.placeholder = 'Wallet ' + (ki + 1);
+    inp.placeholder = defaultName(g, ki);
     el('wdu-rename-sub').textContent = (g.name || 'Group') + ' \u00b7 ' + short(addressOf(g.keys[ki]), 6, 4);
     el('wdu-rename-reset').style.display = cur ? 'flex' : 'none';
-    el('wdu-rename-reset-t').textContent = 'Reset to Wallet ' + (ki + 1);
+    el('wdu-rename-reset-t').textContent = 'Reset to ' + defaultName(g, ki);
     updateCounter();
     ov.classList.add('open');
     setTimeout(function () { try { inp.focus(); inp.select(); } catch (_) {} }, 120);
@@ -268,7 +277,7 @@
           var info = o.keyInfo ? o.keyInfo(gi, ki, pk) : null;
           if (!info) {
             info = {
-              title: 'Wallet ' + (ki + 1),
+              title: defaultName(g, ki),
               sub: short(addressOf(pk), 6, 4)
             };
           }
@@ -321,6 +330,7 @@
     esc: esc,
     colorFor: colorFor,
     labelFor: labelFor,
+    defaultName: defaultName,
     renameWallet: renameWallet,
     toggleInSet: toggleInSet
   };

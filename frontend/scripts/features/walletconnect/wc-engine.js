@@ -45,7 +45,7 @@ function _wcAllWallets() {
         var addr = new ethers.Wallet(pk).address;
         out.push({
           address: addr, key: pk, group: g.name || ('Group ' + (gi + 1)),
-          label: (g.labels && g.labels[ki]) ? g.labels[ki] : ('Wallet ' + (ki + 1)), groupId: g.id, idx: ki + 1
+          label: (g.labels && g.labels[ki]) ? g.labels[ki] : ((window.WDU && WDU.defaultName) ? WDU.defaultName(g, ki) : ('Wallet ' + (ki + 1))), groupId: g.id, idx: ki + 1
         });
       } catch (e) {}
     });

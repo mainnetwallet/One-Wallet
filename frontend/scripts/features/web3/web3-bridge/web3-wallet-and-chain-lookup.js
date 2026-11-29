@@ -15,7 +15,7 @@ function _getWalletLabelForAddress(address) {
           if (!pk) continue;
           var n = pk.startsWith('0x') ? pk : '0x' + pk;
           if (new ethers.Wallet(n).address.toLowerCase() === addrLow) {
-            var walletLabel = (g.labels && g.labels[ki]) ? g.labels[ki] : ('Wallet ' + (ki + 1));
+            var walletLabel = (g.labels && g.labels[ki]) ? g.labels[ki] : ((window.WDU && WDU.defaultName) ? WDU.defaultName(g, ki) : ('Wallet ' + (ki + 1)));
             var groupName   = g.name || ('Group ' + (gi + 1));
             return groupName + ' · ' + walletLabel;
           }
