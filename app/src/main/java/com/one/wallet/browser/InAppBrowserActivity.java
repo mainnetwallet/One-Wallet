@@ -1609,6 +1609,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         s.setUserAgentString(getMobileUA());
+        applyUserAgentMetadata(s, false);
         // Cloudflare / Turnstile "verify you are human" runs in a cross-site iframe and stores its result in cookies.
         // With third-party cookies off (the WebView default) the check never completes and the page re-verifies forever.
         android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
@@ -1685,17 +1686,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     Tab t = tabForWebView(view);
                     if (t != null && view == activeWebView()) captureThumb(t);
                 }, 1200);
-                // While Cloudflare's bot check is on screen the page is left completely untouched (no provider, CSS or
-                // viewport injection): tampering with the document is one of the things the check looks for. When the
+                // While Cloudflare's bot check is on screen the page is left untouched (no provider or CSS injection): tampering with the document is one of the things the check looks for. When the
                 // check passes Cloudflare loads the real page, onPageFinished runs again and the wallet is injected then.
-                final Tab injTab = tab;
+                // Desktop mode's 1280px viewport is applied on every page, challenge included (only a <meta> tag change),
+                // otherwise the verification page shows at phone size.
+                if (tab != null && tab.desktopMode) {
+                    injectDesktopViewport(view);
+                }
                 view.evaluateJavascript(CF_CHALLENGE_CHECK_JS, challengeRes -> {
                     if (isDestroyed() || "true".equals(challengeRes)) return;
-                    Tab tab2 = injTab;
-                    // Inject desktop viewport override if desktop mode active
-                    if (tab2 != null && tab2.desktopMode) {
-                        injectDesktopViewport(view);
-                    }
                     final String pageOrigin = originOf(view.getUrl());
                     if (pageOrigin != null) {
                         view.evaluateJavascript(WEB3_PROVIDER_JS
@@ -2312,6 +2311,54 @@ public class InAppBrowserActivity extends AppCompatActivity {
         return chromeMajor;
     }
 
+    /** Full Chrome version of the installed WebView (e.g. 131.0.6778.135); falls back to major.0.0.0. */
+    private String chromeFullVersion() {
+        try {
+            android.content.pm.PackageInfo pi = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(this);
+            if (pi != null && pi.versionName != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\d+\\.\\d+\\.\\d+\\.\\d+").matcher(pi.versionName);
+                if (m.find()) return m.group();
+            }
+        } catch (Throwable ignored) {}
+        return chromeMajorVersion() + ".0.0.0";
+    }
+
+    private static androidx.webkit.UserAgentMetadata.BrandVersion brandVersion(String brand, String major, String full) {
+        return new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+            .setBrand(brand).setMajorVersion(major).setFullVersion(full).build();
+    }
+
+    /**
+     * Overriding the UA string alone leaves WebView sending client hints (Sec-CH-UA, navigator.userAgentData) that do not
+     * match it (missing, or "Android WebView" brand). Cloudflare compares them with the UA and never lets the check pass.
+     * This sets hints that describe the same Chrome / platform as the UA string.
+     */
+    private void applyUserAgentMetadata(WebSettings s, boolean desktop) {
+        try {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.USER_AGENT_METADATA)) return;
+            String major = chromeMajorVersion();
+            String full = chromeFullVersion();
+            java.util.List<androidx.webkit.UserAgentMetadata.BrandVersion> brands = new java.util.ArrayList<>();
+            brands.add(brandVersion("Not_A Brand", "24", "24.0.0.0"));
+            brands.add(brandVersion("Chromium", major, full));
+            brands.add(brandVersion("Google Chrome", major, full));
+            androidx.webkit.UserAgentMetadata.Builder b = new androidx.webkit.UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion(full)
+                .setMobile(!desktop);
+            if (desktop) {
+                b.setPlatform("Linux").setPlatformVersion("6.5.0").setArchitecture("x86").setModel("");
+            } else {
+                String rel = Build.VERSION.RELEASE == null ? "10" : Build.VERSION.RELEASE;
+                if (!rel.contains(".")) rel = rel + ".0.0";
+                b.setPlatform("Android").setPlatformVersion(rel).setArchitecture("").setModel(Build.MODEL);
+            }
+            androidx.webkit.WebSettingsCompat.setUserAgentMetadata(s, b.build());
+        } catch (Throwable t) {
+            android.util.Log.w("OneBrowser", "User-agent client hints could not be set: " + t);
+        }
+    }
+
     private String getDesktopUA() {
         return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/" + chromeMajorVersion() + ".0.0.0 Safari/537.36";
@@ -2344,6 +2391,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
+        applyUserAgentMetadata(s, desktop);
         if (desktop) {
             s.setUserAgentString(getDesktopUA());
             s.setUseWideViewPort(true);
