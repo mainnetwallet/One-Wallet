@@ -6,6 +6,7 @@ Per-build release notes are published on the [Releases](../../releases) page.
 ## [Unreleased]
 
 ### Fixed
+- **Manage Tokens no longer closes with a swipe down:** pulling the sheet down used to close it by accident while scrolling the token list. It now closes only with the back arrow or the phone's Back button. Code: `html-src/partials/tm-overlay.html` (`data-no-swipe="1"`).
 - **New tab no longer stays black:** a new tab with no link now opens `https://www.google.com` (before, it showed an empty black page). Code: `InAppBrowserActivity.openNewTab` / `DEFAULT_NEW_TAB_URL`.
 - **Tabs no longer load before you open them:** opening the tab switcher from the Profile page used to reload the last active page (for example jumper.xyz) in the background before you picked a tab. A tab now loads only when you open it; closing the switcher with the X or Back loads the tab you return to. Code: `InAppBrowserActivity` (`suppressLazyLoad`, `ensureActiveTabLoaded`).
 - **App closed when opening the in-app browser:** the tab switcher redesign turned the **New tab** button into a `LinearLayout`, but `InAppBrowserActivity.onCreate` still cast it to a `TextView`, which threw a `ClassCastException` as soon as the browser opened (from the Profile page, the 3-dot menu or the tab button). It is now bound as a plain `View`. Code: `InAppBrowserActivity.java` (`btnAddTabFromSwitcher`).
