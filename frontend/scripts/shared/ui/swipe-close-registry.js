@@ -63,12 +63,8 @@
     }],
     // Add Keys (Wallet Groups > ADD). Swiping down on the sheet or the dim area closes it.
     ['wgak-sheet',         'wgak-overlay',         call('closeWgakModal')],
-    ['send-confirm-sheet',  'send-confirm-overlay', function () {
-      var ov = document.getElementById('send-confirm-overlay');
-      if (ov) { ov.style.opacity = '0'; ov.style.pointerEvents = 'none'; }
-      var sh = document.getElementById('send-confirm-sheet');
-      if (sh) sh.style.transform = 'translateY(100%)';
-    }],
+    // Sheet is centred with left:0 / right:0 (no X transform), because the swipe helper replaces the whole transform while dragging
+    ['send-confirm-sheet',  'send-confirm-overlay', call('closeSendConfirmSheet')],
     ['tm-chain-modal',      'tm-chain-overlay',     function () {
       var ov = document.getElementById('tm-chain-overlay');
       if (ov) { ov.style.opacity = '0'; ov.style.pointerEvents = 'none'; }

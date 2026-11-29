@@ -56,7 +56,7 @@ async function openSendConfirmSheet() {
     overlay.style.backdropFilter = 'blur(4px)';
     overlay.style.webkitBackdropFilter = 'blur(4px)';
   }
-  if (sheet) sheet.style.transform = 'translateX(-50%) translateY(0%)';
+  if (sheet) sheet.style.transform = 'translateY(0%)';
   haptic && haptic();
 
   // ── Check delegation (Base only) — if sponsored skip gas estimation entirely ──
@@ -223,7 +223,7 @@ function closeSendConfirmSheet() {
     // Fully hide after transition so it doesn't block the success card
     setTimeout(() => { overlay.style.display = 'none'; }, 400);
   }
-  if (sheet) sheet.style.transform = 'translateX(-50%) translateY(110%)';
+  if (sheet) sheet.style.transform = 'translateY(110%)';
 }
 
 async function confirmAndSend() {
