@@ -22,7 +22,7 @@
     </div>
   </nav>
 
-  <!-- ── Exchange mode bottom nav (Markets / Trade / Orders / Portfolio) ── -->
+  <!-- ── Exchange mode bottom nav (Markets / Trade / Orders / Portfolio; Futures is a mode of Trade) ── -->
   <nav class="bottom-nav" id="exc-bottom-nav" style="display:none;">
     <div class="nav-item exc-nav-item active" id="exc-nav-markets" onclick="excSwitchTab('markets')">
       <span class="material-icons-round">show_chart</span>
@@ -31,10 +31,6 @@
     <div class="nav-item exc-nav-item" id="exc-nav-trade" onclick="excSwitchTab('trade')">
       <span class="material-icons-round">candlestick_chart</span>
       <span class="label">Trade</span>
-    </div>
-    <div class="nav-item exc-nav-item" id="exc-nav-future" onclick="excGoFuture()">
-      <span class="material-icons-round">trending_up</span>
-      <span class="label">Future</span>
     </div>
     <div class="nav-item exc-nav-item" id="exc-nav-orders" onclick="excSwitchTab('orders')">
       <span class="material-icons-round">receipt_long</span>

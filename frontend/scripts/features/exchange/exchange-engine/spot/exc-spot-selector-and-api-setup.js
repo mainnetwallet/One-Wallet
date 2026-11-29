@@ -22,7 +22,10 @@
       var navEl = document.getElementById('exc-nav-'+t);
       if (tabEl) tabEl.className = 'exc-tab' + (t===tab ? ' exc-tab-active' : '');
       if (panEl) panEl.style.display = (t===tab ? 'flex' : 'none');
-      if (navEl) navEl.className = 'nav-item exc-nav-item' + (t===tab ? ' active' : '');
+      // Futures has no nav item of its own: it is the "Futures" mode of the
+      // Trade tab, so Trade stays highlighted while the Futures panel is open.
+      var navOn = (t === tab) || (t === 'trade' && tab === 'future');
+      if (navEl) navEl.className = 'nav-item exc-nav-item' + (navOn ? ' active' : '');
     });
     if (tab === 'orders') {
       // Restore last active category tab (default: open)
