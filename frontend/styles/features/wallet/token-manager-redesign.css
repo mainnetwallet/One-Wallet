@@ -1,0 +1,126 @@
+  /* ══════════════════════════════════════════════════════════════
+     MANAGE TOKENS — redesign (search on top, compact list)
+     Scoped to #tm-overlay. Look only: no ids, handlers or script
+     behaviour changed; rows drawn by script keep their class names.
+     ══════════════════════════════════════════════════════════════ */
+
+  #tm-overlay .tm-head { padding: 12px 16px 6px; }
+  #tm-overlay .tm-body { gap: 10px; padding: 4px 16px 40px; }
+
+  /* Chain pill (opens the chain picker) */
+  #tm-overlay .tm-chain-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 6px 8px 6px 8px; border-radius: 999px; cursor: pointer;
+    background: rgba(99,102,241,0.14); border: 0.5px solid rgba(99,102,241,0.4);
+    -webkit-tap-highlight-color: transparent; transition: opacity 0.15s ease;
+  }
+  #tm-overlay .tm-chain-pill:active { opacity: 0.7; }
+  #tm-overlay .tm-chain-emoji {
+    width: 22px; height: 22px; font-size: 16px; line-height: 1; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  #tm-overlay .tm-chain-emoji img { width: 22px; height: 22px; border-radius: 50%; }
+  #tm-overlay .tm-chain-name {
+    font-family: var(--font-ui); font-size: 13px; font-weight: 500; color: #a5b4fc;
+    max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #tm-overlay .tm-chain-caret { font-size: 18px; color: #a5b4fc; }
+
+  /* Title + count */
+  #tm-overlay .tm-title {
+    font-family: var(--font-ui); font-size: 28px; font-weight: 500; line-height: 1.2;
+    color: var(--text-primary); padding: 0 2px;
+  }
+  #tm-overlay .tm-count {
+    font-family: var(--font-ui); font-size: 13px; color: var(--text-secondary);
+    text-transform: lowercase; padding: 4px 2px 0;
+  }
+
+  /* Search field */
+  #tm-overlay .tm-search-wrap {
+    position: relative; display: flex; align-items: center;
+    height: 50px; border-radius: 25px; padding: 0 44px 0 46px;
+    background: var(--bg-raised); border: 0.5px solid rgba(255,255,255,0.1);
+    transition: border-color 0.2s;
+  }
+  #tm-overlay .tm-search-wrap:focus-within { border-color: var(--accent-primary); }
+  #tm-overlay #tm-search-icon {
+    position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+    font-size: 20px; color: var(--text-secondary); pointer-events: none;
+  }
+  #tm-overlay #tm-search { width: 100%; height: 100%; font-family: var(--font-ui); font-size: 14px; }
+  #tm-overlay .tm-clear {
+    position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+    width: 36px; height: 36px; border-radius: 50%; cursor: pointer;
+    background: rgba(255,255,255,0.07); align-items: center; justify-content: center;
+  }
+  #tm-overlay .tm-clear .material-icons-round { font-size: 18px; color: var(--text-secondary); line-height: 36px; display: block; text-align: center; }
+  #tm-overlay .tm-clear:active { opacity: 0.6; }
+  #tm-overlay .tm-status {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12px;
+    color: var(--text-muted); padding: 0 8px; min-height: 0; margin-top: -4px;
+  }
+  #tm-overlay .tm-status:empty { display: none; }
+
+  /* Section labels */
+  #tm-overlay .tm-label {
+    font-family: var(--font-ui); font-size: 13px; color: var(--text-secondary);
+    padding: 0 6px 6px; letter-spacing: 0;
+  }
+  #tm-overlay .tm-label-active { padding-top: 8px; }
+
+  /* Results panel + contract preview */
+  #tm-overlay .tm-panel {
+    background: var(--bg-raised); border: 0.5px solid rgba(255,255,255,0.1);
+    border-radius: 20px; padding: 4px 14px;
+  }
+  #tm-overlay .tm-panel:empty { display: none; }
+  #tm-overlay .tm-preview-card {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    border-radius: 20px; background: rgba(99,102,241,0.07);
+    border: 0.5px solid rgba(99,102,241,0.35);
+  }
+  #tm-overlay .tm-preview-warn {
+    margin-top: 8px; padding: 10px 12px; border-radius: 14px;
+    background: rgba(245,158,11,0.08); border: 0.5px solid rgba(245,158,11,0.3);
+    font-family: var(--font-ui); font-size: 12px; line-height: 1.5; color: var(--accent-amber);
+  }
+  #tm-overlay .tm-note {
+    text-align: center; padding: 24px 16px; font-family: var(--font-ui);
+    font-size: 12px; line-height: 1.6; color: var(--text-secondary);
+  }
+  #tm-overlay .tm-note-title { font-size: 14px; font-weight: 500; color: var(--text-primary); margin-bottom: 6px; }
+
+  /* Token rows (active list and search results, drawn by script) */
+  #tm-overlay .tm-token-item {
+    gap: 12px; padding: 11px 2px; margin-bottom: 0;
+    background: transparent; border: none; border-radius: 0;
+    border-top: 0.5px solid var(--border-subtle);
+  }
+  #tm-overlay .tm-token-item:first-child,
+  #tm-overlay .tm-token-item:first-of-type { border-top: none; }
+  #tm-overlay .tm-token-item:hover { border-color: var(--border-subtle); }
+  #tm-overlay #tm-active-list > .tm-token-item:first-of-type { border-top: none; }
+  #tm-overlay .tm-token-icon { width: 38px; height: 38px; border-radius: 50%; font-size: 12px; font-weight: 500; }
+  #tm-overlay .tm-token-icon img { border-radius: 50%; }
+  #tm-overlay .tm-token-name { font-family: var(--font-ui); font-size: 14px; font-weight: 500; }
+  #tm-overlay .tm-token-sub { font-family: var(--font-ui); font-size: 12px; color: var(--text-secondary); }
+
+  #tm-overlay .tm-add-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: var(--accent-primary); border: none;
+  }
+  #tm-overlay .tm-add-btn:active { background: var(--accent-secondary); }
+  #tm-overlay .tm-add-btn .material-icons-round { color: #fff; }
+  #tm-overlay .tm-remove-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: transparent; border: none;
+  }
+  #tm-overlay .tm-remove-btn .material-icons-round { color: var(--text-secondary); }
+  #tm-overlay .tm-remove-btn:active { background: rgba(244,63,94,0.15); }
+  #tm-overlay .tm-remove-btn:active .material-icons-round { color: var(--accent-red); }
+  #tm-overlay .tm-already-badge { font-family: var(--font-ui); font-size: 12px; letter-spacing: 0; border-radius: 999px; }
+
+  body.light-mode #tm-overlay .tm-search-wrap,
+  body.light-mode #tm-overlay .tm-panel { border-color: rgba(0,0,0,0.1); }
+  body.light-mode #tm-overlay .tm-clear { background: rgba(0,0,0,0.06); }

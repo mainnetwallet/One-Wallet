@@ -1,72 +1,67 @@
 <!-- ══════ TOKEN MANAGER MODAL ══════ -->
 <div class="send-overlay" id="tm-overlay" style="z-index:25000;bottom:calc(var(--nav-height) + env(safe-area-inset-bottom, 0px));">
   <div class="send-modal">
-    <div class="send-header">
+    <div class="send-header tm-head">
       <div class="send-back-btn" onclick="closeTokenManager()">
         <span class="material-icons-round">arrow_back</span>
       </div>
-      <div class="send-header-title">Manage Tokens</div>
-      <div id="tm-count-badge" style="padding:4px 10px;border-radius:8px;background:rgba(99,102,241,0.15);border:1px solid rgba(99,102,241,0.3);font-size:10px;font-weight:700;color:var(--neon-purple);font-family:var(--font-mono);">0 TOKENS</div>
+      <div style="flex:1;"></div>
+      <!-- Chain selector for token add -->
+      <div id="tm-chain-selector" class="tm-chain-pill" onclick="openTmChainPicker()">
+        <span id="tm-chain-emoji" class="tm-chain-emoji">🌐</span>
+        <span id="tm-chain-name" class="tm-chain-name">All Networks</span>
+        <span id="tm-chain-sub" style="display:none;">All chains</span>
+        <span class="material-icons-round tm-chain-caret">expand_more</span>
+      </div>
     </div>
 
-    <div class="send-body" style="padding:16px 20px 40px;">
+    <div class="send-body tm-body">
 
-      <!-- Chain selector for token add -->
-      <div style="margin-bottom:10px;">
-        <div id="tm-chain-selector" onclick="openTmChainPicker()" style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:12px;cursor:pointer;transition:all 0.2s;" onmousedown="this.style.opacity='.7'" onmouseup="this.style.opacity='1'" ontouchstart="this.style.opacity='.7'" ontouchend="this.style.opacity='1'">
-          <span id="tm-chain-emoji" style="font-size:20px;display:flex;align-items:center;justify-content:center;width:28px;height:28px;flex-shrink:0;">🌐</span>
-          <div style="flex:1;">
-            <div id="tm-chain-name" style="font-size:13px;font-weight:700;">All Networks</div>
-            <div id="tm-chain-sub" style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">All chains</div>
-          </div>
-          <span class="material-icons-round" style="font-size:18px;color:var(--text-muted);">expand_more</span>
-        </div>
+      <div>
+        <div class="tm-title">Manage tokens</div>
+        <div id="tm-count-badge" class="tm-count">0 TOKENS</div>
       </div>
 
       <!-- Unified Search + Contract Address -->
-      <div style="position:relative;margin-bottom:6px;">
-        <span id="tm-search-icon" class="material-icons-round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:18px;color:var(--text-muted);pointer-events:none;">search</span>
+      <div class="tm-search-wrap">
+        <span id="tm-search-icon" class="material-icons-round">search</span>
         <input id="tm-search" type="text" class="send-input"
-          style="padding-left:40px;padding-right:36px;font-family:var(--font-display);font-size:13px;"
-          placeholder="Search token name / symbol or paste 0x contract…"
+          placeholder="Search name, symbol or paste 0x contract"
           oninput="onTmSearch()" autocomplete="off" autocorrect="off"
           autocapitalize="off" spellcheck="false" />
-        <div id="tm-clear-search" onclick="clearTmSearch()" style="display:none;position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;">
-          <span class="material-icons-round" style="font-size:16px;color:var(--text-muted);">close</span>
+        <div id="tm-clear-search" class="tm-clear" onclick="clearTmSearch()" style="display:none;">
+          <span class="material-icons-round">close</span>
         </div>
       </div>
-      <div id="tm-contract-status" style="font-family:var(--font-mono);font-size:10px;color:var(--text-muted);margin-bottom:6px;padding-left:4px;min-height:14px;"></div>
+      <div id="tm-contract-status" class="tm-status"></div>
 
       <!-- Contract Address Preview Card (shown when RPC fetch succeeds but token not on CG/CMC) -->
-      <div id="tm-contract-preview" style="display:none;margin-bottom:12px;">
-        <div style="font-size:9px;font-weight:700;color:var(--text-muted);letter-spacing:2px;font-family:var(--font-mono);padding:0 2px 8px;">CONTRACT SEARCH RESULT</div>
-        <div id="tm-contract-preview-card" style="display:flex;align-items:center;gap:12px;padding:13px 14px;border-radius:var(--radius-md);background:rgba(99,102,241,0.07);border:1px solid rgba(99,102,241,0.25);">
+      <div id="tm-contract-preview" style="display:none;">
+        <div class="tm-label">Contract result</div>
+        <div id="tm-contract-preview-card" class="tm-preview-card">
           <!-- filled dynamically -->
         </div>
-        <div id="tm-contract-preview-warn" style="display:none;margin-top:6px;padding:8px 12px;border-radius:10px;background:rgba(245,158,11,0.07);border:1px solid rgba(245,158,11,0.2);font-size:10px;font-family:var(--font-mono);color:var(--accent-amber);line-height:1.5;">
+        <div id="tm-contract-preview-warn" class="tm-preview-warn" style="display:none;">
           ⚠️ Not found on CoinGecko or DexScreener.<br>Data loaded directly from blockchain RPC.
         </div>
       </div>
 
       <!-- Search results -->
-      <div id="tm-search-results" style="display:none;margin-bottom:6px;">
-        <div id="tm-search-results-header" style="font-size:10px;font-weight:700;color:var(--text-muted);letter-spacing:2px;font-family:var(--font-mono);padding:0 2px 10px;">SEARCH RESULTS</div>
-        <div id="tm-results-list"></div>
-        <div id="tm-searching" style="display:none;text-align:center;padding:20px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">
+      <div id="tm-search-results" style="display:none;">
+        <div id="tm-search-results-header" class="tm-label">Search results</div>
+        <div id="tm-results-list" class="tm-panel"></div>
+        <div id="tm-searching" class="tm-note" style="display:none;">
           <span class="del-spinner" style="margin-right:8px;"></span>Searching CoinGecko & DexScreener…
         </div>
-        <div id="tm-no-results" style="display:none;text-align:center;padding:24px 16px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">
+        <div id="tm-no-results" class="tm-note" style="display:none;">
           <div style="font-size:32px;margin-bottom:10px;">🔍</div>
-          <div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:6px;font-family:var(--font-display);">Token Not Found</div>
-          <div style="line-height:1.7;font-size:10px;">Not on CoinGecko / DexScreener?<br>Select a chain and paste the <span style="color:var(--neon-cyan);">contract address</span>.</div>
+          <div class="tm-note-title">Token not found</div>
+          <div>Not on CoinGecko / DexScreener?<br>Select a chain and paste the <span style="color:var(--neon-cyan);">contract address</span>.</div>
         </div>
       </div>
 
-      <!-- Divider -->
-      <div id="tm-divider" style="height:1px;background:var(--border-subtle);margin:4px 0 16px;"></div>
-
       <!-- Active tokens list -->
-      <div style="font-size:10px;font-weight:700;color:var(--text-muted);letter-spacing:2px;font-family:var(--font-mono);padding:0 2px 10px;">ACTIVE TOKENS</div>
+      <div class="tm-label tm-label-active">Active tokens</div>
       <div id="tm-active-list"></div>
 
     </div>
