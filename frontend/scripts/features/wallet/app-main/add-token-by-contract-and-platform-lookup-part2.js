@@ -108,7 +108,7 @@ async function doTmSearch(query) {
 
     try {
       let platforms = {};
-      // Try CoinGecko detail_platforms via _cgFetch (handles Pro → Demo → proxy chain)
+      // Try CoinGecko detail_platforms via _cgFetch (handles Pro → Demo → native bridge)
       try {
         const d = await _cgFetch(`coins/${cgId}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`);
         platforms = d.detail_platforms || d.platforms || {};
@@ -249,7 +249,7 @@ async function doTmSearch(query) {
     }
   }
 
-  // ── CoinGecko fetch (via _cgFetch — handles Pro → Demo → proxy chain) ──
+  // ── CoinGecko fetch (via _cgFetch — handles Pro → Demo → native bridge) ──
   async function _fetchCoinGecko() {
     const q = encodeURIComponent(query);
     try {

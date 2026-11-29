@@ -5,55 +5,27 @@
   const RANGO_API = 'https://api.rango.exchange';
   const RANGO_KEY = window._ONE_RANGO_KEY;
 
-  // ── Proxy-aware fetch for bridge APIs: native bridge → direct → relay/GET proxies ──
-  const _BR_RELAY_PROXIES = [
-    'https://project-dn5l2.vercel.app/api/relay',
-    'https://oneproxy.alihasi.deno.net/relay',
-    'https://one-wallet-proxy.netlify.app/.netlify/functions/relay',
-    'https://one-relay-workers.alihasan09765.workers.dev/relay',
-    'https://seslyfqxbbrgpxhtprhu.supabase.co/functions/v1/relay',
-  ];
-  const _BR_GET_PROXIES   = [
-    'https://project-dn5l2.vercel.app/api/proxy?url=',
-    'https://oneproxy.alihasi.deno.net/proxy?url=',
-    'https://one-wallet-proxy.netlify.app/.netlify/functions/proxy?url=',
-    'https://one-relay-workers.alihasan09765.workers.dev/proxy?url=',
-    'https://seslyfqxbbrgpxhtprhu.supabase.co/functions/v1/proxy?url=',
-  ];
-
-  async function _brProxyFetch(url, init, ms) {
+  // ── Fetch for bridge APIs: native Android bridge → direct fetch ──
+  async function _brFetch(url, init, ms) {
     ms = ms || 20000;
     const isPost = init && (init.method || 'GET').toUpperCase() === 'POST';
-    // 1. Native Android bridge (GET only)
+    // 1. Native Android bridge (runs on the device's HTTP stack, no CORS)
     if (!isPost && window.nxBridgeGet) {
       try {
         const _nj = await nxBridgeGet(url, ms);
         if (_nj != null) return { ok: true, status: 200, json: () => Promise.resolve(_nj), text: () => Promise.resolve(JSON.stringify(_nj)) };
       } catch (_) {}
     }
-    // 2. Direct fetch
-    try {
-      const _r = await fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms) });
-      if (_r.ok) return _r;
-    } catch (_) {}
-    // 3. Proxy fallback
-    if (isPost) {
-      for (const _p of _BR_RELAY_PROXIES) {
-        try {
-          const _rb = JSON.stringify({ url, method: 'POST', headers: (init && init.headers) || {}, body: init && init.body });
-          const _r = await fetch(_p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: _rb, signal: AbortSignal.timeout(ms) });
-          if (_r.ok) return _r;
-        } catch (_) {}
-      }
-    } else {
-      for (const _p of _BR_GET_PROXIES) {
-        try {
-          const _r = await fetch(_p + encodeURIComponent(url), { ...(init || {}), signal: AbortSignal.timeout(ms) });
-          if (_r.ok) return _r;
-        } catch (_) {}
-      }
+    if (isPost && window.nxPost && window.OneBridge && typeof window.OneBridge.httpPost === 'function') {
+      try {
+        const _np = await window.nxPost(url, { headers: (init && init.headers) || {}, body: init && init.body, ms });
+        if (_np.ok) return _np;
+      } catch (_) {}
     }
-    throw new Error('_brProxyFetch: all failed for ' + url.split('?')[0]);
+    // 2. Direct fetch
+    const _r = await fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms) });
+    if (_r.ok) return _r;
+    throw new Error('_brFetch: HTTP ' + _r.status + ' for ' + url.split('?')[0]);
   }
 
   // ── Rubic status (shared by live poller + history checkers) ──
@@ -68,7 +40,7 @@
     urls.push('https://api-v2.rubic.exchange/api/info/status?srcTxHash=' + encodeURIComponent(srcTxHash));
     for (let i = 0; i < urls.length; i++) {
       try {
-        const r = await _brProxyFetch(urls[i], {}, ms);
+        const r = await _brFetch(urls[i], {}, ms);
         if (!r || !r.ok) continue;
         const d = await r.json();
         const st = String((d && d.status) || '').toUpperCase();

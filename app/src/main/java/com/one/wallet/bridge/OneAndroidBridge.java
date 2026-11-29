@@ -536,11 +536,8 @@ public class OneAndroidBridge {
     // executor — no extra Gradle dependency — then delivers the JSON
     // result back into this WebView through
     // window.__nxBridgeResolve(callbackId, jsonString). Native requests
-    // are not subject to the WebView's CORS restrictions, so this
-    // removes the need for public CORS proxies (allorigins/codetabs/
-    // corsproxy/thingproxy) for exchange ticker calls — those proxies
-    // are rate-limited/unreliable and were the cause of repeated
-    // "All fetch attempts failed" errors (e.g. DigiFinex).
+    // are not subject to the WebView's CORS restrictions, so exchange
+    // ticker calls no longer depend on the page's CORS rules.
     private static final java.util.concurrent.ExecutorService httpExecutor =
             java.util.concurrent.Executors.newFixedThreadPool(4);
 

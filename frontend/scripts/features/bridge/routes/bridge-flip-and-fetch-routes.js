@@ -87,7 +87,7 @@
         } else if (br.recipientAddr) {
           body.toAddress   = br.recipientAddr;
         }
-        const resp = await _brProxyFetch(`${LIFI_API}/advanced/routes`, {
+        const resp = await _brFetch(`${LIFI_API}/advanced/routes`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json', 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' },
           body:    JSON.stringify(body),

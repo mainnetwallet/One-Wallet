@@ -134,7 +134,7 @@ async function _nxsw__swRunSwap() {
           // Ensure fromAmount is present — required by /advanced/stepTransaction for exact calldata
           if (!_lStep.action.fromAmount) _lStep.action.fromAmount = amountWei;
         }
-        const _stResp = await _swProxyFetch('https://li.quest/v1/advanced/stepTransaction', {
+        const _stResp = await _swFetch('https://li.quest/v1/advanced/stepTransaction', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' },
           body: JSON.stringify(_lStep), signal: AbortSignal.timeout(12000),
         });

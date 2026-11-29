@@ -91,7 +91,7 @@ async function _krakenOHLC(symbol, interval, hours) {
   } catch(e) { return null; }
 }
 
-// ── OKX Klines (native bridge + proxy fallback — OKX geo-blocks some regions, e.g. Bangladesh) ──
+// ── OKX Klines (native bridge, then direct fetch — OKX geo-blocks some regions, e.g. Bangladesh) ──
 async function _okxKlines(symbol, bar, limit) {
   const url = `https://www.okx.com/api/v5/market/candles?instId=${symbol}-USDT&bar=${bar}&limit=${limit}`;
   try {
@@ -122,7 +122,7 @@ async function _kucoinKlines(symbol, type, hours) {
 }
 
 // ── CoinMarketCap chart data ──
-// Priority: 1) Pro API (private key)  2) Public widget endpoint (no key, proxy)
+// Priority: 1) Pro API (private key)  2) Public widget endpoint (no key)
 async function _cmcQuoteChart(symbol, timePeriod) {
   // 1. Try CMC Pro API with private key — official, high rate limit
   // symbol can be a ticker (e.g. "BTC") or slug (e.g. "bitcoin")

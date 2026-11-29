@@ -40,7 +40,7 @@ Related files sit together in a topic folder; a folder never changes when a scri
 | Bridge | `scripts/features/bridge/pickers/` | chain / token pickers |
 | | `.../bridge/history/` | history sheet, dropdown, pending status / badge |
 | | `.../bridge/routes/` | route fetch, render, select, balance + explorers |
-| | `.../bridge/providers/` | Rango / Socket / Rubic, proxy + provider config, quote fetch |
+| | `.../bridge/providers/` | Rango / Socket / Rubic, provider config, quote fetch |
 | | `.../bridge/execute/` | wallet panel, confirm modal, exec button, success overlay |
 | Transfer | `scripts/features/transfer/wallet-picker/` | wallet picker drawer |
 | | `.../transfer/contracts/` | manual contract chain, contract delete modal |

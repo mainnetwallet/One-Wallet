@@ -226,55 +226,27 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
   const _MIN_RANGO     = 0.50;  // Rango
   const _MIN_SYMBIOSIS = 0.50;  // Symbiosis
 
-  // ── Proxy-aware fetch for swap APIs: native bridge → direct → relay/GET proxies ──
-  const _SW_RELAY_PROXIES = [
-    'https://project-dn5l2.vercel.app/api/relay',
-    'https://oneproxy.alihasi.deno.net/relay',
-    'https://one-wallet-proxy.netlify.app/.netlify/functions/relay',
-    'https://one-relay-workers.alihasan09765.workers.dev/relay',
-    'https://seslyfqxbbrgpxhtprhu.supabase.co/functions/v1/relay',
-  ];
-  const _SW_GET_PROXIES   = [
-    'https://project-dn5l2.vercel.app/api/proxy?url=',
-    'https://oneproxy.alihasi.deno.net/proxy?url=',
-    'https://one-wallet-proxy.netlify.app/.netlify/functions/proxy?url=',
-    'https://one-relay-workers.alihasan09765.workers.dev/proxy?url=',
-    'https://seslyfqxbbrgpxhtprhu.supabase.co/functions/v1/proxy?url=',
-  ];
-
-  async function _swProxyFetch(url, init, ms) {
+  // ── Fetch for swap APIs: native Android bridge → direct fetch ──
+  async function _swFetch(url, init, ms) {
     ms = ms || 20000;
     const isPost = init && (init.method || 'GET').toUpperCase() === 'POST';
-    // 1. Native Android bridge (GET only)
+    // 1. Native Android bridge (runs on the device's HTTP stack, no CORS)
     if (!isPost && window.nxBridgeGet) {
       try {
         const _nj = await nxBridgeGet(url, ms);
         if (_nj != null) return { ok: true, status: 200, json: () => Promise.resolve(_nj), text: () => Promise.resolve(JSON.stringify(_nj)) };
       } catch (_) {}
     }
-    // 2. Direct fetch
-    try {
-      const _r = await fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms) });
-      if (_r.ok) return _r;
-    } catch (_) {}
-    // 3. Proxy fallback
-    if (isPost) {
-      for (const _p of _SW_RELAY_PROXIES) {
-        try {
-          const _rb = JSON.stringify({ url, method: 'POST', headers: (init && init.headers) || {}, body: init && init.body });
-          const _r = await fetch(_p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: _rb, signal: AbortSignal.timeout(ms) });
-          if (_r.ok) return _r;
-        } catch (_) {}
-      }
-    } else {
-      for (const _p of _SW_GET_PROXIES) {
-        try {
-          const _r = await fetch(_p + encodeURIComponent(url), { ...(init || {}), signal: AbortSignal.timeout(ms) });
-          if (_r.ok) return _r;
-        } catch (_) {}
-      }
+    if (isPost && window.nxPost && window.OneBridge && typeof window.OneBridge.httpPost === 'function') {
+      try {
+        const _np = await window.nxPost(url, { headers: (init && init.headers) || {}, body: init && init.body, ms });
+        if (_np.ok) return _np;
+      } catch (_) {}
     }
-    throw new Error('_swProxyFetch: all failed for ' + url.split('?')[0]);
+    // 2. Direct fetch
+    const _r = await fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms) });
+    if (_r.ok) return _r;
+    throw new Error('_swFetch: HTTP ' + _r.status + ' for ' + url.split('?')[0]);
   }
 
   async function _quoteLiFi() {
@@ -298,7 +270,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
         },
       };
 
-      const routesResp = await _swProxyFetch('https://li.quest/v1/advanced/routes', {
+      const routesResp = await _swFetch('https://li.quest/v1/advanced/routes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' },
         body: JSON.stringify(routesBody),
@@ -361,7 +333,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
       const outToken = addrZero(toToken,   isToNative);
       if (!inToken || !outToken) { if(window._swLog)window._swLog('Odos','FAIL','no addr'); return null; }
       // Step 1: quote/v2
-      const quoteR = await _swProxyFetch('https://api.odos.xyz/sor/quote/v2', {
+      const quoteR = await _swFetch('https://api.odos.xyz/sor/quote/v2', {
         method:'POST', headers:{'Content-Type':'application/json','x-api-key':'7d27cb7c-404e-4fd1-af63-4ef048678e2f'},
         body: JSON.stringify({ chainId, inputTokens:[{tokenAddress:inToken,amount:amountWei}], outputTokens:[{tokenAddress:outToken,proportion:1}], userAddr:userAddr, slippageLimitPercent:slip, compact:true, simple:false }),
         signal:AbortSignal.timeout(8000)
@@ -372,7 +344,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
       const outWei = String(quoteJ.outAmounts?.[0] || '0');
       if (outWei === '0') { if(window._swLog)window._swLog('Odos','FAIL','zero output'); return null; }
       // Step 2: assemble
-      const asmR = await _swProxyFetch('https://api.odos.xyz/sor/assemble', {
+      const asmR = await _swFetch('https://api.odos.xyz/sor/assemble', {
         method:'POST', headers:{'Content-Type':'application/json','x-api-key':'7d27cb7c-404e-4fd1-af63-4ef048678e2f'},
         body: JSON.stringify({ pathId:quoteJ.pathId, userAddr:userAddr, simulate:false }),
         signal:AbortSignal.timeout(8000)
@@ -731,7 +703,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
       if (userAddr) {
         body.selectedWallets = { [blockchain]: userAddr };
       }
-      const r = await _swProxyFetch('https://api.rango.exchange/routing/bests?limit=20&apiKey=' + window._ONE_RANGO_KEY, {
+      const r = await _swFetch('https://api.rango.exchange/routing/bests?limit=20&apiKey=' + window._ONE_RANGO_KEY, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
       });
@@ -834,7 +806,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
         revertableAddress: userAddr,
         slippage: Math.round(slip * 100),
       };
-      const r = await _swProxyFetch('https://api.symbiosis.finance/crosschain/v1/swap', {
+      const r = await _swFetch('https://api.symbiosis.finance/crosschain/v1/swap', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify(body),
         signal:AbortSignal.timeout(9000)
@@ -920,7 +892,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
       const toAddr   = isToNative ? '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' : (toToken.contract || toToken.address || '');
       if (!fromAddr || !toAddr) { if(window._swLog)window._swLog('DODO','FAIL','no token addr'); return null; }
       const params = new URLSearchParams({ chainId:String(chainId), fromAmount:amountWei, fromTokenAddress:fromAddr, toTokenAddress:toAddr, apikey:'317de7e2d83f1f6b96', slippage:String(slip/100), userAddr:userAddr });
-      const r = await _swProxyFetch('https://api.dodoex.io/route-service/developer/swap?' + params, {}, 9000);
+      const r = await _swFetch('https://api.dodoex.io/route-service/developer/swap?' + params, {}, 9000);
       if (!r.ok) { if(window._swLog)window._swLog('DODO','FAIL',_httpErr(r.status)); return null; }
       const j = await r.json();
       if (j.status !== 200 || !j.data || !j.data.to || !j.data.data) { if(window._swLog)window._swLog('DODO','FAIL',j.status!==200?(j.message||'status '+j.status):'missing tx data'); return null; }
@@ -1089,7 +1061,7 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
       const fromAddr = isNative ? '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' : (fromToken.contract || fromToken.address || '');
       const toAddr   = isToNative ? '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' : (toToken.contract || toToken.address || '');
       if (!fromAddr || !toAddr) { if(window._swLog)window._swLog('Squid','FAIL','no token addr'); return null; }
-      const r = await _swProxyFetch('https://v2.api.squidrouter.com/v2/route', {
+      const r = await _swFetch('https://v2.api.squidrouter.com/v2/route', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-integrator-id': 'one-wallet-8a0ab990-3b1a-4445-83aa-52d3b7471357' },
         body: JSON.stringify({

@@ -135,7 +135,7 @@
 
     // ── Kill previous exchange's order book WS immediately ──
     // Must happen before DOM clear — stopOrderBook() bumps _obGen which
-    // invalidates any in-flight relay-fallback timers from the old exchange,
+    // invalidates any in-flight fallback timers from the old exchange,
     // preventing stale data from the previous exchange painting over the
     // new one's order book after the 6 s direct-connect timeout fires.
     __NX.stopOrderBook();

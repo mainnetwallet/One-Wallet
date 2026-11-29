@@ -324,10 +324,8 @@
       return exc.id !== activeId || !__NX._marketsCache[activeId];
     });
     // Batch in small groups instead of all 17 at once — firing every
-    // exchange's ticker fetch (each of which may itself fan out to several
-    // CORS-proxy attempts) simultaneously was overloading the shared free
-    // proxies, so the exchanges later in the list were the most likely to
-    // get rate-limited and silently come back empty.
+    // exchange's ticker fetch simultaneously makes the exchanges later in the
+    // list the most likely to get rate-limited and silently come back empty.
     var batchSize = 4;
     for (var i = 0; i < toPreload.length; i += batchSize) {
       var batch = toPreload.slice(i, i + batchSize);

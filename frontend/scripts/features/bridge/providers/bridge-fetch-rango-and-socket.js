@@ -144,7 +144,7 @@
       + '&slippage='          + slip;
 
     // Single API call — manual + auto routes
-    const _resp = await _brProxyFetch('https://public-backend.bungee.exchange/api/v1/bungee/quote' + _baseParams + '&enableManual=true&enableAuto=true', {}, 12000);
+    const _resp = await _brFetch('https://public-backend.bungee.exchange/api/v1/bungee/quote' + _baseParams + '&enableManual=true&enableAuto=true', {}, 12000);
     if (!_resp.ok) throw new Error('Socket HTTP ' + _resp.status);
     const _json = await _resp.json();
     const _allRawRoutes = [

@@ -265,7 +265,7 @@
   // Fetch live chains and update PRESET_CHAINS (mutate in place so all refs update)
   async function brFetchLiveChains() {
     try {
-      const res = await _brProxyFetch('https://li.quest/v1/chains?chainTypes=EVM', { headers: { 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' } }, 8000);
+      const res = await _brFetch('https://li.quest/v1/chains?chainTypes=EVM', { headers: { 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' } }, 8000);
       if (!res.ok) return;
       const data = await res.json();
       const lifiChains = (data.chains || [])

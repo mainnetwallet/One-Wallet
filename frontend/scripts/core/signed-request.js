@@ -87,8 +87,8 @@
   };
 
   // ── Signed-request chain (native bridge -> direct fetch) ──
-  // Proxy/relay chain removed. Native bridge tried first (has device IP,
-  // bypasses CORS/geo-block on many exchanges); direct fetch is the fallback.
+  // Native bridge tried first (has device IP, bypasses CORS/geo-block on many
+  // exchanges); direct fetch is the fallback.
   window.oneSignedFetch = async function(url, opts) {
     opts = opts || {};
     var method = (opts.method || 'GET').toUpperCase();

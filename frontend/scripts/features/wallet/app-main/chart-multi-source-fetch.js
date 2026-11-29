@@ -16,7 +16,7 @@ async function _fetchLineChartMulti(t, hours) {
     } catch(e) {}
   }
 
-  // 2. Try OKX (direct, no proxy)
+  // 2. Try OKX (direct)
   if (sym) {
     try {
       let bar, limit;
@@ -30,7 +30,7 @@ async function _fetchLineChartMulti(t, hours) {
     } catch(e) {}
   }
 
-  // 3. Try Kraken (direct, no proxy)
+  // 3. Try Kraken (direct)
   if (sym) {
     try {
       const rows = await _krakenOHLC(sym, null, hours);
@@ -38,7 +38,7 @@ async function _fetchLineChartMulti(t, hours) {
     } catch(e) {}
   }
 
-  // 4. Try KuCoin (via proxy)
+  // 4. Try KuCoin (via native bridge)
   if (sym) {
     try {
       let type;
@@ -104,7 +104,7 @@ async function _fetchCandleChartMulti(t, hours) {
     } catch(e) {}
   }
 
-  // 2. Try OKX candles (direct, no proxy)
+  // 2. Try OKX candles (direct)
   if (sym) {
     try {
       let bar, limit;
@@ -117,7 +117,7 @@ async function _fetchCandleChartMulti(t, hours) {
     } catch(e) {}
   }
 
-  // 3. Try Kraken (direct, no proxy)
+  // 3. Try Kraken (direct)
   if (sym) {
     try {
       const rows = await _krakenOHLC(sym, null, hours);
@@ -125,7 +125,7 @@ async function _fetchCandleChartMulti(t, hours) {
     } catch(e) {}
   }
 
-  // 4. Try KuCoin candles (via proxy)
+  // 4. Try KuCoin candles (via native bridge)
   if (sym) {
     try {
       let type;
@@ -162,7 +162,7 @@ async function _fetchCandleChartMulti(t, hours) {
   return candles;
 }
 
-// ── PRICE FETCH: CoinGecko (Pro key → Demo key → CORS proxies) ──
+// ── PRICE FETCH: CoinGecko (Pro key → Demo key → native bridge) ──
 async function fetchPricesCoinGecko() {
   const allCgIds = new Set();
   TOKEN_CONFIG.forEach(t => { if (t.cgId) allCgIds.add(t.cgId); });

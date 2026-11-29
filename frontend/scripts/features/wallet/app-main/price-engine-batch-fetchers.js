@@ -116,7 +116,7 @@ async function _batchFetchCMC(cgIds) {
   const symList = Object.keys(symToCgId).join(',');
   if (!symList) throw new Error('CMC no symbols');
 
-  // CMC: native bridge only — no proxy fallback. The bridge forwards the
+  // CMC: native bridge only. The bridge forwards the
   // X-CMC_PRO_API_KEY header through Java's HttpURLConnection.
   const _cmcDirectUrl = `https://pro-api.coinmarketcap.com/v1/cryptocurrency/quotes/latest?symbol=${symList}&convert=USD`;
   const res = await window.nxFetch(_cmcDirectUrl, {

@@ -10,7 +10,7 @@
       return;
     }
     try {
-      const r = await _brProxyFetch(`${LIFI_API}/tokens?chains=${chainId}`, { headers: { 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' } });
+      const r = await _brFetch(`${LIFI_API}/tokens?chains=${chainId}`, { headers: { 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' } });
       const d = await r.json();
       const toks = (d.tokens && d.tokens[chainId]) || [];
       brTokCache[chainId] = toks;
@@ -278,7 +278,7 @@
       // 2. LiFi /token API
       if (!found) {
         try {
-          const _r = await _brProxyFetch(`${LIFI_API}/token?chain=${chainId}&token=${raw}`, { headers: { 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' } });
+          const _r = await _brFetch(`${LIFI_API}/token?chain=${chainId}&token=${raw}`, { headers: { 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' } });
           if (_r.ok) {
             const _d = await _r.json();
             if (_d && _d.address) found = { symbol: _d.symbol || '?', name: _d.name || '', address: _d.address, decimals: _d.decimals || 18, priceUSD: parseFloat(_d.priceUSD || 0), logoURI: _d.logoURI || '' };

@@ -338,7 +338,7 @@
         // Always set toBC wallet — even same-chain — so recipient address is respected
         confirmBody.selectedWallets[toBC] = br.recipientAddr || br.senderAddr;
 
-        const confirmR = await _brProxyFetch('https://api.rango.exchange/routing/confirm?apiKey=' + RANGO_KEY, {
+        const confirmR = await _brFetch('https://api.rango.exchange/routing/confirm?apiKey=' + RANGO_KEY, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify(confirmBody),
@@ -361,7 +361,7 @@
           },
           validations: { balance: false, fee: false },
         };
-        const createR = await _brProxyFetch('https://api.rango.exchange/tx/create?apiKey=' + RANGO_KEY, {
+        const createR = await _brFetch('https://api.rango.exchange/tx/create?apiKey=' + RANGO_KEY, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify(createBody),
@@ -571,7 +571,7 @@
           },
         };
 
-        const r2 = await _brProxyFetch(`${LIFI_API}/advanced/stepTransaction`, {
+        const r2 = await _brFetch(`${LIFI_API}/advanced/stepTransaction`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json', 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' },
           body:    JSON.stringify(_stepWithAddr),

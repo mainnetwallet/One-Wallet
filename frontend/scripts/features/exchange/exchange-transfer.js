@@ -804,7 +804,7 @@
         var fetchOpts = { method:req.method, headers:req.headers };
         if (req.body) fetchOpts.body = req.body;
 
-        // Use native Android bridge for POST transfers — avoids relay proxy US IP geo-block.
+        // Use native Android bridge for POST transfers (device IP, no geo-block).
         // Falls back to oneSignedFetch if bridge unavailable or native POST fails.
         var res;
         var _nativePostOk = req.method === 'POST' && window.nxPost && window.OneBridge && typeof window.OneBridge.httpPost === 'function';
@@ -812,13 +812,13 @@
           try {
             res = await window.nxPost(req.url, { headers: req.headers, body: req.body, ms: 20000 });
           } catch(_nativeErr) {
-            console.warn('[transfer] native POST failed, falling back to relay:', _nativeErr && _nativeErr.message);
-            var relay = window.oneSignedFetch || window.fetch.bind(window);
-            res = await relay(req.url, fetchOpts);
+            console.warn('[transfer] native POST failed, falling back to direct:', _nativeErr && _nativeErr.message);
+            var signedFetch = window.oneSignedFetch || window.fetch.bind(window);
+            res = await signedFetch(req.url, fetchOpts);
           }
         } else {
-          var relay = window.oneSignedFetch || window.fetch.bind(window);
-          res = await relay(req.url, fetchOpts);
+          var signedFetch = window.oneSignedFetch || window.fetch.bind(window);
+          res = await signedFetch(req.url, fetchOpts);
         }
         var data  = null;
         try { data = await res.json(); } catch(e) { data = {}; } // Gate.io returns 204

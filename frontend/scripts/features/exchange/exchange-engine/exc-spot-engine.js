@@ -62,7 +62,7 @@ window.EXC = (function() {
         console.warn('[nxSignedFetch] native POST failed, direct fallback:', _e && _e.message);
       }
     }
-    // No relay/proxy chain — direct fetch is the fallback.
+    // Direct fetch is the fallback.
     return fetch(url, {
       method: opts.method || 'GET',
       headers: opts.headers,

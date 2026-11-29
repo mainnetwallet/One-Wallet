@@ -12,14 +12,11 @@ const _API_KEYS = {
   INCH_API: '5Pr7cq6rbWGFEvgJgJa9JOM5c21Ia1Nd',
 };
 
-// ── CORS-safe CoinGecko fetch ──
-// file:// → skip direct API (CORS blocked), go straight to proxy chain
-// Proxies are tried in order; first successful response wins.
+// ── CoinGecko fetch: Pro key → direct public API → native bridge ──
 let _cgProApiFailed = false;
 let _cgDemoBackoffUntil = 0;
-const _isLocalFile = (location.protocol === 'file:');
 
-// Persistent disk cache via localStorage — survives page reload, cuts proxy calls
+// Persistent disk cache via localStorage — survives page reload, cuts API calls
 const _CG_LS_PREFIX = 'one_cg_';
 const _CG_LS_TTL    = 3 * 60 * 1000; // 3 minutes
 
@@ -73,7 +70,7 @@ async function _cgFetch(path) {
     } catch(e) {}
   }
 
-  // 2. Direct CoinGecko public API — fastest, no proxy needed
+  // 2. Direct CoinGecko public API — fastest
   if (Date.now() > _cgDemoBackoffUntil) {
     try {
       const sep = path.includes('?') ? '&' : '?';
@@ -88,7 +85,7 @@ async function _cgFetch(path) {
     } catch(e) {}
   }
 
-  // 3. Native bridge — last resort only, no public CORS proxy needed
+  // 3. Native bridge — last resort
   const data = await _cgNativeFetch(target, 10000);
   if (data) { _cgLsSet(path, data); return data; }
 
