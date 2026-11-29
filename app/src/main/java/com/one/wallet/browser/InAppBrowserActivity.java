@@ -1697,7 +1697,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
-                if (url.startsWith("http://") || url.startsWith("https://")) return false;
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    // A link the user tapped that leads to a different website (e.g. a "Follow us on x.com"
+                    // link) opens in its own tab, like a normal browser; Back returns to the page it came from.
+                    if (shouldOpenLinkInNewTab(view, request)) {
+                        openNewTab(url, tabForWebView(view));
+                        return true;
+                    }
+                    return false;
+                }
                 // WalletConnect pairing link (wc:...): One Wallet handles it itself. Hand it to the wallet
                 // page (connect-confirm sheet) and bring it to the front; never to the system / other apps.
                 if (MainActivity.isWcUri(url)) {
@@ -1752,6 +1760,50 @@ public class InAppBrowserActivity extends AppCompatActivity {
         });
 
         return wv;
+    }
+
+    // Search pages: a result tap there stays in the same tab (only links on normal websites open a new tab).
+    private static final String[] SEARCH_HOSTS = {
+        "google", "bing", "duckduckgo", "yahoo", "search.brave", "ecosia", "startpage"
+    };
+
+    /**
+     * True for a real user tap on a link in the page the user is looking at that goes to a different website
+     * (not a redirect, form post, script navigation, or a link on the same site / a search page).
+     */
+    private boolean shouldOpenLinkInNewTab(WebView view, WebResourceRequest request) {
+        try {
+            if (view != activeWebView()) return false;
+            if (!request.isForMainFrame() || !request.hasGesture() || request.isRedirect()) return false;
+            if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
+            String from = view.getUrl();
+            if (from == null || !(from.startsWith("http://") || from.startsWith("https://"))) return false;
+            String fromHost = Uri.parse(from).getHost();
+            String toHost = request.getUrl().getHost();
+            if (fromHost == null || toHost == null) return false;
+            String fromSite = siteOf(fromHost);
+            if (fromSite.equals(siteOf(toHost))) return false;
+            String lower = fromHost.toLowerCase();
+            for (String h : SEARCH_HOSTS) {
+                if (lower.equals(h) || lower.startsWith(h + ".") || lower.contains("." + h + ".")
+                        || lower.startsWith("www." + h + ".")) return false;
+            }
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Registrable-domain approximation: "app.uniswap.org" -> "uniswap.org", "a.b.co.uk" -> "b.co.uk". */
+    private static String siteOf(String host) {
+        String h = host.toLowerCase();
+        String[] p = h.split("\\.");
+        if (p.length <= 2) return h;
+        String last = p[p.length - 1], prev = p[p.length - 2];
+        boolean twoPartTld = last.length() == 2 && (prev.equals("co") || prev.equals("com") || prev.equals("org")
+                || prev.equals("net") || prev.equals("gov") || prev.equals("ac") || prev.equals("edu"));
+        int n = twoPartTld ? 3 : 2;
+        StringBuilder sb = new StringBuilder();
+        for (int i = p.length - n; i < p.length; i++) { if (sb.length() > 0) sb.append('.'); sb.append(p[i]); }
+        return sb.toString();
     }
 
     private Tab tabForWebView(WebView wv) {
