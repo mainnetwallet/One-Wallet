@@ -1757,6 +1757,34 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     runOnUiThread(() -> { if (!isDestroyed()) tabAdapter.refresh(); });
                 }
             }
+
+            // Camera for websites (QR scanners, KYC, video): only the camera, only for https pages, and only after
+            // the Android camera permission is granted. The microphone and everything else is refused.
+            @Override
+            public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean https = request.getOrigin() != null && "https".equalsIgnoreCase(request.getOrigin().getScheme());
+                    boolean wantsCamera = false;
+                    for (String r : request.getResources()) {
+                        if (android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) { wantsCamera = true; break; }
+                    }
+                    if (!https || !wantsCamera) { request.deny(); return; }
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(InAppBrowserActivity.this,
+                            android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[]{ android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                        return;
+                    }
+                    if (pendingCameraRequest != null) pendingCameraRequest.deny();
+                    pendingCameraRequest = request;
+                    androidx.core.app.ActivityCompat.requestPermissions(InAppBrowserActivity.this,
+                        new String[]{ android.Manifest.permission.CAMERA }, CAMERA_PERMISSION_REQUEST_CODE);
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(android.webkit.PermissionRequest request) {
+                if (pendingCameraRequest == request) pendingCameraRequest = null;
+            }
         });
 
         return wv;
@@ -1804,6 +1832,24 @@ public class InAppBrowserActivity extends AppCompatActivity {
         StringBuilder sb = new StringBuilder();
         for (int i = p.length - n; i < p.length; i++) { if (sb.length() > 0) sb.append('.'); sb.append(p[i]); }
         return sb.toString();
+    }
+
+    private static final int CAMERA_PERMISSION_REQUEST_CODE = 301;
+    private android.webkit.PermissionRequest pendingCameraRequest = null;
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @androidx.annotation.NonNull String[] permissions,
+                                           @androidx.annotation.NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != CAMERA_PERMISSION_REQUEST_CODE) return;
+        android.webkit.PermissionRequest req = pendingCameraRequest;
+        pendingCameraRequest = null;
+        if (req == null) return;
+        boolean granted = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        try {
+            if (granted) req.grant(new String[]{ android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+            else req.deny();
+        } catch (Exception ignored) {}
     }
 
     private Tab tabForWebView(WebView wv) {
