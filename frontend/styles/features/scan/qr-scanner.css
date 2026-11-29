@@ -8,7 +8,8 @@
 #send-qr-inner { position: absolute; inset: 0; overflow: hidden; }
 
 #send-qr-video-wrap { position: absolute; inset: 0; background: #000; }
-#send-qr-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#send-qr-video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; opacity: 0; transition: opacity .18s ease; }
+#send-qr-video.playing { opacity: 1; }
 #send-qr-canvas { display: none; }
 
 /* dim everything outside the square viewfinder */

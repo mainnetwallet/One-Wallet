@@ -421,6 +421,12 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            // Hide the default grey "play" poster WebView draws before a <video> has a frame
+            @Override
+            public android.graphics.Bitmap getDefaultVideoPoster() {
+                return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+            }
+
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 boolean needsCamera = false;

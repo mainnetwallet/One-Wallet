@@ -54,7 +54,7 @@ function _stopQrCamera() {
   var torch = document.getElementById('send-qr-torch');
   if (torch) { torch.classList.remove('on'); torch.style.display = 'none'; }
   var video = document.getElementById('send-qr-video');
-  if (video) { video.srcObject = null; }
+  if (video) { video.classList.remove('playing'); video.srcObject = null; }
 }
 
 async function _startQrCamera() {
@@ -94,6 +94,8 @@ async function _startQrCamera() {
     video.setAttribute('muted', '');
     video.setAttribute('playsinline', '');
     video.setAttribute('autoplay', '');
+    video.classList.remove('playing');
+    video.addEventListener('playing', function () { video.classList.add('playing'); }, { once: true });
     video.srcObject = stream;
 
     _qrSetupTorch(stream);
