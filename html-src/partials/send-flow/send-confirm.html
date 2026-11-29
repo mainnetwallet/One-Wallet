@@ -14,7 +14,7 @@
   background:var(--bg-surface);
   border-top:1px solid var(--border-subtle);
   border-radius:28px 28px 0 0;
-  padding:0 0 calc(env(safe-area-inset-bottom) + 24px);
+  padding:0 0 calc(var(--nav-height) + env(safe-area-inset-bottom) + 14px);
   z-index:10000;
   transition:transform 0.42s cubic-bezier(0.34,1.2,0.64,1);
   box-shadow:0 -8px 48px rgba(0,0,0,0.55), 0 -2px 12px rgba(0,0,0,0.3);
@@ -26,7 +26,7 @@
 
   <!-- Header -->
   <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 20px 4px;">
-    <div style="font-family:var(--font-display);font-size:17px;font-weight:700;color:var(--text-primary);">Confirm transaction</div>
+    <div style="font-family:var(--font-ui);font-size:18px;font-weight:500;color:var(--text-primary);">Confirm transaction</div>
     <button onclick="closeSendConfirmSheet()" aria-label="Close" style="width:32px;height:32px;border-radius:50%;background:var(--bg-glass);border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-secondary);">
       <span class="material-icons-round" style="font-size:16px;">close</span>
     </button>
@@ -35,8 +35,8 @@
   <!-- Amount hero -->
   <div style="padding:16px 20px 18px;text-align:center;">
     <div style="font-size:13px;color:var(--text-muted);margin-bottom:6px;">You're sending</div>
-    <div id="csheet-amount" style="font-family:var(--font-display);font-size:36px;font-weight:800;color:var(--text-primary);line-height:1.1;letter-spacing:-0.5px;word-break:break-word;">—</div>
-    <div id="csheet-usd" style="font-family:var(--font-mono);font-size:13px;color:var(--text-muted);margin-top:6px;">≈ $0.00</div>
+    <div id="csheet-amount" style="font-family:var(--font-ui);font-size:36px;font-weight:500;color:var(--text-primary);line-height:1.15;word-break:break-word;">—</div>
+    <div id="csheet-usd" style="font-family:var(--font-ui);font-size:14px;color:var(--text-muted);margin-top:6px;">≈ $0.00</div>
   </div>
 
   <!-- From -> To -->
@@ -62,11 +62,11 @@
   <div style="margin:0 16px;background:var(--bg-raised);border:1px solid var(--border-subtle);border-radius:18px;padding:2px 16px;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border-subtle);">
       <span style="font-size:13px;color:var(--text-muted);">Network</span>
-      <span id="csheet-network" style="font-family:var(--font-mono);font-size:13px;color:var(--text-primary);text-align:right;">—</span>
+      <span id="csheet-network" style="font-family:var(--font-ui);font-size:14px;color:var(--text-primary);text-align:right;">—</span>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;">
       <span style="font-size:13px;color:var(--text-muted);">Network fee</span>
-      <span id="csheet-gas" style="font-family:var(--font-mono);font-size:13px;color:var(--text-secondary);text-align:right;">Estimating…</span>
+      <span id="csheet-gas" style="font-family:var(--font-ui);font-size:14px;color:var(--text-secondary);text-align:right;">Estimating…</span>
     </div>
   </div>
 
@@ -81,7 +81,7 @@
     <button onclick="closeSendConfirmSheet()" style="
       width:100%;padding:12px;margin-top:8px;
       background:transparent;border:none;
-      font-family:var(--font-display);font-size:14px;font-weight:600;
+      font-family:var(--font-ui);font-size:14px;font-weight:400;
       color:var(--text-muted);cursor:pointer;
     ">
       Cancel
