@@ -1572,10 +1572,18 @@ public class InAppBrowserActivity extends AppCompatActivity {
         s.setAllowUniversalAccessFromFileURLs(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setOffscreenPreRaster(true);
+        // window.open() / target="_blank" (e.g. a "Post on X" button) open a real new tab: see onCreateWindow below.
+        // A page can only do this right after the user touched the screen (see consumeRecentTouch).
+        s.setSupportMultipleWindows(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         s.setUserAgentString(getMobileUA());
 
         // ── Disable Android text-selection toolbar (copy/translate/web-search popup on long-press) ──
+        wv.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == android.view.MotionEvent.ACTION_UP) lastTouchUpMs = android.os.SystemClock.uptimeMillis();
+            return false; // never consume: the page still gets the touch
+        });
         wv.setOnLongClickListener(v -> true); // consume long-press so context menu never shows
         wv.setLongClickable(false);
         wv.setHapticFeedbackEnabled(false);
@@ -1701,6 +1709,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     // A link the user tapped that leads to a different website (e.g. a "Follow us on x.com"
                     // link) opens in its own tab, like a normal browser; Back returns to the page it came from.
                     if (shouldOpenLinkInNewTab(view, request)) {
+                        lastTouchUpMs = 0;
                         openNewTab(url, tabForWebView(view));
                         return true;
                     }
@@ -1758,6 +1767,30 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 }
             }
 
+            // window.open() / target="_blank": open a new tab and hand it to the page as the new window (keeps
+            // window.opener, so login popups still work). Refused unless the user just touched the screen.
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, android.os.Message resultMsg) {
+                Tab from = tabForWebView(view);
+                if (from == null || view != activeWebView() || resultMsg == null) return false;
+                if (!(isUserGesture || consumeRecentTouch())) return false;
+                if (!(resultMsg.obj instanceof WebView.WebViewTransport)) return false;
+                Tab popup = openPopupTab(from);
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(popup.webView);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
+            // window.close() from a tab the page opened itself
+            @Override
+            public void onCloseWindow(WebView window) {
+                Tab t = tabForWebView(window);
+                if (t == null) return;
+                final int idx = tabs.indexOf(t);
+                if (idx >= 0) runOnUiThread(() -> { if (!isDestroyed() && idx < tabs.size() && tabs.get(idx) == t) closeTab(idx); });
+            }
+
             // Camera for websites (QR scanners, KYC, video): only the camera, only for https pages, and only after
             // the Android camera permission is granted. The microphone and everything else is refused.
             @Override
@@ -1802,7 +1835,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private boolean shouldOpenLinkInNewTab(WebView view, WebResourceRequest request) {
         try {
             if (view != activeWebView()) return false;
-            if (!request.isForMainFrame() || !request.hasGesture() || request.isRedirect()) return false;
+            if (!request.isForMainFrame() || !(request.hasGesture() || peekRecentTouch()) || request.isRedirect()) return false;
             if (!"GET".equalsIgnoreCase(request.getMethod())) return false;
             String from = view.getUrl();
             if (from == null || !(from.startsWith("http://") || from.startsWith("https://"))) return false;
@@ -1832,6 +1865,33 @@ public class InAppBrowserActivity extends AppCompatActivity {
         StringBuilder sb = new StringBuilder();
         for (int i = p.length - n; i < p.length; i++) { if (sb.length() > 0) sb.append('.'); sb.append(p[i]); }
         return sb.toString();
+    }
+
+    private long lastTouchUpMs = 0;
+
+    /** True once per touch: a page opening a window / navigating within ~6 s of a tap is acting on the user's tap. */
+    private boolean consumeRecentTouch() {
+        if (!peekRecentTouch()) return false;
+        lastTouchUpMs = 0;
+        return true;
+    }
+    private boolean peekRecentTouch() {
+        return lastTouchUpMs != 0 && android.os.SystemClock.uptimeMillis() - lastTouchUpMs <= 6000;
+    }
+
+    /** An empty tab whose WebView is handed to a page that called window.open(); the page loads its own URL. */
+    private Tab openPopupTab(Tab opener) {
+        Tab tab = new Tab();
+        tab.opener = opener;
+        tab.url = "about:blank";
+        tab.loaded = true; // nothing for switchToTab to lazy-load: the page being opened loads itself
+        tab.webView = createWebView();
+        webViewContainer.addView(tab.webView);
+        tabs.add(tab);
+        switchToTab(tabs.size() - 1);
+        updateTabCount();
+        saveTabs();
+        return tab;
     }
 
     private static final int CAMERA_PERMISSION_REQUEST_CODE = 301;
