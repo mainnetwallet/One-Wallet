@@ -238,7 +238,7 @@ async function sendSheetPaste() {
   const inp = document.getElementById('send-sheet-search');
   if (!inp) return;
   try {
-    const txt = await navigator.clipboard.readText();
+    const txt = await oneReadClipboard();
     if (txt) { inp.value = txt.trim(); sendSheetFilter(inp.value); return; }
   } catch (_e) {}
   inp.focus();

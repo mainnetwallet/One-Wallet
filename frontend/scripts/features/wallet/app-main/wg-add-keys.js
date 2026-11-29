@@ -80,7 +80,7 @@ async function wgakPaste() {
   const ta = document.getElementById('wgak-textarea');
   if (!ta) return;
   let text = '';
-  try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (_) {}
+  try { text = await oneReadClipboard(); } catch (_) {}
   if (!text) {
     try { if (window.OneAndroid && typeof OneAndroid.getClipboardText === 'function') text = OneAndroid.getClipboardText() || ''; } catch (_) {}
   }

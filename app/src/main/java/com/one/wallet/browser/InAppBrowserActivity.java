@@ -481,6 +481,37 @@ public class InAppBrowserActivity extends AppCompatActivity {
         "    var err = new Error(m || 'User rejected'); if (code !== undefined) err.code = code;\n" +
         "    p.reject(err);\n" +
         "  };\n" +
+        "  // Clipboard: the WebView refuses navigator.clipboard.readText(). Route it to the app, which only answers\n" +
+        "  // right after the user tapped, for the visible tab's https top page (see dispatchClipboardRead).\n" +
+        "  var _clipPending = {}, _clipId = 0;\n" +
+        "  window._oneClipDone = function(id, text) {\n" +
+        "    var p = _clipPending[id]; if (!p) return;\n" +
+        "    delete _clipPending[id]; p.resolve(String(text == null ? '' : text));\n" +
+        "  };\n" +
+        "  window._oneClipFail = function(id) {\n" +
+        "    var p = _clipPending[id]; if (!p) return;\n" +
+        "    delete _clipPending[id];\n" +
+        "    var e; try { e = new DOMException('Read permission denied.', 'NotAllowedError'); } catch (x) { e = new Error('Read permission denied.'); e.name = 'NotAllowedError'; }\n" +
+        "    p.reject(e);\n" +
+        "  };\n" +
+        "  function _oneReadClip() {\n" +
+        "    return new Promise(function(resolve, reject) {\n" +
+        "      var id = ++_clipId;\n" +
+        "      _clipPending[id] = {resolve: resolve, reject: reject};\n" +
+        "      try { window.OneWeb3Bridge.readClipboard(_bridgeToken, id); }\n" +
+        "      catch (x) { delete _clipPending[id]; reject(new Error('Clipboard not available')); }\n" +
+        "    });\n" +
+        "  }\n" +
+        "  try {\n" +
+        "    if (navigator.clipboard) {\n" +
+        "      Object.defineProperty(navigator.clipboard, 'readText', {value: _oneReadClip, configurable: true, writable: true});\n" +
+        "      if (typeof ClipboardItem === 'function') {\n" +
+        "        Object.defineProperty(navigator.clipboard, 'read', {value: function() {\n" +
+        "          return _oneReadClip().then(function(t) { return [new ClipboardItem({'text/plain': new Blob([t], {type: 'text/plain'})})]; });\n" +
+        "        }, configurable: true, writable: true});\n" +
+        "      }\n" +
+        "    }\n" +
+        "  } catch (x) {}\n" +
         "  var _listeners = {};\n" +
         "  function _emit(event, data) {\n" +
         "    var cbs = _listeners[event] || [];\n" +
@@ -1875,6 +1906,16 @@ public class InAppBrowserActivity extends AppCompatActivity {
         lastTouchUpMs = 0;
         return true;
     }
+    private long clipReadTouchMs = -1;
+
+    /** True once per tap, within 3 s of it: a page reading the clipboard is acting on the user's tap. */
+    private boolean allowClipboardRead() {
+        long t = lastTouchUpMs;
+        if (t == 0 || t == clipReadTouchMs) return false;
+        if (android.os.SystemClock.uptimeMillis() - t > 3000) return false;
+        clipReadTouchMs = t;
+        return true;
+    }
     private boolean peekRecentTouch() {
         return lastTouchUpMs != 0 && android.os.SystemClock.uptimeMillis() - lastTouchUpMs <= 6000;
     }
@@ -2306,6 +2347,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
         // NOTE: there is deliberately no modalApprove()/modalReject() here. The confirmation UI is
         // native (see showNativeTxConfirm) so page JS can neither see nor press Approve.
 
+        /** navigator.clipboard.readText() from the page (see WEB3_PROVIDER_JS); answered via _oneClipDone / _oneClipFail. */
+        @JavascriptInterface
+        public void readClipboard(final String token, final int id) {
+            runOnUiThread(() -> dispatchClipboardRead(owner, token, id));
+        }
+
         /**
          * Opens the given URL in a new in-app browser tab.
          * Called from the TX success toast's "View on Explorer →" tap handler.
@@ -2318,6 +2365,39 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     openNewTabPublic(url);
                 }
             });
+        }
+    }
+
+    /**
+     * A page asked to read the clipboard. Answered only for the visible tab's https top document and only right
+     * after the user tapped the screen (a page can never read the clipboard on its own). UI thread only.
+     */
+    private void dispatchClipboardRead(WebView wv, String token, int id) {
+        if (isDestroyed() || tabForWebView(wv) == null) return;
+        if (!isTokenFor(wv, token)) return; // an iframe or a stale document: no answer
+        final String origin = originOf(wv.getUrl());
+        String text = null; // null = denied
+        if (origin != null && origin.startsWith("https://") && wv == activeWebView() && allowClipboardRead()) {
+            try {
+                android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                text = "";
+                if (cm != null && cm.hasPrimaryClip()) {
+                    android.content.ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence cs = clip.getItemAt(0).coerceToText(this);
+                        if (cs != null) text = cs.toString();
+                    }
+                }
+            } catch (Exception e) {
+                text = null;
+            }
+        }
+        if (text == null) {
+            wv.evaluateJavascript("window._oneClipFail&&window._oneClipFail(" + id + ");", null);
+        } else {
+            if (text.length() > 200000) text = text.substring(0, 200000);
+            wv.evaluateJavascript("window._oneClipDone&&window._oneClipDone(" + id + "," + jsStr(text) + ");", null);
         }
     }
 

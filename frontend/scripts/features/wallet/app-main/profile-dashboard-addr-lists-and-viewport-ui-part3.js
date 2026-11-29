@@ -246,9 +246,9 @@ let _hapticUnlocked = false;
     const inp = document.getElementById('prof-search-input');
     if (!inp) return;
     // Use Clipboard API if available
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then(function(text) {
-        text = text.trim();
+    if (window.OneAndroid || (navigator.clipboard && navigator.clipboard.readText)) {
+      oneReadClipboard().then(function(text) {
+        text = (text || '').trim();
         if (!text) {
           _profPasteToast('Clipboard is empty');
           return;

@@ -182,7 +182,7 @@ async function wgPasteInto(which) {
   if (!ta) return;
   let text = '';
   try {
-    if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText();
+    text = await oneReadClipboard();
   } catch (_) {}
   if (!text) {
     try {

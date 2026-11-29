@@ -111,7 +111,7 @@ window.swPasteTokenSearch = async function() {
   const inp = document.getElementById('sw-token-search');
   if (!inp) return;
   try {
-    const txt = await navigator.clipboard.readText();
+    const txt = await oneReadClipboard();
     if (txt) { inp.value = txt.trim(); swFilterTokens(inp.value); return; }
   } catch (_e) {}
   inp.focus();

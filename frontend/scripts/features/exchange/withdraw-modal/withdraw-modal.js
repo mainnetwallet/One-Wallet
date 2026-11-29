@@ -204,7 +204,7 @@
 
   window.excWdPasteAddr = async function() {
     try {
-      var text = await navigator.clipboard.readText();
+      var text = await oneReadClipboard();
       var inp = document.getElementById('exc-wd-addr-inp');
       if (inp && text) { inp.value = text.trim(); __NX._wdUpdateFooter(); if (typeof showToast==='function') showToast('Address pasted'); }
     } catch(e) { if (typeof showToast==='function') showToast('Long press the field to paste'); }

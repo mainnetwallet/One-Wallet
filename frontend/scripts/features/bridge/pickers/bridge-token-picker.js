@@ -313,7 +313,7 @@
     const inp = $e('br-token-search');
     if (!inp) return;
     try {
-      const txt = await navigator.clipboard.readText();
+      const txt = await oneReadClipboard();
       if (txt) { inp.value = txt.trim(); brFilterTokens(); return; }
     } catch (_e) {}
     inp.focus();

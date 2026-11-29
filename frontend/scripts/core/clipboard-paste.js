@@ -2,9 +2,35 @@
   // ── Clipboard Permission & Paste System ──
   var _clipboardGranted = false; // cached permission state
 
+  // Reads the clipboard text. Inside the app the native bridge is used first: the WebView's
+  // navigator.clipboard.readText() is refused ("Clipboard Denied"), the native read always works
+  // from a tap. Falls back to the browser API (desktop / PWA). Always resolves with a string.
+  function oneReadClipboard() {
+    return new Promise(function(resolve, reject) {
+      try {
+        if (window.OneAndroid && typeof window.OneAndroid.getClipboardText === 'function') {
+          resolve(String(window.OneAndroid.getClipboardText() || ''));
+          return;
+        }
+      } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard.readText().then(function(t) { resolve(t || ''); }, reject);
+      } else {
+        reject(new Error('Clipboard not available'));
+      }
+    });
+  }
+  window.oneReadClipboard = oneReadClipboard;
+
   function mobilePasteTo(targetId) {
     var target = document.getElementById(targetId);
     if (!target) return;
+
+    // In the app the native clipboard read needs no permission prompt
+    if (window.OneAndroid && typeof window.OneAndroid.getClipboardText === 'function') {
+      _doPaste(target);
+      return;
+    }
 
     // Already granted — paste directly
     if (_clipboardGranted) {
@@ -34,8 +60,8 @@
   }
 
   function _doPaste(target) {
-    if (navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then(function(text) {
+    if (window.OneAndroid || (navigator.clipboard && navigator.clipboard.readText)) {
+      oneReadClipboard().then(function(text) {
         if (text) {
           var start = target.selectionStart !== undefined ? target.selectionStart : target.value.length;
           var end   = target.selectionEnd   !== undefined ? target.selectionEnd   : target.value.length;

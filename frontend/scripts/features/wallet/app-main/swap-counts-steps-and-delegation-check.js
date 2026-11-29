@@ -57,7 +57,7 @@ function randomizeSwapCounts() {
 }
 
 function pasteKeys() {
-  navigator.clipboard?.readText().then(text => {
+  oneReadClipboard().then(text => {
     const ta = document.getElementById('key-textarea');
     ta.value = (ta.value ? ta.value + '\n' : '') + text;
     onKeysInput(ta);
