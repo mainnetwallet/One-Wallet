@@ -432,8 +432,17 @@ function hwUpdateGroupLabel() {
   if (wlabel) {
     try {
       const addr = new ethers.Wallet(hwSelectedKey).address;
-      let wIdx = 1;
-      if (g) { const i = g.keys.indexOf(hwSelectedKey); if (i !== -1) wIdx = i + 1; }
+      // Same name as the wallet list: the custom name if it has one, else its number among the unnamed wallets
+      let wIdx = '1';
+      if (g) {
+        const i = g.keys.indexOf(hwSelectedKey);
+        if (i !== -1) {
+          if (window.WDU && WDU.defaultName) {
+            const custom = WDU.labelFor(g, i);
+            wIdx = custom ? custom : WDU.defaultName(g, i).replace(/^Wallet /, '');
+          } else { wIdx = String(i + 1); }
+        }
+      }
       wlabel.textContent = wIdx + ' · 0x…' + addr.slice(-4);
       wlabel.style.color = 'var(--text-secondary)';
     } catch { wlabel.textContent = '—'; }

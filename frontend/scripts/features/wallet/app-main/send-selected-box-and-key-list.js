@@ -32,7 +32,12 @@ function _getWalletGroupMeta(pk) {
   if (typeof groupOrderedKeys !== 'undefined' && Array.isArray(groupOrderedKeys) && groupOrderedKeys.length > 0) {
     for (const m of groupOrderedKeys) {
       if (norm(m.key) === npk) {
-        return { groupName: String(m.groupName||''), walletNum: Number(m.keyIndexInGroup) + 1 };
+        let num = Number(m.keyIndexInGroup) + 1;
+        try {
+          const lg = loadWalletGroups().find(x => String(x.name||'') === String(m.groupName||''));
+          if (lg && window.WDU && WDU.defaultNumber) num = WDU.defaultNumber(lg, Number(m.keyIndexInGroup));
+        } catch(e) {}
+        return { groupName: String(m.groupName||''), walletNum: num };
       }
     }
   }
@@ -43,7 +48,7 @@ function _getWalletGroupMeta(pk) {
       const keys = g.keys || [];
       for (let i = 0; i < keys.length; i++) {
         if (norm(keys[i]) === npk) {
-          return { groupName: String(g.name||''), walletNum: i + 1 };
+          return { groupName: String(g.name||''), walletNum: (window.WDU && WDU.defaultNumber) ? WDU.defaultNumber(g, i) : i + 1 };
         }
       }
     }

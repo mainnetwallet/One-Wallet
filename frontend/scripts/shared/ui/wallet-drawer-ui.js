@@ -76,10 +76,13 @@
   // Default name of wallet `ki` when it has no custom name: "Wallet N", where N counts only the wallets
   // without a custom name (so after naming the first two, the next default one is "Wallet 1", not "Wallet 3").
   // `style` 'hash' gives "Wallet #N". For a named wallet this is the name it gets back after a reset.
-  function defaultName(g, ki, style) {
+  function defaultNumber(g, ki) {
     var n = 1;
     for (var j = 0; j < ki; j++) { if (!labelFor(g, j)) n++; }
-    return 'Wallet ' + (style === 'hash' ? '#' : '') + n;
+    return n;
+  }
+  function defaultName(g, ki, style) {
+    return 'Wallet ' + (style === 'hash' ? '#' : '') + defaultNumber(g, ki);
   }
 
   var _rn = null;
@@ -331,6 +334,7 @@
     colorFor: colorFor,
     labelFor: labelFor,
     defaultName: defaultName,
+    defaultNumber: defaultNumber,
     renameWallet: renameWallet,
     toggleInSet: toggleInSet
   };

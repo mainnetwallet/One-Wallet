@@ -98,7 +98,7 @@ function _renderSendFromWgList() {
       } else {
         _sendFromSelectedPk = pk;
         _renderSendFromWgList();
-        _sendFromSelectTimer = setTimeout(() => selectSendFromWallet(pk, g.name, ki + 1), 120);
+        _sendFromSelectTimer = setTimeout(() => selectSendFromWallet(pk, g.name, (window.WDU && WDU.defaultNumber) ? WDU.defaultNumber(g, ki) : ki + 1), 120);
       }
     }
   });

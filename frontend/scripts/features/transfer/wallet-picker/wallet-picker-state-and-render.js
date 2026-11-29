@@ -34,9 +34,10 @@
     // multi/addresses: group checkbox (tri-state) + any wallet inside an expanded group.
     var isSingleAddr = (_thPickerMode === 'single' || _thPickerMode === 'address');
 
+    const _pickerGroups = thGetGroups();
     WDU.renderList(list, {
       mode: isSingleAddr ? 'single' : 'multi',
-      groups: thGetGroups(),
+      groups: _pickerGroups,
       emptyHtml: '<div class="wdu-empty">No wallet groups<br><span style="font-size:11px;opacity:.6;">Add them in Settings \u2192 Wallet Groups</span></div>',
       isOpen: function(gi) { return _thPickerExpanded.has(gi); },
       isKeySel: function(gi, ki) { return _thPickerIndivSelected.has(gi + '-' + ki); },
@@ -47,7 +48,7 @@
         else window.thPickerToggleKey(gi, ki);
       },
       keyInfo: function(gi, ki, pk) {
-        return { title: 'Wallet ' + (ki + 1), sub: _thKeyDisplay(pk, _thPickerMode) };
+        return { title: WDU.defaultName(_pickerGroups[gi], ki), sub: _thKeyDisplay(pk, _thPickerMode) };
       }
     });
   }

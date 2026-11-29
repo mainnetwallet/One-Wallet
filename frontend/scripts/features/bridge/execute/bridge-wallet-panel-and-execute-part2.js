@@ -96,7 +96,7 @@
       },
       keyInfo: function(gi, ki, pk) {
         const addr = deriveAddress(pk);
-        return { title: 'Wallet ' + (ki + 1), sub: WDU.short(addr, 6, 4) };
+        return { title: WDU.defaultName(groups[gi], ki), sub: WDU.short(addr, 6, 4) };
       },
       onExpand: function(gi) {
         brExpandedGroupIdx = (brExpandedGroupIdx === gi) ? -1 : gi;
