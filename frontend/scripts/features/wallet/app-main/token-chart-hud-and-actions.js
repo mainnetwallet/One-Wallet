@@ -31,6 +31,8 @@ function tcfGoBridge() {
   setTimeout(() => {
     // User intentionally navigating to bridge — clear disconnected flag
     try { localStorage.removeItem('one_br_disconnected'); } catch(_) {}
+    // Token belongs to the Home wallet → use it as bridge sender (beats old manual bridge selection)
+    window._brForceHomeWallet = true;
     const brObj = window.br;
     if (!brObj) { switchPage('bridge'); return; }
 

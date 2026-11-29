@@ -196,6 +196,8 @@ function showTokenSwapSheet(t) {
     // User intentionally navigating to bridge — clear disconnected flag
     // so home active key auto-connects
     try { localStorage.removeItem('one_br_disconnected'); } catch(_) {}
+    // Token belongs to the Home wallet → use it as bridge sender (beats old manual bridge selection)
+    window._brForceHomeWallet = true;
     const brObj = window.br;
     if (!brObj) { switchPage('bridge'); return; }
 
@@ -256,7 +258,8 @@ function showTokenSwapSheet(t) {
 
         // Restore manually-selected wallet if exists
         var _sv2 = null;
-        try { _sv2 = JSON.parse(localStorage.getItem('one_br_sender') || 'null'); } catch(_) {}
+        // Home wallet wins for this navigation — skip the old manual bridge selection
+        // (window._brForceHomeWallet is consumed by switchPage('bridge') below)
         // AES decrypt encPk if present
         if (_sv2 && _sv2.addr && _sv2.encPk) {
           try {

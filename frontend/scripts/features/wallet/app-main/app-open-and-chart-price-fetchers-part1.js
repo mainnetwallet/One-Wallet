@@ -396,6 +396,10 @@ function switchPage(page) {
     setTimeout(function(){ if (typeof window._brSyncBalances === 'function') window._brSyncBalances(); }, 0);
     // ── Auto-connect bridge sender wallet ──
     // Priority: manually-selected wallet (one_br_sender) → homeActiveKey fallback
+    // EXCEPTION: when the user came from a Home token (chart / action sheet) the token belongs to
+    // the Home wallet, so that wallet must win over an old manual bridge selection for this visit.
+    var _forceHomeWallet = !!window._brForceHomeWallet;
+    window._brForceHomeWallet = false; // one-shot flag
     setTimeout(async function() {
       try {
         var _br = window.br;
@@ -403,7 +407,9 @@ function switchPage(page) {
 
         // ── 1. Check for manually-selected bridge wallet in localStorage ──
         var _savedSender = null;
-        try { _savedSender = JSON.parse(localStorage.getItem('one_br_sender') || 'null'); } catch(_) {}
+        if (!_forceHomeWallet) {
+          try { _savedSender = JSON.parse(localStorage.getItem('one_br_sender') || 'null'); } catch(_) {}
+        }
         // AES decrypt encPk if present
         if (_savedSender && _savedSender.addr && _savedSender.encPk) {
           try {
