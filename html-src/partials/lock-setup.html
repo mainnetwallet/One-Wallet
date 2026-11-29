@@ -185,7 +185,7 @@
     <!-- Pattern confirm step -->
     <div id="nlks-step-2-pat" style="display:none;flex-direction:column;align-items:center;width:100%;padding:28px 24px 8px;">
       <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Draw pattern again to confirm</div>
-      <canvas id="nlks-confirm-canvas" width="270" height="270" style="touch-action:none;cursor:crosshair;border-radius:16px;"></canvas>
+      <canvas id="nlks-confirm-canvas" data-swipe-ignore width="270" height="270" style="touch-action:none;cursor:crosshair;border-radius:16px;"></canvas>
       <div id="nlks-confirm-pat-err" style="margin-top:10px;font-size:12px;color:var(--accent-red);min-height:16px;"></div>
       <button onclick="oneLock._patConfirmReset()" style="margin-top:10px;padding:10px 18px;background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:10px;color:var(--text-secondary);font-size:12px;cursor:pointer;font-family:var(--font-display);">Reset</button>
     </div>
