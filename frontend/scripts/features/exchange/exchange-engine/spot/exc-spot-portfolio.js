@@ -162,6 +162,7 @@
     var el = document.getElementById(listId);
     var totalEl = document.getElementById(totalId);
     var assets = result.assets, total = result.total;
+    if (__NX.renderHome) __NX.renderHome();   // keep the Home balance card in sync
 
     if (listId === 'exc-trade-port-list') {
       var hc2 = document.getElementById('exc-trade-hold-count');

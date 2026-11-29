@@ -180,6 +180,8 @@
     if (targetId === 'exc-trade-orders-list' && mode === 'open') {
       var cnt = document.getElementById('exc-trade-open-count');
       if (cnt) cnt.textContent = orders.length;
+      __NX.state.openOrdersCount = orders.length;   // shown on the Home tab
+      if (__NX.renderHome) __NX.renderHome();
     }
     if (!el) return;
     if (!orders.length) {

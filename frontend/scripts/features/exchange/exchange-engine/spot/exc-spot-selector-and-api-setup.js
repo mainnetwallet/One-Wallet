@@ -16,7 +16,7 @@
   // ── Tab switching ──
   function switchTab(tab) {
     __NX.state.activeTab = tab;
-    ['markets','trade','orders','portfolio','future','transfer'].forEach(function(t) {
+    ['home','markets','trade','orders','portfolio','future','transfer'].forEach(function(t) {
       var tabEl = document.getElementById('exc-tab-'+t);
       var panEl = document.getElementById('exc-panel-'+t);
       var navEl = document.getElementById('exc-nav-'+t);
@@ -27,6 +27,9 @@
       var navOn = (t === tab) || (t === 'trade' && tab === 'future');
       if (navEl) navEl.className = 'nav-item exc-nav-item' + (navOn ? ' active' : '');
     });
+    if (tab === 'home') {
+      if (__NX.renderHome) __NX.renderHome();
+    }
     if (tab === 'orders') {
       // Restore last active category tab (default: open)
       var cat = __NX.state.ordersCategory || 'open';
@@ -162,8 +165,18 @@
     // Available balance
     window._excUsdtBalanceCache = 0;
     var _avblEl = document.getElementById('exc-trade-avbl'); if (_avblEl) _avblEl.textContent = '—';
+    // Home tab: drop the previous exchange's open-orders count and show a
+    // spinner in "Top movers" until this exchange's markets are loaded.
+    __NX.state.openOrdersCount = null;
+    __NX.state.homeMarketsLoading = true;
+    if (__NX.renderHome) __NX.renderHome();
 
-    await __NX.loadMarkets();
+    try {
+      await __NX.loadMarkets();
+    } finally {
+      __NX.state.homeMarketsLoading = false;
+      if (__NX.renderHome) __NX.renderHome();
+    }
     // Portfolio tab (and the Holdings sub-tab inside Trade) was left showing
     // the previous exchange's balance — nothing told either panel to
     // re-fetch for state.activeExchange's new id. Done before the

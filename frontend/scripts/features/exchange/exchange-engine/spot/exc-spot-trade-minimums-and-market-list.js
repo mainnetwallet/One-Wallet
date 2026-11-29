@@ -272,6 +272,7 @@
     }
     __NX.state.marketsFiltered = list;
     renderMarkets(list);
+    if (__NX.renderHome) __NX.renderHome();   // Home "Top movers" follow the live markets list
   }
 
   // ── Load markets ──

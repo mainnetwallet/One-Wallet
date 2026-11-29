@@ -1,0 +1,44 @@
+        <!-- ── HOME TAB (landing tab of Exchange mode) ── -->
+        <div id="exc-panel-home" class="exc-panel" style="display:flex;flex-direction:column;height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px 16px;">
+
+          <div id="exc-home-card" onclick="EXC.homeCardTap()" style="flex-shrink:0;margin-top:4px;border:1px solid rgba(129,140,248,0.4);background:rgba(99,102,241,0.08);border-radius:16px;padding:14px 16px;cursor:pointer;-webkit-tap-highlight-color:transparent;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">Total balance</span>
+              <span id="exc-home-vis" onclick="event.stopPropagation();EXC.homeToggleVis()" style="display:flex;cursor:pointer;"><span class="material-icons-round" style="font-size:17px;color:var(--text-muted);">visibility</span></span>
+            </div>
+            <div id="exc-home-total" style="font-size:28px;font-weight:700;color:var(--text-primary);font-family:var(--font-mono);margin-top:4px;">$0.00</div>
+            <div id="exc-home-sub" style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);margin-top:3px;"></div>
+          </div>
+
+          <div style="flex-shrink:0;display:flex;justify-content:space-around;padding:16px 4px 6px;">
+            <div onclick="EXC.portAction('deposit')" style="text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;">
+              <div style="width:46px;height:46px;border-radius:50%;background:rgba(34,197,94,0.15);display:flex;align-items:center;justify-content:center;margin:0 auto 5px;"><span class="material-icons-round" style="font-size:22px;color:#4ade80;">south_west</span></div>
+              <span style="font-size:12px;color:var(--text-primary);">Deposit</span>
+            </div>
+            <div onclick="EXC.portAction('send')" style="text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;">
+              <div style="width:46px;height:46px;border-radius:50%;background:rgba(245,158,11,0.15);display:flex;align-items:center;justify-content:center;margin:0 auto 5px;"><span class="material-icons-round" style="font-size:22px;color:#fbbf24;">north_east</span></div>
+              <span style="font-size:12px;color:var(--text-primary);">Withdraw</span>
+            </div>
+            <div onclick="EXC.portAction('transfer')" style="text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;">
+              <div style="width:46px;height:46px;border-radius:50%;background:rgba(99,102,241,0.18);display:flex;align-items:center;justify-content:center;margin:0 auto 5px;"><span class="material-icons-round" style="font-size:22px;color:#818cf8;">swap_horiz</span></div>
+              <span style="font-size:12px;color:var(--text-primary);">Transfer</span>
+            </div>
+            <div onclick="EXC.portAction('convert')" style="text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;">
+              <div style="width:46px;height:46px;border-radius:50%;background:rgba(20,184,166,0.15);display:flex;align-items:center;justify-content:center;margin:0 auto 5px;"><span class="material-icons-round" style="font-size:22px;color:#2dd4bf;">autorenew</span></div>
+              <span style="font-size:12px;color:var(--text-primary);">Convert</span>
+            </div>
+          </div>
+
+          <div style="flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:12px 0 4px;">
+            <span style="font-size:13px;font-weight:700;color:var(--text-primary);">Top movers</span>
+            <span onclick="EXC.switchTab('markets')" style="font-size:12px;color:var(--accent-primary);cursor:pointer;">See all</span>
+          </div>
+          <div id="exc-home-movers" style="flex-shrink:0;"></div>
+
+          <div onclick="EXC.switchTab('orders')" style="flex-shrink:0;margin-top:14px;display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:12px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent;">
+            <div style="display:flex;align-items:center;gap:8px;"><span class="material-icons-round" style="font-size:19px;color:var(--text-muted);">receipt_long</span><span style="font-size:13px;color:var(--text-primary);">Open orders</span></div>
+            <div style="display:flex;align-items:center;gap:6px;"><span id="exc-home-orders" style="font-size:13px;font-family:var(--font-mono);color:var(--text-primary);">—</span><span class="material-icons-round" style="font-size:18px;color:var(--text-muted);">chevron_right</span></div>
+          </div>
+
+        </div>
+

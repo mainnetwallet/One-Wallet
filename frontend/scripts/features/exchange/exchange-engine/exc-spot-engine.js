@@ -12,7 +12,7 @@ window.EXC = (function() {
   // ── State ──
   var state = {
     activeExchange: 'binance',
-    activeTab: 'markets',
+    activeTab: 'home',          // Exchange mode lands on the Home tab
     activeQuote: 'USDT',
     activePair: (function(){
       try {
@@ -35,6 +35,8 @@ window.EXC = (function() {
     logoMap: {},
     currentStepSize: 0,       // exchange lot-size step for active pair (0 = unknown)
     currentStepDecimals: 8,   // decimal places derived from stepSize
+    openOrdersCount: null,    // open spot orders of the active exchange (null = not loaded); shown on Home
+    homeMarketsLoading: false, // true while an exchange switch is loading markets (Home shows a spinner)
   }; __NX.state = state;  // exchange_id → { asset, balance }
   window._futBalCache = window._futBalCache || {};  // exchange_id → number (USDT balance)
   window._futPosCache = window._futPosCache || {};  // exchange_id → [{sym,side,size,...}]
@@ -90,6 +92,9 @@ window.EXC = (function() {
     _portfolioCache: __NX._portfolioCache,
     init: __NX.init,
     switchTab: __NX.switchTab,
+    renderHome: __NX.renderHome,
+    homeToggleVis: __NX.homeToggleVis,
+    homeCardTap: __NX.homeCardTap,
     switchTradeTab: __NX.switchTradeTab,
     openSelector: __NX.openSelector,
     closeSelector: __NX.closeSelector,

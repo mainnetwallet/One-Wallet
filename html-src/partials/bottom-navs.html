@@ -22,9 +22,13 @@
     </div>
   </nav>
 
-  <!-- ── Exchange mode bottom nav (Markets / Trade / Orders / Portfolio; Futures is a mode of Trade) ── -->
+  <!-- ── Exchange mode bottom nav (Home / Markets / Trade / Orders / Portfolio; Futures is a mode of Trade) ── -->
   <nav class="bottom-nav" id="exc-bottom-nav" style="display:none;">
-    <div class="nav-item exc-nav-item active" id="exc-nav-markets" onclick="excSwitchTab('markets')">
+    <div class="nav-item exc-nav-item active" id="exc-nav-home" onclick="excSwitchTab('home')">
+      <span class="material-icons-round">home</span>
+      <span class="label">Home</span>
+    </div>
+    <div class="nav-item exc-nav-item" id="exc-nav-markets" onclick="excSwitchTab('markets')">
       <span class="material-icons-round">show_chart</span>
       <span class="label">Markets</span>
     </div>
