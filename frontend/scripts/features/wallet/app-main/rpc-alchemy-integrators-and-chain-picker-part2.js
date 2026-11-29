@@ -278,8 +278,16 @@ function homeSetMode(mode) {
       EXC._initialized = true;
       EXC.init();
     }
+    // Exchange is its own root, not a page "on top of" Wallet: the phone's
+    // Back button must never return to Wallet from here. Only the Wallet
+    // pill does that. With a one-entry history Back stays inside Exchange
+    // (closes sheets / steps back in Transfer) and at the root asks to press
+    // Back twice to exit the app.
+    window._onePageHistory = ['exchange'];
   } else {
     switchPage('home');
+    // Same the other way round: Back in Wallet never opens Exchange.
+    window._onePageHistory = ['home'];
   }
   // Persist
   try { localStorage.setItem('one_home_mode', mode); } catch(e) {}
