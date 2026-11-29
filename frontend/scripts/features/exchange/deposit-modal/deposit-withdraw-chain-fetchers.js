@@ -148,22 +148,6 @@
     return chains.length ? chains : null;
   }
 
-  async function _bitmartChainsWd(sym, keys) {
-    var res = await _nxSignedFetch('https://api-cloud.bitmart.com/spot/v1/currencies', {
-      ms: 12000
-    });
-    var d = await res.json();
-    if (!d || !d.data || !Array.isArray(d.data.currencies)) return null;
-    var coin = d.data.currencies.find(function(c){ return c.id && c.id.toUpperCase() === sym.toUpperCase(); });
-    if (!coin || !Array.isArray(coin.networks)) return null;
-    var chains = [];
-    coin.networks.forEach(function(n) {
-      if (!n.withdraw_enabled) return;  // ✅ withdraw filter
-      var entry = __NX._buildChainDirect(n.network, n.network, n.contract_address || '');
-      if (entry) chains.push(entry);
-    });
-    return chains.length ? chains : null;
-  }
 
 
   async function _phemexChainsWd(sym, keys) {
@@ -336,7 +320,6 @@
       else if (excId === 'bitfinex')  raw = await _bitfinexChainsWd(sym, keys);
       else if (excId === 'bingx')     raw = await _bingxChainsWd(sym, keys);
       else if (excId === 'kraken')    raw = await _krakenChainsWd(sym, keys);
-      else if (excId === 'bitmart')   raw = await _bitmartChainsWd(sym, keys);
       else if (excId === 'coinbase')  raw = await _coinbaseChainsWd(sym, keys);
     } catch(e) { console.warn('fetchChainsForWithdraw err', excId, e); }
     if (!raw || !raw.length) return null;

@@ -2,7 +2,6 @@
 // Part of the futures engine (FUT) module (split by topic; no logic change).
 (function (__NX) {
   __NX._startPhemexFeed = _startPhemexFeed;
-  __NX._startBitmartFeed = _startBitmartFeed;
   __NX._startKrakenFeed = _startKrakenFeed;
   __NX._startDigifinexFeed = _startDigifinexFeed;
   __NX._startLbankFeed = _startLbankFeed;
@@ -53,41 +52,6 @@
     };
   }
 
-  // ── BitMart Futures v2: wss://openapi-ws-v2.bitmart.com/api?protocol=1.1 — futures/depth20 ──
-  function _startBitmartFeed(cfg) {
-    var exSym = __NX.toExSym(__NX.state.symbol, cfg);
-    var ws = _obWsConnect('wss://openapi-ws-v2.bitmart.com/api?protocol=1.1');
-    __NX.state._ws = ws;
-    // BitMart's futures/depth20 push is NOT {asks:[],bids:[]} like the spot
-    // book — it's a flat "depths" array of {price,vol} rows tagged with a
-    // single "way" for the whole message (1=ask side, 2=bid side), sent as
-    // two separate messages. Reading d.data.asks/d.data.bids (object keys
-    // that don't exist on this shape) was always undefined, so the book
-    // never painted. Maintain a local per-side book and merge each push.
-    __NX.state._bitmartBook = { a:{}, b:{} };
-    ws.onerror = function(ev) { console.error('[FUT-OB] bitmart ws error', ev); };
-    ws.onopen = function() {
-      try { ws.send(JSON.stringify({action:'subscribe', args:['futures/depth20:'+exSym]})); } catch(e){}
-      __NX.state._bitmartPing = setInterval(function(){ try{ ws.send('ping'); }catch(e){} }, 15000);
-    };
-    ws.onclose = function(ev) { console.error('[FUT-OB] bitmart ws closed', ev.code, ev.reason); if (__NX.state._bitmartPing) { clearInterval(__NX.state._bitmartPing); __NX.state._bitmartPing=null; } };
-    ws.onmessage = function(ev) {
-      try {
-        if (ev.data === 'pong') return;
-        var d = JSON.parse(ev.data);
-        if (d.errorCode) { console.error('[FUT-OB] bitmart subscribe error', d); return; }
-        if (!d.data || !/futures\/depth/.test(d.group||'')) return;
-        var side = (d.data.way === 2) ? __NX.state._bitmartBook.b : __NX.state._bitmartBook.a;
-        // Each push is a full snapshot for its side — replace that side wholesale.
-        var fresh = {};
-        (d.data.depths||[]).forEach(function(r){ fresh[r.price] = r.vol; });
-        if (d.data.way === 2) __NX.state._bitmartBook.b = fresh; else __NX.state._bitmartBook.a = fresh;
-        var book = __NX._mkBook(Object.entries(__NX.state._bitmartBook.a), Object.entries(__NX.state._bitmartBook.b));
-        __NX.state._lastDepth = book;
-        requestAnimationFrame(function(){ renderBook(book); });
-      } catch(e){}
-    };
-  }
 
   // ── Kraken Futures: wss://futures.kraken.com/ws/v1 — book feed (snapshot then deltas) ──
   function _startKrakenFeed(cfg) {
@@ -404,7 +368,6 @@
     if (__NX.state._bitgetPing) { clearInterval(__NX.state._bitgetPing); __NX.state._bitgetPing = null; }
     if (__NX.state._kucoinPing) { clearInterval(__NX.state._kucoinPing); __NX.state._kucoinPing = null; }
     if (__NX.state._phemexPing) { clearInterval(__NX.state._phemexPing); __NX.state._phemexPing = null; }
-    if (__NX.state._bitmartPing) { clearInterval(__NX.state._bitmartPing); __NX.state._bitmartPing = null; }
     if (__NX.state._digifinexPing) { clearInterval(__NX.state._digifinexPing); __NX.state._digifinexPing = null; }
     if (__NX.state._lbankDepthTimer) { clearInterval(__NX.state._lbankDepthTimer); __NX.state._lbankDepthTimer = null; }
     if (__NX.state._cbPing) { clearInterval(__NX.state._cbPing); __NX.state._cbPing = null; }
@@ -517,8 +480,6 @@
           rate = parseFloat((d.result||{}).fundingRateRr||0)*100;
         } else if (excId === 'kraken') {
           var item = (d.tickers||[])[0]||{}; rate = parseFloat(item.fundingRate||0)*100; nextMs = parseInt(item.nextFundingTime||0,10) - Date.now();
-        } else if (excId === 'bitmart') {
-          rate = parseFloat((d.data||{}).rate_value||0)*100;
         } else if (excId === 'digifinex') {
           var item = d.data||{}; rate = parseFloat(item.funding_rate||0)*100; nextMs = parseInt(item.funding_time||0,10) - Date.now();
         } else if (excId === 'lbank') {

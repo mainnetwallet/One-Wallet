@@ -337,35 +337,6 @@
         }
       },
 
-      bitmart: {
-        // BitMart Spot↔Futures transfer lives on the v2 (futures) base URL,
-        // same X-BM-KEY/SIGN/TIMESTAMP/MEMO scheme as the rest of the wallet's
-        // BitMart calls (ts + '#' + memo + '#' + body, HMAC-SHA256 hex).
-        accounts: [
-          { id:'spot',     label:'Spot' },
-          { id:'contract', label:'Futures' }
-        ],
-        defaultFrom: 'spot', defaultTo: 'contract',
-        build: async function(keys, coin, amount, fromId, toId) {
-          var ts = Date.now().toString();
-          var endpoint = '/account/v1/transfer-contract';
-          var type = (fromId === 'spot') ? 'spot_to_contract' : 'contract_to_spot';
-          var bodyObj = { currency:coin, amount:String(amount), type:type };
-          var bodyStr = JSON.stringify(bodyObj);
-          var signStr = ts + '#' + (keys.passphrase||'') + '#' + bodyStr;
-          var sig = await _hmac(keys.secret, signStr);
-          return {
-            url: 'https://api-cloud-v2.bitmart.com' + endpoint,
-            method: 'POST', body: bodyStr,
-            headers: { 'X-BM-KEY':keys.apiKey, 'X-BM-SIGN':sig, 'X-BM-TIMESTAMP':ts, 'Content-Type':'application/json' }
-          };
-        },
-        parse: function(data) {
-          if (data.code === 1000) return { ok:true };
-          return { ok:false, msg: data.message || ('code:'+data.code) };
-        }
-      },
-
       digifinex: {
         // DigiFinex /v3/transfer officially supports Spot↔Margin↔OTC only
         // (margin↔OTC blocked exchange-side). Perpetual Swap transfer lives
@@ -428,7 +399,6 @@
       phemex:    [ {id:'spot', label:'Spot', type:'spot'}, {id:'futures', label:'Futures', type:'futures'} ],
       bitfinex:  [ {id:'spot', label:'Exchange', type:'spot'}, {id:'margin', label:'Margin', type:'margin'}, {id:'funding', label:'Funding', type:'funding'} ],
       kraken:    [ {id:'spot', label:'Spot', type:'spot'}, {id:'futures', label:'Futures', type:'futures'} ],
-      bitmart:   [ {id:'spot', label:'Spot', type:'spot'}, {id:'futures', label:'Futures', type:'futures'} ],
       digifinex: [ {id:'spot', label:'Spot', type:'spot'}, {id:'margin', label:'Margin', type:'margin'} ],
       coinbase:  [ {id:'spot', label:'Spot', type:'spot'} ],
       lbank:     [ {id:'spot', label:'Spot', type:'spot'} ],

@@ -64,11 +64,6 @@
             time: parseInt(o.createdAt)
           };
         });
-      } else if (exc.id === 'bitmart') {
-        var data = await __NX.bitmartFetch(mode==='open' ? exc.endpoints.openOrders : exc.endpoints.allOrders, {symbol:__NX.toUnderscoreSymbol(__NX.state.activePair)}, keys, 'POST');
-        orders = ((data.data)||[]).map(function(o) {
-          return {id:o.orderId, symbol:__NX.fromUnderscoreSymbol(o.symbol), side:(o.side||'').toUpperCase(), type:(o.type||'').toUpperCase(), qty:o.size, price:o.price, status:o.state, time:parseInt(o.createTime)};
-        });
       } else if (exc.id === 'bitget') {
         var endpoint = mode==='open' ? exc.endpoints.openOrders : exc.endpoints.allOrders;
         var data = await __NX.bitgetFetch(endpoint, {symbol:__NX.state.activePair}, keys);
@@ -262,9 +257,6 @@
       } else if (exc.id === 'kucoin') {
         res = await __NX.kucoinFetch(exc.endpoints.cancelOrder + orderId, null, keys, 'DELETE', null, exc);
         if (!res || res.code !== '200000') throw new Error((res && res.msg) || 'Cancel rejected by exchange');
-      } else if (exc.id === 'bitmart') {
-        res = await __NX.bitmartFetch(exc.endpoints.cancelOrder, {symbol:__NX.toUnderscoreSymbol(symbol), order_id:orderId}, keys, 'POST');
-        if (!res || res.code !== 1000) throw new Error((res && res.message) || 'Cancel rejected by exchange');
       } else if (exc.id === 'bitget') {
         res = await __NX.bitgetFetch(exc.endpoints.cancelOrder, {symbol:symbol, orderId:orderId}, keys, 'POST');
         if (!res || res.code !== '00000') throw new Error((res && res.msg) || 'Cancel rejected by exchange');

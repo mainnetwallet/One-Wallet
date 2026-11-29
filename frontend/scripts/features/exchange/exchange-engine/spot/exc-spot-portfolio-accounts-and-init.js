@@ -288,11 +288,6 @@
         var locked = parseFloat(entry.hold_trade||0);
         return { asset:asset, free:Math.max(0,total-locked), locked:locked };
       });
-    } else if (exc.id === 'bitmart') {
-      var data = await __NX.bitmartFetch(exc.endpoints.balance, {}, keys, 'GET', exc);
-      assets = (((data.data)||{}).wallet||[]).filter(function(b) { return parseFloat(b.available)+parseFloat(b.frozen) > 0; }).map(function(b) {
-        return { asset:b.currency, free:parseFloat(b.available), locked:parseFloat(b.frozen) };
-      });
     } else if (exc.id === 'coinbase') {
       var data = await __NX.coinbaseFetch(exc.endpoints.balance, {}, keys, 'GET', null, exc);
       assets = (data||[]).filter(function(b) { return parseFloat(b.available)+parseFloat(b.hold) > 0; }).map(function(b) {

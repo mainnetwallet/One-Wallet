@@ -195,15 +195,6 @@
         // Method names like 'Ether (ERC20)', 'USDT (TRC20)' can't be matched without address
         return null;
 
-      } else if (excId === 'bitmart') {
-        var dBm = await (await _nxSignedFetch('https://api-cloud.bitmart.com/account/v1/currencies', {
-          ms: 10000
-        })).json();
-        if (dBm && dBm.data && Array.isArray(dBm.data.currencies)) {
-          var rowBm = dBm.data.currencies.find(function(c){ return c.currency && c.currency.toUpperCase() === netCode; });
-          if (rowBm) return parseFloat(rowBm.withdraw_fee) || 0;
-        }
-
       }
     } catch(e) {}
     return null;
@@ -445,8 +436,6 @@
       var d = await res.json();
       if (d && d.id) return { id: d.id };
       throw new Error((d && (d.message || JSON.stringify(d))) || 'Withdraw rejected by Coinbase');
-    } else if (excId === 'bitmart') {
-      return await _bitmartWithdraw(sym, netCode, addr, amt, keys);
     }
 
     throw new Error('Withdraw not yet implemented for ' + excId);

@@ -310,11 +310,11 @@
     var logoFb = document.getElementById('exc-logo-fb');
     if (logoFb) { logoFb.style.display = 'none'; logoFb.style.background = exc.color; logoFb.textContent = exc.name[0]; }
     if (setupTitle) setupTitle.textContent = exc.name.toUpperCase() + ' API';
-    // Passphrase row — shown for exchanges that require one (KuCoin, BitMart "Memo", Bitget, Coinbase)
+    // Passphrase row — shown for exchanges that require one (KuCoin, Bitget, Coinbase)
     var ppRow = document.getElementById('exc-passphrase-row');
     if (ppRow) ppRow.style.display = exc.hasPassphrase ? 'block' : 'none';
     var ppLabel = document.getElementById('exc-passphrase-label');
-    if (ppLabel) ppLabel.textContent = (exc.id === 'bitmart' ? 'MEMO' : 'PASSPHRASE') + ' (' + exc.name.toUpperCase() + ')';
+    if (ppLabel) ppLabel.textContent = 'PASSPHRASE (' + exc.name.toUpperCase() + ')';
     // Coinbase-only CDP key section (Futures/INTX auth)
     var cdpSec = document.getElementById('exc-cdp-section');
     if (cdpSec) cdpSec.style.display = (exc.id === 'coinbase') ? 'block' : 'none';
@@ -402,9 +402,6 @@
       } else if (exc.id === 'bybit') {
         var data = await __NX.bybitFetch('/v5/account/wallet-balance', {accountType:'UNIFIED'}, keys);
         ok = data.retCode === 0;
-      } else if (exc.id === 'bitmart') {
-        var data = await __NX.bitmartFetch(exc.endpoints.balance, {}, keys);
-        ok = data.code === 1000;
       } else if (exc.id === 'bitget') {
         var data = await __NX.bitgetFetch(exc.endpoints.balance, {}, keys);
         ok = data.code === '00000';

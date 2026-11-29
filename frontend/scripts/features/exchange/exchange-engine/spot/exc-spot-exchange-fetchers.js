@@ -1,7 +1,6 @@
 // Per-exchange signed fetch helpers and JSON fetch fallback
 // Part of the exchange spot engine (window.EXC) module (split by topic; no logic change).
 (function (__NX) {
-  __NX.bitmartFetch = bitmartFetch;
   __NX.bitgetFetch = bitgetFetch;
   __NX.krakenFetch = krakenFetch;
   __NX.gateioFetch = gateioFetch;
@@ -16,24 +15,6 @@
   __NX.oneDataFetch = oneDataFetch;
 
 
-  // ── BitMart signed request ──
-  async function bitmartFetch(endpoint, params, keys, method, excOverride) {
-    method = method || 'GET';
-    params = params || {};
-    var ts = Date.now().toString();
-    var isGet = method === 'GET';
-    var qs = isGet ? Object.keys(params).map(function(k) { return k+'='+encodeURIComponent(params[k]); }).join('&') : '';
-    var bodyStr = isGet ? '' : JSON.stringify(params);
-    var signStr = ts + '#' + (keys.passphrase||'') + '#' + (isGet ? qs : bodyStr);
-    var sig = await __NX.hmacSha256(keys.secret, signStr);
-    var url = (excOverride || __NX.activeExc()).baseUrl + endpoint + (isGet && qs ? '?' + qs : '');
-    var res = await __NX._nxSignedFetch(url, {
-      method: method,
-      headers: { 'X-BM-KEY': keys.apiKey, 'X-BM-SIGN': sig, 'X-BM-TIMESTAMP': ts, 'Content-Type': 'application/json' },
-      body: isGet ? undefined : bodyStr
-    });
-    return res.json();
-  }
 
   // ── Bitget signed request ──
   async function bitgetFetch(endpoint, params, keys, method, excOverride) {

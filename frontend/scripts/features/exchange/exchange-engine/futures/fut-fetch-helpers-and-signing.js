@@ -196,19 +196,6 @@
       var res = await _nxSignedFetch(url, { method: method, headers: headers, body: method !== 'GET' ? bodyStr : undefined });
       return res.json();
 
-    } else if (cfg.signType === 'bitmart_fut') {
-      // BitMart futures: HMAC-SHA256(secret, timestamp + '#' + memo + '#' + body_or_qs)
-      var memo = keys.passphrase || '';
-      var qs = params ? Object.keys(params).map(function(k){ return k+'='+encodeURIComponent(params[k]); }).join('&') : '';
-      var bodyStr = (method !== 'GET' && bodyObj) ? JSON.stringify(bodyObj) : '';
-      var signContent = ts + '#' + memo + '#' + (method !== 'GET' ? bodyStr : qs);
-      var sig = await hmac(keys.secret, signContent);
-      url = cfg.baseUrl + endpoint + (method === 'GET' && qs ? '?' + qs : '');
-      Object.assign(headers, cfg.authHeader(keys, ts, sig));
-      if (memo) headers['X-BM-MEMO'] = memo;
-      var res = await _nxSignedFetch(url, { method: method, headers: headers, body: method !== 'GET' ? bodyStr : undefined });
-      return res.json();
-
     } else if (cfg.signType === 'kraken_fut') {
       // Kraken Futures: SHA-256(postData + SHA-256(nonce + endpoint)) → base64
       var nonce = ts;

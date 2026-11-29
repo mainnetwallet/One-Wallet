@@ -21,7 +21,6 @@
       bingx:     _startBingxFeed,
       kucoin:    _startKucoinFeed,
       phemex:    __NX._startPhemexFeed,
-      bitmart:   __NX._startBitmartFeed,
       kraken:    __NX._startKrakenFeed,
       digifinex: __NX._startDigifinexFeed,
       lbank:     __NX._startLbankFeed,

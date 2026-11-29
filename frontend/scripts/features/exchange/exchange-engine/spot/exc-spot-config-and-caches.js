@@ -76,23 +76,6 @@
       }
     },
     {
-      id: 'bitmart',
-      name: 'BitMart',
-      logo: 'https://www.bitmart.com/favicon.ico',
-      color: '#00B07A',
-      baseUrl: 'https://api-cloud.bitmart.com',
-      hasPassphrase: true,
-      supportsConvert: false,
-      endpoints: {
-        ticker:    '/spot/quotation/v3/tickers',
-        balance:   '/account/v1/wallet',
-        order:     '/spot/v2/submit_order',
-        openOrders:'/spot/v4/query/open-orders',
-        allOrders: '/spot/v4/query/history-orders',
-        cancelOrder:'/spot/v3/cancel_order',
-      }
-    },
-    {
       id: 'bitget',
       name: 'Bitget',
       logo: 'https://www.bitget.com/favicon.ico',

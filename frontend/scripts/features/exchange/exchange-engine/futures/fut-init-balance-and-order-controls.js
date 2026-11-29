@@ -138,11 +138,6 @@
         var acct = ((data.data || {}).account || {});
         bal = parseFloat(acct.availableBalanceRv || acct.availBalRv || acct.accountBalanceRv || 0);
 
-      } else if (excId === 'bitmart') {
-        data = await __NX.signedFetch(cfg, cfg.balance, {}, 'GET');
-        var item = ((data.data || {}).assets || []).find(function(a){ return a.currency === 'USDT'; });
-        bal = parseFloat((item || {}).available_balance || 0);
-
       } else if (excId === 'kraken') {
         data = await __NX.signedFetch(cfg, cfg.balance, null, 'GET');
         // Kraken Futures: accounts object, find cash account with USD/XBT

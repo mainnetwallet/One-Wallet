@@ -53,15 +53,6 @@
       assets = ((list||{}).coin||[]).filter(function(c) { return parseFloat(c.walletBalance) > 0; }).map(function(c) {
         return {asset:c.coin, free:parseFloat(c.availableToWithdraw), locked:parseFloat(c.walletBalance)-parseFloat(c.availableToWithdraw), usdtVal:parseFloat(c.usdValue)};
       });
-    } else if (exc.id === 'bitmart') {
-      var data = await __NX.bitmartFetch(exc.endpoints.balance, {}, keys, 'GET', exc);
-      assets = (((data.data)||{}).wallet||[]).filter(function(b) { return parseFloat(b.available)+parseFloat(b.frozen) > 0; }).map(function(b) {
-        // /account/v1/wallet returns "currency", not "id" — the latter was
-        // a field name from the older /spot/v1/wallet endpoint. Reading
-        // b.id here always evaluated to undefined, so every asset row
-        // showed a blank/undefined symbol instead of its real currency.
-        return {asset:b.currency, free:parseFloat(b.available), locked:parseFloat(b.frozen)};
-      });
     } else if (exc.id === 'bitget') {
       var data = await __NX.bitgetFetch(exc.endpoints.balance, {}, keys, 'GET', exc);
       assets = ((data.data)||[]).filter(function(b) { return parseFloat(b.available)+parseFloat(b.frozen||0) > 0; }).map(function(b) {

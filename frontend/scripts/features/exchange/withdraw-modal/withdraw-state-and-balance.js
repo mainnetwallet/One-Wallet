@@ -286,39 +286,7 @@
         return parseFloat(d.result[code]||d.result[sym]||0)||0;
       }
 
-    } else if (excId === 'bitmart') {
-      // GET /account/v1/wallet — BitMart spot wallet balance
-      var tsBm = Date.now().toString();
-      var passBm = keys.passphrase || '';
-      var bmQs = 'currency=' + sym;
-      var bmSigStr = tsBm + '#' + passBm + '#' + bmQs;
-      var bmSig = await _hmac256(keys.secret, bmSigStr);
-      var dBmBal = await (await _nxSignedFetch('https://api-cloud.bitmart.com/account/v1/wallet?' + bmQs, {
-        headers: {'X-BM-KEY': keys.apiKey, 'X-BM-SIGN': bmSig, 'X-BM-TIMESTAMP': tsBm},
-        ms: 10000
-      })).json();
-      if (dBmBal && dBmBal.data && Array.isArray(dBmBal.data.wallet)) {
-        var bmRow = dBmBal.data.wallet.find(function(w){ return w.currency && w.currency.toUpperCase() === sym.toUpperCase(); });
-        return bmRow ? parseFloat(bmRow.available) || 0 : 0;
-      }
-
-      } else if (excId === 'bitmart') {
-      // GET /account/v1/wallet — BitMart spot wallet balance
-      var tsBm = Date.now().toString();
-      var passBm = keys.passphrase || '';
-      var bmQs = 'currency=' + sym;
-      var bmSigStr = tsBm + '#' + passBm + '#' + bmQs;
-      var bmSig = await _hmac256(keys.secret, bmSigStr);
-      var dBmBal = await (await _nxSignedFetch('https://api-cloud.bitmart.com/account/v1/wallet?' + bmQs, {
-        headers: {'X-BM-KEY': keys.apiKey, 'X-BM-SIGN': bmSig, 'X-BM-TIMESTAMP': tsBm},
-        ms: 10000
-      })).json();
-      if (dBmBal && dBmBal.data && Array.isArray(dBmBal.data.wallet)) {
-        var bmRow = dBmBal.data.wallet.find(function(w){ return w.currency && w.currency.toUpperCase() === sym.toUpperCase(); });
-        return bmRow ? parseFloat(bmRow.available) || 0 : 0;
-      }
-
-      } else if (excId === 'coinbase') {
+    } else if (excId === 'coinbase') {
       // Use the same legacy Exchange API (api.exchange.coinbase.com) and
       // CB-ACCESS-* + passphrase auth as the rest of this app's Coinbase
       // integration (coinbaseFetch/_coinbaseDepAddr) — Advanced Trade's

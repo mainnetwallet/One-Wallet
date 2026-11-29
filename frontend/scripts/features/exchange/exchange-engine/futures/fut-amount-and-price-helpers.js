@@ -30,7 +30,7 @@
   function stepAmount(dir) {
     var inp = document.getElementById('fut-amount'); if (!inp) return;
     var v = parseFloat(inp.value) || 0;
-    var _contractExc = ['kucoin','kraken','htx','bitmart','mexc'];
+    var _contractExc = ['kucoin','kraken','htx','mexc'];
     var isContMode = _contractExc.indexOf(__NX.state.exchangeId) !== -1 && __NX.state.amtUnit !== 'USDT';
     if (isContMode) {
       v = Math.max(1, Math.round(v + dir));
@@ -64,7 +64,7 @@
 
   // ── Toggle amount unit USDT ↔ Cont (only for contract exchanges) ──
   function toggleAmtUnit() {
-    var _contractExc = ['kucoin','kraken','htx','bitmart','mexc'];
+    var _contractExc = ['kucoin','kraken','htx','mexc'];
     if (_contractExc.indexOf(__NX.state.exchangeId) === -1) return; // non-contract: always USDT
     var inp = document.getElementById('fut-amount');
     var cur = parseFloat(inp ? inp.value : '') || 0;
@@ -84,7 +84,7 @@
   // ── Update amount unit label based on exchange ──
   function _updateAmtUnit() {
     var el = document.getElementById('fut-amt-unit'); if (!el) return;
-    var _contractExc = ['kucoin','kraken','htx','bitmart','mexc'];
+    var _contractExc = ['kucoin','kraken','htx','mexc'];
     var isContract = _contractExc.indexOf(__NX.state.exchangeId) !== -1;
     // Non-contract exchanges have no Cont concept — always USDT.
     // Contract exchanges default to USDT too unless the user explicitly toggled to Cont.
@@ -180,7 +180,7 @@
       var marginAmt = bal * (pct / 100);            // USDT margin (collateral) — what user is putting up
       var notional  = marginAmt * __NX.state.leverage;     // leveraged position size
       var amtEl = document.getElementById('fut-amount');
-      var _contractExc = ['kucoin','kraken','htx','bitmart','mexc'];
+      var _contractExc = ['kucoin','kraken','htx','mexc'];
       var isContExc = _contractExc.indexOf(__NX.state.exchangeId) !== -1;
       if (amtEl) {
         if (isContExc && __NX.state.amtUnit === 'USDT') {
@@ -201,7 +201,7 @@
     var price = parseFloat(document.getElementById('fut-price').value) || 0;
     if (__NX.state.orderType === 'market' || __NX.state.orderType === 'stop_market') price = __NX.state.lastPrice || price;
     var amt = parseFloat(document.getElementById('fut-amount').value) || 0;
-    var _contractExc = ['kucoin','kraken','htx','bitmart','mexc'];
+    var _contractExc = ['kucoin','kraken','htx','mexc'];
     var isContExc = _contractExc.indexOf(__NX.state.exchangeId) !== -1;
     var margin;
     var costEl = document.getElementById('fut-cost');

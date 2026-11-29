@@ -57,10 +57,6 @@
         result = await __NX.signedFetch(cfg, cfg.cancelOrder, { symbol: exSym, orderID: orderId }, 'DELETE');
         if (result.code === 0) { if (typeof showToast === 'function') showToast('✅ Order cancelled'); loadOpenOrders(); }
         else throw new Error(result.msg || JSON.stringify(result));
-      } else if (excId === 'bitmart') {
-        result = await __NX.signedFetch(cfg, cfg.cancelOrder, null, 'POST', { symbol: exSym, order_id: String(orderId) });
-        if (result.code === 1000) { if (typeof showToast === 'function') showToast('✅ Order cancelled'); loadOpenOrders(); }
-        else throw new Error(result.message || JSON.stringify(result));
       } else if (excId === 'kraken') {
         result = await __NX.signedFetch(cfg, cfg.cancelOrder, null, 'POST', { order_id: orderId });
         if (result.result === 'success') { if (typeof showToast === 'function') showToast('✅ Order cancelled'); loadOpenOrders(); }
@@ -161,12 +157,6 @@
         data = await __NX.signedFetch(cfg, cfg.positions, { currency: 'USDT' }, 'GET');
         positions = ((data.data||{}).positions||[]).filter(function(p){ return parseFloat(p.size||0) !== 0; }).map(function(p) {
           return { sym: p.symbol, side: p.side === 'Buy' ? 'Long' : 'Short', size: parseFloat(p.size||0), entry: parseFloat(p.avgEntryPriceRp||0), liq: parseFloat(p.liquidationPriceRp||0), pnl: parseFloat(p.unrealisedPnlRv||0), leverage: p.leverageRr, margin: parseFloat(p.positionMarginRv||0) };
-        });
-
-      } else if (excId === 'bitmart') {
-        data = await __NX.signedFetch(cfg, cfg.positions, { symbol: exSym }, 'GET');
-        positions = ((data.data)||[]).filter(function(p){ return parseFloat(p.current_amount||0) > 0; }).map(function(p) {
-          return { sym: p.symbol, side: p.position_type === 1 ? 'Long' : 'Short', size: parseFloat(p.current_amount||0), entry: parseFloat(p.open_avg_price||0), liq: parseFloat(p.liquidate_price||0), pnl: parseFloat(p.unrealized_value||0), leverage: p.leverage, margin: parseFloat(p.im||0) };
         });
 
       } else if (excId === 'kraken') {
@@ -331,11 +321,6 @@
         data = await __NX.signedFetch(cfg, cfg.openOrders, { symbol: exSym }, 'GET');
         orders = ((data.data)||{rows:[]}).rows.map(function(o) {
           return { id:o.orderID, sym:o.symbol, side:o.side, type:o.ordType, price:parseFloat(o.priceRp||0), qty:parseFloat(o.orderQtyRq||0), filled:parseFloat(o.cumQtyRq||0), status:o.ordStatus, time:o.createTimeNs/1e6 };
-        });
-      } else if (excId === 'bitmart') {
-        data = await __NX.signedFetch(cfg, cfg.openOrders, { symbol: exSym }, 'GET');
-        orders = ((data.data)||[]).map(function(o) {
-          return { id:o.order_id, sym:o.symbol, side:o.side===1?'Buy':'Sell', type:o.type, price:parseFloat(o.price||0), qty:parseFloat(o.size||0), filled:parseFloat(o.deal_size||0), status:'open', time:o.create_time };
         });
       } else if (excId === 'kraken') {
         data = await __NX.signedFetch(cfg, cfg.openOrders, null, 'GET');

@@ -236,30 +236,6 @@
             _obGotData();
           } catch(e) {}
         };
-      } else if (exc.id === 'bitmart') {
-        // BitMart spot WS: wss://ws-manager-compress.bitmart.com/api?protocol=1.1, spot/depth20
-        var sqBm = __NX._splitBaseQuote(symbol);
-        __NX._obWs = _obWsConnect('wss://ws-manager-compress.bitmart.com/api?protocol=1.1');
-        __NX._obWs.onopen = function() {
-          try { __NX._obWs.send(JSON.stringify({op:'subscribe',args:['spot/depth20:'+sqBm.base+'_'+sqBm.quote]})); } catch(e){}
-          __NX._obPing = setInterval(function(){ try{ __NX._obWs.send('ping'); }catch(e){} }, 15000);
-        };
-        __NX._obWs.onclose = function(){ if(__NX._obPing){clearInterval(__NX._obPing);__NX._obPing=null;} };
-        __NX._obWs.onmessage = function(ev) {
-          try {
-            if (myGen !== __NX._obGen) return; // stale socket from a previous pair/exchange — ignore
-            if (ev.data === 'pong') return;
-            var d = JSON.parse(ev.data);
-            if (!d.data || !/spot\/depth/.test(d.table||d.group||'')) return;
-            // d.data is an ARRAY containing one book object: [{asks,bids,symbol,ms_t}] —
-            // not the book object itself. Reading d.data.asks straight off the array
-            // was always undefined, so the BitMart book never painted any rows.
-            var bmBook = (d.data||[])[0] || {};
-            __NX._obAsks = (bmBook.asks||[]).slice(0,20).map(function(r){return [parseFloat(r.price||r[0]),parseFloat(r.amount||r[1])];});
-            __NX._obBids = (bmBook.bids||[]).slice(0,20).map(function(r){return [parseFloat(r.price||r[0]),parseFloat(r.amount||r[1])];});
-            _obGotData();
-          } catch(e) {}
-        };
       } else if (exc.id === 'kraken') {
         // Kraken spot WS v2: wss://ws.kraken.com/v2, book channel, BASE/QUOTE symbol.
         // v2 uses plain "BTC/USD" — unlike the legacy v1/REST "XBT" asset

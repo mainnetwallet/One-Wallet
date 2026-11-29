@@ -35,8 +35,6 @@
         return await _bitgetDepAddr(sym, netApiCode, keys);
       } else if (excId === 'htx') {
         return await _htxDepAddr(sym, netApiCode, keys);
-      } else if (excId === 'bitmart') {
-        return await _bitmartDepAddr(sym, netApiCode, keys);
       } else if (excId === 'kraken') {
         return await _krakenDepAddr(sym, netApiCode, keys);
       } else if (excId === 'coinbase') {
@@ -245,54 +243,7 @@
     return null;
   }
 
-  // ── BitMart deposit address ──
-  async function _bitmartDepAddr(sym, network, keys) {
-    // BitMart sign: HMAC-SHA256(secret, timestamp + '#' + memo + '#' + body)
-    // For GET requests, body is the JSON form of the query params.
-    var ts = Date.now().toString();
-    var pass = keys.passphrase || '';
-    var bodyStr = JSON.stringify({ currency: sym });
-    var sigStr = ts + '#' + pass + '#' + bodyStr;
-    var sig = await _hmac256(keys.secret, sigStr);
-    var url = 'https://api-cloud.bitmart.com/account/v1/deposit/address?currency=' + sym;
-    var res = await _nxSignedFetch(url, {
-      method: 'GET',
-      headers: { 'X-BM-KEY': keys.apiKey, 'X-BM-SIGN': sig, 'X-BM-TIMESTAMP': ts },
-      ms: 10000
-    });
-    var d = await res.json();
-    if (d && d.data && d.data.address) return { address: d.data.address, memo: d.data.address_memo || d.data.memo || '' };
-    return null;
-  }
 
-  // ── BitMart withdraw — POST /account/v1/withdraw/apply
-  // BitMart can withdraw via API, but ONLY to addresses already verified
-  // on the website/app (Account → Withdraw → Add withdrawal address →
-  // save as Verified). Unverified addresses are rejected by the API with
-  // a clear error, which we surface as-is so the user knows to verify
-  // the address on bitmart.com first.
-  async function _bitmartWithdraw(sym, network, addr, amt, keys) {
-    var ts = Date.now().toString();
-    var pass = keys.passphrase || '';
-    // currency must be the combined token-network string BitMart uses,
-    // e.g. "USDT-TRC20" — network here is already that apiCode.
-    var currency = network || sym;
-    var body = { currency: currency, amount: String(amt), address: addr };
-    var bodyStr = JSON.stringify(body);
-    var sigStr = ts + '#' + pass + '#' + bodyStr;
-    var sig = await _hmac256(keys.secret, sigStr);
-    var res = await _nxSignedFetch('https://api-cloud.bitmart.com/account/v1/withdraw/apply', {
-      method: 'POST',
-      headers: { 'X-BM-KEY': keys.apiKey, 'X-BM-SIGN': sig, 'X-BM-TIMESTAMP': ts, 'Content-Type': 'application/json' },
-      body: bodyStr,
-      ms: 15000
-    });
-    var d = await res.json();
-    if (d && d.data && d.data.withdraw_id) return { id: d.data.withdraw_id };
-    // Surface BitMart's own message verbatim — most commonly "This address
-    // is not verified. Please add and verify this address on the client"
-    throw new Error(d && d.message ? d.message : 'BitMart withdraw failed');
-  }
 
   async function _krakenDepAddr(sym, network, keys) {
     // Kraken uses OTP-nonce-based auth; method list: DepositAddresses

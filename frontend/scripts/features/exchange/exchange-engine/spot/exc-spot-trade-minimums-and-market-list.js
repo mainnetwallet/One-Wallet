@@ -24,7 +24,6 @@
     bybit:      { minQty: 0,       minNotional: 1,   stepSize: 0.000001 },  // Bybit: basePrecision 6 decimals common
     gateio:     { minQty: 0,       minNotional: 1,   stepSize: 0.0001   },  // Gate.io: amount_precision typically 4
     bitget:     { minQty: 0,       minNotional: 1,   stepSize: 0.0001   },  // Bitget: quantityPrecision 4 common
-    bitmart:    { minQty: 0,       minNotional: 5,   stepSize: 0.000001 },  // BitMart: 6 decimal precision common
     bingx:      { minQty: 0,       minNotional: 1,   stepSize: 0.0001   },  // BingX: stepSize 4 decimals typical
     htx:        { minQty: 0,       minNotional: 1,   stepSize: 0.000001 },  // HTX (Huobi): amount-precision 6 common
     kraken:     { minQty: 0.0001,  minNotional: 1,   stepSize: 0.0001   },  // Kraken: ordermin BTC=0.0001, 4 dec typical
@@ -92,16 +91,6 @@
           // quantityPrecision is decimal places
           var qPrec = parseInt(sym.quantityPrecision);
           result.stepSize = (!isNaN(qPrec) && qPrec >= 0) ? Math.pow(10, -qPrec) : staticFallback.stepSize;
-        }
-      } else if (exc.id === 'bitmart') {
-        var bmSym = symbol.replace(/^([A-Z0-9]+)(USDT|BTC|ETH)$/, '$1_$2');
-        var data = await __NX.fetchJsonWithFallback(exc.baseUrl + '/spot/v1/symbols/details');
-        var sym = ((data.data && data.data.symbols) || []).find(function(s){ return s.symbol === bmSym; });
-        if (sym) {
-          result.minQty = parseFloat(sym.min_buy_amount) || 0;
-          result.minNotional = parseFloat(sym.min_buy_amount) || staticFallback.minNotional;
-          // trade_step is the step size string e.g. "0.000001"
-          result.stepSize = parseFloat(sym.trade_step) || staticFallback.stepSize;
         }
       } else if (exc.id === 'bingx') {
         var data = await __NX.fetchJsonWithFallback(exc.baseUrl + '/openApi/spot/v1/common/symbols?symbol=' + symbol);

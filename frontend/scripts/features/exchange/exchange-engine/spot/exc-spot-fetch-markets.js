@@ -50,25 +50,6 @@
           };
         });
       }
-      if (exc.id === 'bitmart') {
-        // BitMart v3 tickers: each row is a positional ARRAY, not an object —
-        // [symbol, last, v_24h, qv_24h, open_24h, high_24h, low_24h, fluctuation,
-        //  bid_px, bid_sz, ask_px, ask_sz, ts]. Reading t.symbol/t.last (object
-        // access) on an array silently returns undefined for every field, which
-        // collapsed every row to symbol:'' — the empty "/" pair, NaN%, and the
-        // empty Amount() unit all traced back to this.
-        var data = await __NX.oneDataFetch(exc.baseUrl + '/spot/quotation/v3/tickers', undefined, 'bitmart');
-        return ((data.data)||[]).map(function(t) {
-          return {
-            symbol: __NX.fromUnderscoreSymbol(t[0]),
-            price: parseFloat(t[1]),
-            change: parseFloat(t[7]) * 100,
-            volume: parseFloat(t[3]),
-            high: parseFloat(t[5]),
-            low: parseFloat(t[6]),
-          };
-        });
-      }
       if (exc.id === 'bitget') {
         var data = await __NX.oneDataFetch(exc.baseUrl + '/api/v2/spot/market/tickers', undefined, 'bitget');
         return ((data.data)||[]).map(function(t) {

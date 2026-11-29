@@ -37,10 +37,6 @@
         var data = await __NX.bybitFetch('/v5/account/wallet-balance', {accountType:'UNIFIED',coin:asset}, keys);
         var coin = ((data.result||{}).list||[{}])[0];
         balance = coin ? parseFloat((coin.totalAvailableBalance||0)) : 0;
-      } else if (exc.id === 'bitmart') {
-        var data = await __NX.bitmartFetch(exc.endpoints.balance, {}, keys);
-        var w = (((data.data)||{}).wallet||[]).find(function(b) { return b.currency === asset; });
-        balance = w ? parseFloat(w.available) : 0;
       } else if (exc.id === 'bitget') {
         var data = await __NX.bitgetFetch(exc.endpoints.balance, {}, keys);
         var a2 = ((data.data)||[]).find(function(b) { return b.coin === asset; });
@@ -226,17 +222,6 @@
           console.error('[KuCoin order failed] request:', kcBody, 'response:', res);
           throw new Error((res && (res.msg || res.code)) || 'Order rejected by exchange');
         }
-      } else if (exc.id === 'bitmart') {
-        var bmBody = {
-          symbol: __NX.toUnderscoreSymbol(__NX.state.activePair),
-          side: side,
-          type: __NX.state.orderType === 'limit' ? 'limit' : 'market',
-        };
-        if (__NX.state.orderType === 'limit') { bmBody.size = amount.toString(); bmBody.price = limitPrice.toString(); }
-        else if (side === 'buy') { bmBody.notional = (amount * refPrice).toFixed(6); }
-        else { bmBody.size = amount.toString(); }
-        res = await __NX.bitmartFetch(exc.endpoints.order, bmBody, keys, 'POST');
-        if (!res || res.code !== 1000) throw new Error((res && res.message) || 'Order rejected by exchange');
       } else if (exc.id === 'bitget') {
         var bgBody = {
           symbol: __NX.state.activePair,

@@ -109,12 +109,6 @@
           .filter(function(s){ return s.status !== 'Delisted' && s.quoteCurrency === 'USDT'; })
           .map(function(s){ var base = s.baseCurrency || s.contractUnderlyingAssets; return { symbol: base + 'USDT', base: base }; });
       }
-      // bitmart — contract symbol is already canonical (e.g. BTCUSDT)
-      if (excId === 'bitmart') {
-        return ((d && d.data && d.data.symbols) || [])
-          .filter(function(s){ return s.quote_currency === 'USDT' && s.status !== 'Delisted'; })
-          .map(function(s){ return { symbol: s.symbol, base: s.base_currency }; });
-      }
       // kraken futures — USD-quoted PF_ (perpetual futures) instruments; XBT->BTC like KuCoin
       if (excId === 'kraken') {
         return ((d && d.instruments) || [])

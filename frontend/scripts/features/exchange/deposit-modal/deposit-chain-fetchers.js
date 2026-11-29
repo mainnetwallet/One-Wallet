@@ -17,7 +17,6 @@
       else if (excId === 'gateio')    raw = await _gateioChains(sym, keys);
       else if (excId === 'bitget')    raw = await _bitgetChains(sym);
       else if (excId === 'htx')       raw = await _htxChains(sym, keys);
-      else if (excId === 'bitmart')   raw = await _bitmartChains(sym, keys);
       else if (excId === 'phemex')    raw = await _phemexChains(sym, keys);
       else if (excId === 'digifinex') raw = await _digifinexChains(sym, keys);
       else if (excId === 'lbank')     raw = await _lbankChains(sym, keys);
@@ -299,49 +298,7 @@
     return chains.length ? chains : null;
   }
 
-  // ── BitMart: /spot/v1/currencies (public) ──
-  async function _bitmartChains(sym, keys) {
-    var res = await _nxSignedFetch('https://api-cloud.bitmart.com/account/v1/currencies', {
-      ms: 12000
-    });
-    var d = await res.json();
-    if (!d || !d.data || !Array.isArray(d.data.currencies)) return null;
-    var symUp = sym.toUpperCase();
-    var rows = d.data.currencies.filter(function(c) {
-      if (!c.currency) return false;
-      var base = c.currency.split('-')[0].toUpperCase();
-      return base === symUp;
-    });
-    var chains = [];
-    rows.forEach(function(c) {
-      if (!c.deposit_enabled) return;
-      var entry = _buildChainDirect(c.network || c.currency, c.currency, c.contract_address || '');
-      if (entry) chains.push(entry);
-    });
-    return chains.length ? chains : null;
-  }
 
-  // ── BitMart withdraw-enabled chains (same endpoint, withdraw_enabled filter) ──
-  async function _bitmartChainsWd(sym, keys) {
-    var res = await _nxSignedFetch('https://api-cloud.bitmart.com/account/v1/currencies', {
-      ms: 12000
-    });
-    var d = await res.json();
-    if (!d || !d.data || !Array.isArray(d.data.currencies)) return null;
-    var symUp = sym.toUpperCase();
-    var rows = d.data.currencies.filter(function(c) {
-      if (!c.currency) return false;
-      var base = c.currency.split('-')[0].toUpperCase();
-      return base === symUp;
-    });
-    var chains = [];
-    rows.forEach(function(c) {
-      if (!c.withdraw_enabled) return;
-      var entry = _buildChainDirect(c.network || c.currency, c.currency, c.contract_address || '');
-      if (entry) chains.push(entry);
-    });
-    return chains.length ? chains : null;
-  }
 
 
   // ── Phemex: GET /public/products → currencies[].networks[] ──

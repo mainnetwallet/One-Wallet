@@ -135,7 +135,7 @@
     var amt   = parseFloat(document.getElementById('fut-amount').value) || 0;
     if (amt <= 0) { if (typeof showToast === 'function') showToast('Enter amount first'); return; }
     var excId = __NX.state.exchangeId;
-    var _contractExcSub = ['kucoin','kraken','htx','bitmart','mexc'];
+    var _contractExcSub = ['kucoin','kraken','htx','mexc'];
     var _refPrice = price || __NX.state.lastPrice || 1;
     if (_contractExcSub.indexOf(excId) !== -1 && __NX.state.amtUnit === 'USDT') {
       // Amount field = margin (collateral). Convert: margin → notional → contracts
@@ -441,28 +441,6 @@
           if (typeof showToast === 'function') showToast('✅ Order placed #' + (result.data||{}).orderID);
           __NX.loadOpenOrders(); __NX.loadPositions();
         } else { throw new Error(result.msg || JSON.stringify(result)); }
-
-      } else if (excId === 'bitmart') {
-        var body = {
-          symbol: exSym,
-          side: __NX.state.side === 'buy' ? 1 : 2,
-          type: __NX.state.orderType === 'market' ? 5 : __NX.state.orderType === 'stop_market' ? 6 : __NX.state.orderType === 'stop_limit' ? 2 : 1,
-          leverage: __NX.state.leverage,
-          size: Math.max(1, Math.round(amt)),
-          open_type: __NX.state.marginMode === 'Isolated' ? 'isolated' : 'cross',
-        };
-        if (__NX.state.orderType === 'limit' || __NX.state.orderType === 'stop_limit') {
-          body.price = price.toFixed(__NX.getDecimals(__NX.state.tickSize));
-          body.timeInForce = tif === 'IOC' ? 2 : tif === 'FOK' ? 4 : 1;
-        }
-        if (__NX.state.orderType === 'stop_market' || __NX.state.orderType === 'stop_limit') { body.trigger_price = price.toFixed(__NX.getDecimals(__NX.state.tickSize)); }
-        if (tpPrice > 0) body.preset_take_profit_price = parseFloat(tpPrice.toFixed(__NX.getDecimals(__NX.state.tickSize)));
-        if (slPrice > 0) body.preset_stop_loss_price   = parseFloat(slPrice.toFixed(__NX.getDecimals(__NX.state.tickSize)));
-        result = await __NX.signedFetch(cfg, cfg.order, null, 'POST', body);
-        if (result.code === 1000) {
-          if (typeof showToast === 'function') showToast('✅ Order placed #' + (result.data||{}).order_id);
-          __NX.loadOpenOrders(); __NX.loadPositions();
-        } else { throw new Error(result.message || JSON.stringify(result)); }
 
       } else if (excId === 'kraken') {
         var krakenReduceOnly = !!(document.getElementById('fut-chk-reduce') && document.getElementById('fut-chk-reduce').classList.contains('fut-chk-on'));

@@ -104,7 +104,7 @@
         if (r.code && r.code !== '200000') throw new Error(r.msg || r.code);
 
       } else if (excId === 'mexc' || excId === 'gateio' || excId === 'htx' ||
-                 excId === 'phemex' || excId === 'bitmart' || excId === 'digifinex' ||
+                 excId === 'phemex' || excId === 'digifinex' ||
                  excId === 'kraken' || excId === 'lbank' || excId === 'bitfinex') {
         // These exchanges: margin mode is set per-order or at account level (no switch endpoint)
         if (typeof showToast === 'function') showToast(
@@ -334,12 +334,6 @@
         });
         if (r.code !== 0) throw new Error(r.msg || r.code);
 
-      } else if (excId === 'bitmart') {
-        var r = await __NX.signedFetch(cfg, '/contract/private/submit-leverage', null, 'POST', {
-          symbol: exSym, leverage: String(n), open_type: __NX.state.marginMode === 'Isolated' ? 'isolated' : 'cross',
-        });
-        if (r.code !== 1000) throw new Error(r.message || r.code);
-
       } else if (excId === 'digifinex') {
         var r = await __NX.signedFetch(cfg, '/swap/v2/account/leverage', null, 'POST', {
           instrument_id: exSym, leverage: n,
@@ -452,11 +446,6 @@
           // maxLeverage field directly available in newer API
           if (item.maxLeverage) maxLev = parseInt(item.maxLeverage);
         }
-      } else if (excId === 'bitmart') {
-        // Public: GET /contract/public/details
-        var r = await fetch('https://api-cloud-v2.bitmart.com/contract/public/details?symbol=' + exSym).then(function(x){return x.json();});
-        var item = r && r.data && r.data.symbols && r.data.symbols[0];
-        if (item && item.max_leverage) maxLev = parseInt(item.max_leverage);
       } else if (excId === 'phemex') {
         // Public: GET /public/products
         var r = await fetch('https://api.phemex.com/public/products').then(function(x){return x.json();});
@@ -547,10 +536,6 @@
         var r = await __NX.signedFetch(cfg, '/api/v1/position', { symbol: exSym }, 'GET');
         if (r && r.data && r.data.realLeverage)
           fetched = Math.round(r.data.realLeverage);
-      } else if (excId === 'bitmart') {
-        var r = await __NX.signedFetch(cfg, '/contract/private/position', { symbol: exSym }, 'GET');
-        if (r && r.data && r.data.positions && r.data.positions[0] && r.data.positions[0].leverage)
-          fetched = parseInt(r.data.positions[0].leverage);
       } else if (excId === 'phemex') {
         var r = await __NX.signedFetch(cfg, '/g-accounts/accountPositions', { currency: 'USDT' }, 'GET');
         if (r && r.data && r.data.positions) {
