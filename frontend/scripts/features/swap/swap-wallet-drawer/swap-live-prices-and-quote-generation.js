@@ -1,5 +1,28 @@
 
 
+// ── Fetch for swap APIs: native Android bridge → direct fetch ──
+async function _swFetch(url, init, ms) {
+  ms = ms || 20000;
+  const isPost = init && (init.method || 'GET').toUpperCase() === 'POST';
+  // 1. Native Android bridge (runs on the device's HTTP stack, no CORS)
+  if (!isPost && window.nxBridgeGet) {
+    try {
+      const _nj = await nxBridgeGet(url, ms);
+      if (_nj != null) return { ok: true, status: 200, json: () => Promise.resolve(_nj), text: () => Promise.resolve(JSON.stringify(_nj)) };
+    } catch (_) {}
+  }
+  if (isPost && window.nxPost && window.OneBridge && typeof window.OneBridge.httpPost === 'function') {
+    try {
+      const _np = await window.nxPost(url, { headers: (init && init.headers) || {}, body: init && init.body, ms });
+      if (_np.ok) return _np;
+    } catch (_) {}
+  }
+  // 2. Direct fetch
+  const _r = await fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms) });
+  if (_r.ok) return _r;
+  throw new Error('_swFetch: HTTP ' + _r.status + ' for ' + url.split('?')[0]);
+}
+
 // Fetch live prices + real swap tx data during quote phase, cache for swap
 async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
   const fromToken = SW.fromToken;
@@ -225,29 +248,6 @@ async function swFetchLivePricesAndGenerateQuotes(fromAmt) {
   // Minimum USD thresholds per aggregator (below this → skip to avoid 400 errors)
   const _MIN_RANGO     = 0.50;  // Rango
   const _MIN_SYMBIOSIS = 0.50;  // Symbiosis
-
-  // ── Fetch for swap APIs: native Android bridge → direct fetch ──
-  async function _swFetch(url, init, ms) {
-    ms = ms || 20000;
-    const isPost = init && (init.method || 'GET').toUpperCase() === 'POST';
-    // 1. Native Android bridge (runs on the device's HTTP stack, no CORS)
-    if (!isPost && window.nxBridgeGet) {
-      try {
-        const _nj = await nxBridgeGet(url, ms);
-        if (_nj != null) return { ok: true, status: 200, json: () => Promise.resolve(_nj), text: () => Promise.resolve(JSON.stringify(_nj)) };
-      } catch (_) {}
-    }
-    if (isPost && window.nxPost && window.OneBridge && typeof window.OneBridge.httpPost === 'function') {
-      try {
-        const _np = await window.nxPost(url, { headers: (init && init.headers) || {}, body: init && init.body, ms });
-        if (_np.ok) return _np;
-      } catch (_) {}
-    }
-    // 2. Direct fetch
-    const _r = await fetch(url, { ...(init || {}), signal: AbortSignal.timeout(ms) });
-    if (_r.ok) return _r;
-    throw new Error('_swFetch: HTTP ' + _r.status + ' for ' + url.split('?')[0]);
-  }
 
   async function _quoteLiFi() {
     // LiFi multi-route: /advanced/routes — ALL routes (best + alternatives)
