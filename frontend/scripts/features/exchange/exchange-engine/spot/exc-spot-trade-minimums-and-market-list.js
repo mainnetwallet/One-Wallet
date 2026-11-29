@@ -340,11 +340,13 @@
   function filterAndRender() {
     var q = (document.getElementById('exc-mkt-search')||{}).value || '';
     q = q.toUpperCase().trim();
+    // Delisted / not-trading pairs come back with price 0 (e.g. BCC, VEN, PAX on Binance): hide them
     var list = __NX.state.markets.filter(function(m) {
-      return m.symbol.endsWith(__NX.state.activeQuote) && (!q || m.symbol.includes(q));
+      return m.symbol.endsWith(__NX.state.activeQuote) && isFinite(m.price) && m.price > 0 && (!q || m.symbol.includes(q));
     });
-    // Sort
-    list.sort(function(a,b) { return (b[__NX.state.sortCol] - a[__NX.state.sortCol]) * __NX.state.sortDir; });
+    // Sort: sortDir -1 = high to low (default: most traded first), 1 = low to high
+    var _n = function(v) { return isFinite(v) ? v : 0; };
+    list.sort(function(a,b) { return (_n(a[__NX.state.sortCol]) - _n(b[__NX.state.sortCol])) * __NX.state.sortDir; });
     // Pin top tokens at top (only when no search query)
     if (!q) {
       var pinned = [], rest = [];
