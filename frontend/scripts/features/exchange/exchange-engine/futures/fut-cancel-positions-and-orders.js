@@ -223,28 +223,38 @@
     if (__NX.state.exchangeId === excId && countEl) countEl.textContent = __NX.state.positions.length;
   }
 
+  function _emptyState(icon, title, withFunds) {
+    var funds = withFunds
+      ? '<div class="exf-empty-s">Available funds: ' + __NX.fmt(window._excUsdtBalanceCache || 0, 2) + ' USDT</div>'
+        + '<div class="exf-empty-s">Transfer funds to your Futures Wallet</div>'
+      : '';
+    return '<div class="exf-empty"><span class="material-icons-round">' + icon + '</span><div class="exf-empty-t">' + title + '</div>' + funds + '</div>';
+  }
+
   function renderPositions(positions) {
     var curTab = window._futBottomTab || 'positions';
     if (curTab !== 'positions') return;
     var listEl = document.getElementById('fut-bottom-list'); if (!listEl) return;
     if (!positions || !positions.length) {
-      listEl.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px 0;gap:8px;"><span class="material-icons-round" style="font-size:36px;color:rgba(255,255,255,0.1);">trending_up</span><span style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">No open positions</span></div>';
+      listEl.innerHTML = _emptyState('trending_up', 'No open positions', true);
       return;
     }
     listEl.innerHTML = positions.map(function(p) {
+      var isLong = p.side === 'Long';
+      var sideColor = isLong ? '#0ecb81' : '#f6465d';
+      var sideBg = isLong ? 'rgba(14,203,129,0.14)' : 'rgba(246,70,93,0.14)';
       var pnlColor = p.pnl >= 0 ? '#0ecb81' : '#f6465d';
-      return '<div style="display:flex;flex-direction:column;gap:4px;padding:10px 14px;background:rgba(255,255,255,0.03);border-radius:10px;border:1px solid rgba(255,255,255,0.07);margin-bottom:6px;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-          '<span style="font-size:12px;font-weight:800;color:var(--text-primary);font-family:var(--font-mono);">' + (p.sym||'?') + '</span>' +
-          '<span style="font-size:11px;font-weight:700;color:' + (p.side==='Long'?'#0ecb81':'#f6465d') + ';font-family:var(--font-mono);">' + (p.side||'') + ' × ' + (p.leverage||'') + '</span>' +
+      var lev = (p.leverage === undefined || p.leverage === null || p.leverage === '') ? '' : ' ' + String(p.leverage).replace(/x$/i, '') + 'x';
+      return '<div class="exf-pos">' +
+        '<div class="exf-pos-h">' +
+          '<span class="exf-pos-sym">' + (p.sym||'?') + '<span class="exf-pos-tag" style="color:' + sideColor + ';background:' + sideBg + ';">' + (p.side||'') + lev + '</span></span>' +
+          '<span class="exf-pos-pnl" style="color:' + pnlColor + ';">' + (p.pnl>=0?'+':'') + __NX.fmt(p.pnl,4) + ' USDT</span>' +
         '</div>' +
-        '<div style="display:flex;justify-content:space-between;">' +
-          '<span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">Size: ' + __NX.fmt(p.size,4) + '  Entry: $' + __NX.fmt(p.entry,2) + '</span>' +
-          '<span style="font-size:11px;font-weight:700;color:' + pnlColor + ';font-family:var(--font-mono);">' + (p.pnl>=0?'+':'') + __NX.fmt(p.pnl,4) + ' USDT</span>' +
-        '</div>' +
-        '<div style="display:flex;justify-content:space-between;">' +
-          '<span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">Liq: $' + __NX.fmt(p.liq,2) + '</span>' +
-          '<span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">Margin: ' + __NX.fmt(p.margin,2) + ' USDT</span>' +
+        '<div class="exf-pos-g">' +
+          '<div><div class="exf-pos-k">Size</div><div class="exf-pos-v">' + __NX.fmt(p.size,4) + '</div></div>' +
+          '<div><div class="exf-pos-k">Entry</div><div class="exf-pos-v">$' + __NX.fmt(p.entry,2) + '</div></div>' +
+          '<div><div class="exf-pos-k">Liq. price</div><div class="exf-pos-v" style="color:#f6465d;">$' + __NX.fmt(p.liq,2) + '</div></div>' +
+          '<div><div class="exf-pos-k">Margin</div><div class="exf-pos-v">' + __NX.fmt(p.margin,2) + ' USDT</div></div>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -390,21 +400,18 @@
     if (curTab !== 'orders') return;
     var listEl = document.getElementById('fut-bottom-list'); if (!listEl) return;
     if (!orders || !orders.length) {
-      listEl.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px 0;gap:8px;"><span class="material-icons-round" style="font-size:36px;color:rgba(255,255,255,0.1);">receipt_long</span><span style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">No open orders</span></div>';
+      listEl.innerHTML = _emptyState('receipt_long', 'No open orders', false);
       return;
     }
     listEl.innerHTML = orders.map(function(o) {
       var sideColor = (o.side||'').toLowerCase().includes('buy') ? '#0ecb81' : '#f6465d';
       var dt = o.time ? new Date(typeof o.time === 'string' ? parseInt(o.time,10) : o.time).toLocaleTimeString() : '';
-      return '<div style="display:flex;flex-direction:column;gap:3px;padding:9px 14px;background:rgba(255,255,255,0.03);border-radius:10px;border:1px solid rgba(255,255,255,0.07);margin-bottom:5px;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-          '<span style="font-size:11px;font-weight:800;color:' + sideColor + ';font-family:var(--font-mono);">' + (o.side||'') + ' ' + (o.type||'') + '</span>' +
-          '<span onclick="FUT._cancelOrder(\'' + o.id + '\')" style="font-size:10px;color:#ef4444;font-family:var(--font-mono);cursor:pointer;padding:2px 6px;border:1px solid rgba(239,68,68,0.3);border-radius:4px;">Cancel</span>' +
+      return '<div class="exf-ord">' +
+        '<div class="exf-ord-h">' +
+          '<span class="exf-ord-s" style="color:' + sideColor + ';">' + (o.side||'') + ' ' + (o.type||'') + '</span>' +
+          '<span class="exf-ord-x" onclick="FUT._cancelOrder(\'' + o.id + '\')">Cancel</span>' +
         '</div>' +
-        '<div style="display:flex;justify-content:space-between;">' +
-          '<span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">$' + __NX.fmt(o.price,2) + '  Qty:' + __NX.fmt(o.qty,4) + '</span>' +
-          '<span style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">' + dt + '</span>' +
-        '</div>' +
+        '<div class="exf-ord-r"><span>$' + __NX.fmt(o.price,2) + '  Qty:' + __NX.fmt(o.qty,4) + '</span><span>' + dt + '</span></div>' +
       '</div>';
     }).join('');
   }
@@ -414,8 +421,7 @@
     window._futBottomTab = tab;
     ['positions','orders'].forEach(function(t) {
       var el = document.getElementById('fut-tt-' + t); if (!el) return;
-      if (t === tab) { el.style.color = 'var(--text-primary)'; el.style.borderBottomColor = 'var(--accent-primary)'; }
-      else { el.style.color = 'var(--text-muted)'; el.style.borderBottomColor = 'transparent'; }
+      el.classList.toggle('exf-btab-on', t === tab);
     });
     if (tab === 'positions') renderPositions(__NX.state.positions);
     else renderOrders(__NX.state.openOrders);

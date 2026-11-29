@@ -197,12 +197,12 @@
     var btn = document.getElementById('fut-submit-btn');
     if (!b || !s || !btn) return;
     if (side === 'buy') {
-      b.style.background = '#0ecb81'; b.style.color = '#fff';
-      s.style.background = 'transparent'; s.style.color = 'var(--text-muted)';
+      b.style.background = '#0ecb81'; b.style.color = '#04120c';
+      s.style.background = 'transparent'; s.style.color = 'var(--text-secondary)';
       btn.style.background = '#0ecb81'; btn.textContent = 'Buy / Long';
     } else {
-      s.style.background = '#f6465d'; s.style.color = '#fff';
-      b.style.background = 'transparent'; b.style.color = 'var(--text-muted)';
+      s.style.background = '#f6465d'; s.style.color = '#04120c';
+      b.style.background = 'transparent'; b.style.color = 'var(--text-secondary)';
       btn.style.background = '#f6465d'; btn.textContent = 'Sell / Short';
     }
   }

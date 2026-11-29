@@ -316,7 +316,7 @@
               var priceEl = document.getElementById('fut-price');
               if (priceEl && !priceEl.value) priceEl.value = last.toFixed(__NX.getDecimals(__NX.state.tickSize));
               var chgEl = document.getElementById('fut-chg');
-              if (chgEl) { chgEl.textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%'; chgEl.style.color = chg >= 0 ? '#0ecb81' : '#f6465d'; }
+              if (chgEl) { chgEl.textContent = (chg >= 0 ? '+' : '') + chg.toFixed(2) + '%'; chgEl.style.color = chg >= 0 ? '#0ecb81' : '#f6465d'; chgEl.style.background = chg >= 0 ? 'rgba(14,203,129,0.14)' : 'rgba(246,70,93,0.14)'; }
             });
           });
         }
@@ -392,7 +392,7 @@
     var priceEl = document.getElementById('fut-price');
     if (priceEl && !priceEl.value) priceEl.value = last.toFixed(__NX.getDecimals(__NX.state.tickSize));
     var chgEl = document.getElementById('fut-chg');
-    if (chgEl) { chgEl.textContent = (chg>=0?'+':'')+chg.toFixed(2)+'%'; chgEl.style.color = chg>=0?'#0ecb81':'#f6465d'; }
+    if (chgEl) { chgEl.textContent = (chg>=0?'+':'')+chg.toFixed(2)+'%'; chgEl.style.color = chg>=0?'#0ecb81':'#f6465d'; chgEl.style.background = chg>=0?'rgba(14,203,129,0.14)':'rgba(246,70,93,0.14)'; }
   }
 
   function stopFeed() {
@@ -433,7 +433,7 @@
     var midEl2 = document.getElementById('fut-ob-mid2');
     if (!asksEl || !bidsEl) return;
 
-    var ROW_H = 17;
+    var ROW_H = 20;
     var asksRowCount = asksEl.clientHeight ? Math.max(1, Math.floor(asksEl.clientHeight / ROW_H)) : 5;
     var bidsRowCount = bidsEl.clientHeight ? Math.max(1, Math.floor(bidsEl.clientHeight / ROW_H)) : 5;
 
@@ -447,20 +447,20 @@
     var askRows = rawAsks.slice(0, asksRowCount).reverse();
     asksEl.innerHTML = askRows.map(function(r) {
       var pct = maxVol ? (r[1]/maxVol*100).toFixed(1) : 0;
-      return '<div onclick="FUT.fillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 6px;height:17px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
+      return '<div onclick="FUT.fillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:20px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
         +'<div style="position:absolute;right:0;top:0;bottom:0;background:rgba(246,70,93,0.13);width:'+pct+'%;pointer-events:none;"></div>'
-        +'<span style="font-size:9px;font-weight:600;color:#f6465d;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtP(r[0])+'</span>'
-        +'<span style="font-size:9px;color:rgba(255,255,255,0.45);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtV(r[1])+'</span>'
+        +'<span style="font-size:11px;font-weight:600;color:#f6465d;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtP(r[0])+'</span>'
+        +'<span style="font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtV(r[1])+'</span>'
         +'</div>';
     }).join('');
 
     var bidRows = rawBids.slice(0, bidsRowCount);
     bidsEl.innerHTML = bidRows.map(function(r) {
       var pct = maxVol ? (r[1]/maxVol*100).toFixed(1) : 0;
-      return '<div onclick="FUT.fillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 6px;height:17px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
+      return '<div onclick="FUT.fillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:20px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
         +'<div style="position:absolute;right:0;top:0;bottom:0;background:rgba(14,203,129,0.13);width:'+pct+'%;pointer-events:none;"></div>'
-        +'<span style="font-size:9px;font-weight:600;color:#0ecb81;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtP(r[0])+'</span>'
-        +'<span style="font-size:9px;color:rgba(255,255,255,0.45);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtV(r[1])+'</span>'
+        +'<span style="font-size:11px;font-weight:600;color:#0ecb81;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtP(r[0])+'</span>'
+        +'<span style="font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+__NX.fmtV(r[1])+'</span>'
         +'</div>';
     }).join('');
 
