@@ -25,9 +25,23 @@ async function openSendConfirmSheet() {
   const netEl  = document.getElementById('csheet-network');
   const gasEl  = document.getElementById('csheet-gas');
 
-  if (amtEl) amtEl.textContent = _fmtBalDisplay(parseFloat(amt)) + ' ' + tok.symbol;
+  if (amtEl) amtEl.textContent = _fmtBalDisplay(parseFloat(amt));
   const usdRaw = document.getElementById('send-amount-usd')?.textContent || '≈ $0.00';
   if (usdEl) usdEl.textContent = usdRaw;
+  // Token (logo + symbol) sits under the amount
+  try {
+    const _ctSym = document.getElementById('csheet-token-sym');
+    const _ctIco = document.getElementById('csheet-token-icon');
+    const _ctTok = (typeof _sendCurTokenObj === 'function') ? _sendCurTokenObj() : null;
+    if (_ctSym) _ctSym.textContent = (_ctTok && _ctTok.sub) || tok.symbol || '';
+    if (_ctIco) {
+      _ctIco.innerHTML = '';
+      if (_ctTok && typeof getTokenLogoEl === 'function') {
+        _ctIco.style.background = (_ctTok.color || '#6366f1') + '22';
+        _ctIco.appendChild(getTokenLogoEl(_ctTok));
+      }
+    }
+  } catch (_) {}
   if (fromEl && sendWallet) {
     const addr = sendWallet.address;
     fromEl.textContent = addr.slice(0,8) + '…' + addr.slice(-6);
@@ -73,7 +87,7 @@ async function openSendConfirmSheet() {
             window._nativeMaxFinalAmt = _rawBalSp;  // full balance — paymaster pays gas
             const _spAmtInp = document.getElementById('send-amount');
             if (_spAmtInp) { _spAmtInp.value = _fmtAmtInput(_rawBalSp); _spAmtInp.dataset.fullVal = String(_rawBalSp); }
-            if (amtEl) amtEl.textContent = _fmtAmtInput(_rawBalSp) + ' ' + tok.symbol;
+            if (amtEl) amtEl.textContent = _fmtAmtInput(_rawBalSp);
             onSendAmountInput();
           }
         }
@@ -167,7 +181,7 @@ async function openSendConfirmSheet() {
 
       if (freshMax <= 0) {
         if (gasEl) { gasEl.textContent = '⚠️ Insufficient for gas'; gasEl.style.color = 'var(--accent-red)'; }
-        if (amtEl) amtEl.textContent = '0 ' + tok.symbol;
+        if (amtEl) amtEl.textContent = '0';
         return;
       }
 
@@ -185,7 +199,7 @@ async function openSendConfirmSheet() {
 
         if (amtEl) {
           const dispStr = freshMax.toLocaleString(undefined, { maximumFractionDigits: 8 });
-          amtEl.textContent = dispStr + ' ' + tok.symbol;
+          amtEl.textContent = dispStr;
         }
 
         const freshUsd = document.getElementById('send-amount-usd')?.textContent || '';

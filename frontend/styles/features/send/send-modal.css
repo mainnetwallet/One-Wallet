@@ -169,6 +169,13 @@
 
   /* Send / Confirm button colour: change it here only */
   :root { --send-cta: #4f46e5; }
+  .csheet-token {
+    display: inline-flex; align-items: center; gap: 8px; margin-top: 10px;
+    height: 34px; padding: 0 14px 0 6px; border-radius: 17px;
+    background: var(--bg-raised); border: 0.5px solid rgba(255,255,255,0.08);
+    font-family: var(--font-ui); font-size: 15px; font-weight: 500; color: var(--text-primary);
+  }
+  .csheet-token .send-pill-icon { width: 24px; height: 24px; }
   .csheet-confirm-btn {
     width: 100%; height: 54px; padding: 0;
     background: var(--send-cta); border: none; border-radius: 16px;
