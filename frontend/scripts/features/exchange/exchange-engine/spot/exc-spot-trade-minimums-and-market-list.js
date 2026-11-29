@@ -186,23 +186,79 @@
   // Shows the current pair's minimum order size/value under the Avbl/Max
   // row, and re-fetches whenever the pair or exchange changes.
 
-  async function fetchLogoMap() {
-    if (__NX.state.logoMap && Object.keys(__NX.state.logoMap).length > 50) return __NX.state.logoMap;
-    var map = __NX.state.logoMap || {};
+  // Logo sources, best first:
+  //   1. CoinGecko top-500 by market cap (c.image)
+  //   2. CoinMarketCap symbol -> id map (top 5000, cached 24h) + CMC's static image CDN,
+  //      which covers the long tail CoinGecko's first two pages miss
+  //   3. CoinCap icon CDN, tried by the <img> itself when a symbol is in neither map
+  var _CMC_LOGO_LS  = 'one_exc_cmc_logo_v1';
+  var _CMC_LOGO_TTL = 24 * 60 * 60 * 1000;
+  var _logoDone = false, _logoPromise = null;
+
+  function cmcLogoUrl(id) { return 'https://s2.coinmarketcap.com/static/img/coins/64x64/' + id + '.png'; }
+
+  async function loadCmcIdMap() {
     try {
-      for (var p = 1; p <= 2; p++) {
-        var data = await (typeof _cgFetch === 'function'
-          ? _cgFetch('coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=' + p + '&sparkline=false')
-          : fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=' + p + '&sparkline=false').then(function(r){ return r.json(); }));
-        if (!Array.isArray(data) || !data.length) break;
-        data.forEach(function(c) {
-          var sym = (c.symbol || '').toUpperCase();
-          if (sym && !map[sym]) map[sym] = c.image;
-        });
+      var raw = localStorage.getItem(_CMC_LOGO_LS);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && o.ids && Date.now() - o.ts < _CMC_LOGO_TTL) return o.ids;
       }
-    } catch(e) { console.error('[EXC] fetchLogoMap error:', e); }
-    __NX.state.logoMap = map;
-    return map;
+    } catch (e) {}
+    try {
+      var key = (typeof _API_KEYS !== 'undefined') ? _API_KEYS.CMC_PRO : '';
+      if (!key || !window.nxFetch) return {};
+      var res = await window.nxFetch('https://pro-api.coinmarketcap.com/v1/cryptocurrency/map?listing_status=active&limit=5000&sort=cmc_rank', {
+        headers: { 'X-CMC_PRO_API_KEY': key, 'Accept': 'application/json' }, ms: 12000
+      });
+      if (!res.ok) return {};
+      var j = await res.json();
+      var ids = {};
+      (j.data || []).forEach(function(c) {          // sorted by rank: the best-ranked coin keeps a shared symbol
+        var sym = (c.symbol || '').toUpperCase();
+        if (sym && !ids[sym]) ids[sym] = c.id;
+      });
+      if (Object.keys(ids).length) {
+        try { localStorage.setItem(_CMC_LOGO_LS, JSON.stringify({ ts: Date.now(), ids: ids })); } catch (e) {}
+      }
+      return ids;
+    } catch (e) { console.error('[EXC] loadCmcIdMap error:', e); return {}; }
+  }
+
+  function fetchLogoMap() {
+    if (_logoDone) return Promise.resolve(__NX.state.logoMap);
+    if (_logoPromise) return _logoPromise;
+    _logoPromise = (async function() {
+      var map = __NX.state.logoMap || {};
+      try {
+        for (var p = 1; p <= 2; p++) {
+          var data = await (typeof _cgFetch === 'function'
+            ? _cgFetch('coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=' + p + '&sparkline=false')
+            : fetch('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=' + p + '&sparkline=false').then(function(r){ return r.json(); }));
+          if (!Array.isArray(data) || !data.length) break;
+          data.forEach(function(c) {
+            var sym = (c.symbol || '').toUpperCase();
+            if (sym && c.image && !map[sym]) map[sym] = c.image;
+          });
+        }
+      } catch(e) { console.error('[EXC] fetchLogoMap error:', e); }
+      var ids = await loadCmcIdMap();
+      Object.keys(ids).forEach(function(sym) { if (!map[sym]) map[sym] = cmcLogoUrl(ids[sym]); });
+      __NX.state.logoMap = map;
+      _logoDone = Object.keys(map).length > 50;     // a failed/partial load is retried on the next call
+      return map;
+    })();
+    var clear = function() { _logoPromise = null; };
+    _logoPromise.then(clear, clear);
+    return _logoPromise;
+  }
+
+  // Loads logos in the background and redraws the lists once they arrive (never blocks the markets list)
+  function refreshLogos() {
+    var before = Object.keys(__NX.state.logoMap || {}).length;
+    return fetchLogoMap().then(function(map) {
+      if (Object.keys(map || {}).length !== before) filterAndRender();
+    }).catch(function() {});
   }
 
   // ── Render markets list ──
@@ -215,15 +271,19 @@
     }
     var html = '';
     var logos = __NX.state.logoMap || {};
+    // 1st failure -> try the CoinCap icon, 2nd failure (or a symbol with no known logo) -> drop the <img>, initials stay
+    var imgFallback = "if(!this.dataset.fb){this.dataset.fb=1;this.src='https://assets.coincap.io/assets/icons/'+this.dataset.s+'@2x.png'}else{this.remove()}";
     list.forEach(function(m, i) {
       var up = m.change >= 0;
       var baseSym = m.symbol.endsWith(__NX.state.activeQuote) ? m.symbol.slice(0, -__NX.state.activeQuote.length) : m.symbol;
       var logoUrl = logos[baseSym.toUpperCase()];
+      var symKey = encodeURIComponent(baseSym.toLowerCase());
+      var coincapUrl = 'https://assets.coincap.io/assets/icons/' + symKey + '@2x.png';
       html += '<div class="exc-mk-row" onclick="EXC.selectPairFromMarket(\''+m.symbol+'\')">' +
         '<span class="exc-mk-rank">'+(i+1)+'</span>' +
         '<div class="exc-mk-logo">' +
           '<span>'+baseSym.slice(0,3)+'</span>' +
-          (logoUrl ? '<img src="'+logoUrl+'" alt="" loading="lazy" onerror="this.remove()" />' : '') +
+          '<img src="'+(logoUrl || coincapUrl)+'" alt="" loading="lazy"'+(logoUrl ? '' : ' data-fb="1"')+' data-s="'+symKey+'" onerror="'+imgFallback+'" />' +
         '</div>' +
         '<div class="exc-mk-pair">' +
           '<div class="exc-mk-base">'+baseSym+'</div>' +
@@ -312,7 +372,7 @@
       __NX.state.markets = __NX._marketsCache[exc.id];
       filterAndRender();
       __NX.updateTradePairPrice();
-      fetchLogoMap();
+      refreshLogos();
       __NX.fetchMarkets(exc).then(function(list) {
         __NX._marketsCache[exc.id] = list;
         if (__NX.state.activeExchange === exc.id) {
@@ -328,11 +388,12 @@
     // show a spinner and wait on the network like before.
     var el = document.getElementById('exc-markets-list');
     if (el) el.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;padding:40px 0;gap:10px;"><div class="exc-spinner"></div><span style="font-size:13px;color:var(--text-muted);font-family:var(--font-mono);">Loading markets…</span></div>';
-    var results = await Promise.all([__NX.fetchMarkets(exc), fetchLogoMap()]);
-    __NX.state.markets = results[0];
+    var list = await __NX.fetchMarkets(exc);
+    __NX.state.markets = list;
     __NX._marketsCache[exc.id] = __NX.state.markets;
     filterAndRender();
     __NX.updateTradePairPrice();
+    refreshLogos();
   }
 
   // ── Preload every exchange's market list up front ──
