@@ -72,11 +72,15 @@
   border-bottom-color:var(--accent-primary);
 }
 .exc-q-btn {
-  padding:4px 8px;border-radius:8px;font-size:10px;font-weight:700;
-  font-family:var(--font-mono);cursor:pointer;color:var(--text-muted);
-  background:transparent;transition:all 0.18s;-webkit-tap-highlight-color:transparent;
+  position:relative;padding:8px 0;margin-right:24px;font-size:14px;font-weight:500;
+  font-family:var(--font-ui);cursor:pointer;color:var(--text-muted);
+  transition:color 0.18s;-webkit-tap-highlight-color:transparent;
 }
-.exc-q-active { background:var(--accent-primary);color:#fff; }
+.exc-q-active { color:var(--text-primary); }
+.exc-q-active::after {
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;
+  background:var(--accent-primary);border-radius:2px;
+}
 .fut-pct-dot {
   width:9px;height:9px;border-radius:50%;background:var(--bg-deep);
   border:2px solid rgba(255,255,255,0.18);transform:translate(-50%,-50%);
@@ -155,3 +159,58 @@
 .exc-conv-confirm-btn{width:100%;padding:15px;border-radius:14px;border:none;background:var(--accent-primary);color:#fff;font-size:14px;font-weight:800;font-family:var(--font-mono);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:all 0.18s;}
 .exc-conv-confirm-btn:disabled{background:rgba(255,255,255,0.09);color:var(--text-muted);cursor:not-allowed;}
 .exc-conv-unsupported{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:50px 24px;text-align:center;gap:12px;}
+
+/* ── Markets tab (flat list: search, quote tabs, moving, sortable header, ranked rows) ── */
+.exc-mk-search {
+  display:flex;align-items:center;gap:10px;margin:0 16px 12px;padding-bottom:10px;
+  border-bottom:1px solid var(--border-subtle);flex-shrink:0;
+}
+.exc-mk-search .material-icons-round { font-size:19px;color:var(--text-muted); }
+.exc-mk-search input {
+  flex:1;min-width:0;background:transparent;border:none;outline:none;
+  font-size:14px;color:var(--text-primary);font-family:var(--font-ui);
+}
+.exc-mk-quotes {
+  display:flex;margin:0 16px 10px;border-bottom:1px solid var(--border-subtle);flex-shrink:0;
+}
+.exc-mk-moving {
+  align-items:center;gap:8px;margin:0 16px;padding:2px 0 10px;flex-shrink:0;
+  font-size:12px;white-space:nowrap;overflow:hidden;
+}
+.exc-mk-moving .exc-mk-mv-label { color:var(--text-muted); }
+.exc-mk-mv-item { display:inline-flex;align-items:baseline;gap:5px;margin-right:6px;cursor:pointer;-webkit-tap-highlight-color:transparent; }
+.exc-mk-mv-item b { font-weight:700;color:var(--text-primary); }
+.exc-mk-mv-item i { font-style:normal;font-family:var(--font-mono);font-weight:700; }
+.exc-mk-head {
+  display:flex;align-items:center;padding:6px 16px 4px;flex-shrink:0;
+  font-size:12px;color:var(--text-muted);
+}
+.exc-mk-h-pair { flex:1;margin-left:74px; }
+.exc-mk-h-price, .exc-mk-h-chg { text-align:right;cursor:pointer;-webkit-tap-highlight-color:transparent; }
+.exc-mk-h-price { width:100px; }
+.exc-mk-h-chg { width:72px; }
+.exc-mk-sort-on { color:var(--text-primary); }
+.exc-mk-list {
+  flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px 16px;
+  border-top:1px solid var(--border-subtle);
+}
+.exc-mk-row {
+  display:flex;align-items:center;gap:12px;padding:12px 0;
+  border-bottom:1px solid var(--border-subtle);cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:opacity 0.15s;
+}
+.exc-mk-row:active { opacity:0.6; }
+.exc-mk-rank { width:14px;flex-shrink:0;font-size:11px;font-family:var(--font-mono);color:var(--text-muted); }
+.exc-mk-logo {
+  width:36px;height:36px;border-radius:50%;background:rgba(99,102,241,0.16);
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;position:relative;
+}
+.exc-mk-logo span { font-size:10px;font-weight:700;color:var(--accent-primary);font-family:var(--font-mono); }
+.exc-mk-logo img { position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%; }
+.exc-mk-pair { flex:1;min-width:0; }
+.exc-mk-base { font-size:15px;font-weight:700;color:var(--text-primary);font-family:var(--font-mono); }
+.exc-mk-quote { font-size:11px;color:var(--text-muted);font-family:var(--font-mono); }
+.exc-mk-price { width:100px;text-align:right;font-size:14px;font-weight:700;color:var(--text-primary);font-family:var(--font-mono); }
+.exc-mk-chg { width:72px;text-align:right;font-size:13px;font-weight:700;font-family:var(--font-mono); }
+.exc-mk-up { color:#22c55e; }
+.exc-mk-dn { color:#ef4444; }

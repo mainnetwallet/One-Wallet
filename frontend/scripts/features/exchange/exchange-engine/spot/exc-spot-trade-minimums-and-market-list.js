@@ -215,31 +215,56 @@
     }
     var html = '';
     var logos = __NX.state.logoMap || {};
-    list.forEach(function(m) {
+    list.forEach(function(m, i) {
       var up = m.change >= 0;
-      var chgColor = up ? '#22c55e' : '#ef4444';
       var baseSym = m.symbol.endsWith(__NX.state.activeQuote) ? m.symbol.slice(0, -__NX.state.activeQuote.length) : m.symbol;
       var logoUrl = logos[baseSym.toUpperCase()];
-      html += '<div class="exc-mkt-row" onclick="EXC.selectPairFromMarket(\''+m.symbol+'\')">' +
-        '<div style="flex:1;display:flex;align-items:center;gap:10px;">' +
-          '<div style="width:32px;height:32px;border-radius:50%;background:rgba(99,102,241,0.15);border:1px solid rgba(99,102,241,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;position:relative;">' +
-            '<span style="font-size:9px;font-weight:800;color:var(--accent-primary);font-family:var(--font-mono);">'+baseSym.slice(0,3)+'</span>' +
-            (logoUrl ? '<img src="'+logoUrl+'" alt="" loading="lazy" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;" onerror="this.remove()" />' : '') +
-          '</div>' +
-          '<div>' +
-            '<div style="font-size:13px;font-weight:700;color:var(--text-primary);font-family:var(--font-mono);">'+baseSym+'</div>' +
-            '<div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">/'+__NX.state.activeQuote+'</div>' +
-          '</div>' +
+      html += '<div class="exc-mk-row" onclick="EXC.selectPairFromMarket(\''+m.symbol+'\')">' +
+        '<span class="exc-mk-rank">'+(i+1)+'</span>' +
+        '<div class="exc-mk-logo">' +
+          '<span>'+baseSym.slice(0,3)+'</span>' +
+          (logoUrl ? '<img src="'+logoUrl+'" alt="" loading="lazy" onerror="this.remove()" />' : '') +
         '</div>' +
-        '<div style="width:90px;text-align:right;">' +
-          '<div style="font-size:13px;font-weight:700;color:var(--text-primary);font-family:var(--font-mono);">'+fmtPrice(m.price)+'</div>' +
+        '<div class="exc-mk-pair">' +
+          '<div class="exc-mk-base">'+baseSym+'</div>' +
+          '<div class="exc-mk-quote">/'+__NX.state.activeQuote+'</div>' +
         '</div>' +
-        '<div style="width:72px;text-align:right;">' +
-          '<div style="font-size:12px;font-weight:700;color:'+chgColor+';font-family:var(--font-mono);">'+(up?'+':'')+m.change.toFixed(2)+'%</div>' +
-        '</div>' +
+        '<div class="exc-mk-price">'+fmtPrice(m.price)+'</div>' +
+        '<div class="exc-mk-chg '+(up?'exc-mk-up':'exc-mk-dn')+'">'+(up?'+':'')+m.change.toFixed(2)+'%</div>' +
       '</div>';
     });
     el.innerHTML = html;
+  }
+
+  // ── Markets chrome: sort arrows + "Moving" line (derived from the live markets list) ──
+  function updateMarketsChrome() {
+    var col = __NX.state.sortCol, dir = __NX.state.sortDir;
+    [['price','exc-sort-price'],['change','exc-sort-change']].forEach(function(p) {
+      var s = document.getElementById(p[1]);
+      if (!s) return;
+      var on = col === p[0];
+      s.textContent = on ? (dir < 0 ? '↓' : '↑') : '↕';
+      if (s.parentNode) s.parentNode.classList.toggle('exc-mk-sort-on', on);
+    });
+    var mv = document.getElementById('exc-mk-moving');
+    if (!mv) return;
+    var q = __NX.state.activeQuote;
+    var pool = (__NX.state.markets || []).filter(function(m) {
+      return m.symbol.endsWith(q) && isFinite(m.change) && m.price > 0;
+    });
+    pool.sort(function(a, b) { return (b.volume || 0) - (a.volume || 0); });
+    pool = pool.slice(0, 30);                       // liquid pairs only
+    pool.sort(function(a, b) { return Math.abs(b.change) - Math.abs(a.change); });
+    var top = pool.slice(0, 2);
+    if (!top.length) { mv.style.display = 'none'; mv.innerHTML = ''; return; }
+    var h = '<span class="material-icons-round" style="font-size:16px;color:#fbbf24;">local_fire_department</span><span class="exc-mk-mv-label">Moving</span>';
+    top.forEach(function(m) {
+      var up = m.change >= 0;
+      var base = m.symbol.endsWith(q) ? m.symbol.slice(0, -q.length) : m.symbol;
+      h += '<span class="exc-mk-mv-item" onclick="EXC.selectPairFromMarket(\''+m.symbol+'\')"><b>'+base+'</b><i class="'+(up?'exc-mk-up':'exc-mk-dn')+'">'+(up?'+':'')+m.change.toFixed(2)+'%</i></span>';
+    });
+    mv.innerHTML = h;
+    mv.style.display = 'flex';
   }
 
   function fmtPrice(p) {
@@ -271,6 +296,7 @@
       list = pinned.concat(rest);
     }
     __NX.state.marketsFiltered = list;
+    updateMarketsChrome();
     renderMarkets(list);
     if (__NX.renderHome) __NX.renderHome();   // Home "Top movers" follow the live markets list
   }
