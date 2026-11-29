@@ -46,3 +46,8 @@
 # Keep annotations
 -keepattributes *Annotation*
 -keepattributes SourceFile,LineNumberTable
+
+# Called by reflection in InAppBrowserActivity (removes WebView's X-Requested-With header, which Cloudflare uses to spot WebViews)
+-keepclassmembers class androidx.webkit.WebSettingsCompat {
+    public static *** setRequestedWithHeaderOriginAllowList(...);
+}

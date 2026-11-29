@@ -1614,6 +1614,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(wv, true);
+        disableRequestedWithHeader(s);
 
         // ── Disable Android text-selection toolbar (copy/translate/web-search popup on long-press) ──
         wv.setOnTouchListener((v, ev) -> {
@@ -1684,42 +1685,50 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     Tab t = tabForWebView(view);
                     if (t != null && view == activeWebView()) captureThumb(t);
                 }, 1200);
-                // Inject desktop viewport override if desktop mode active
-                if (tab != null && tab.desktopMode) {
-                    injectDesktopViewport(view);
-                }
-                final String pageOrigin = originOf(view.getUrl());
-                if (pageOrigin != null) {
-                    view.evaluateJavascript(WEB3_PROVIDER_JS
-                        .replace("__ONE_CHAIN_ID__", selectedChainId != null ? selectedChainId : "0x1")
-                        .replace("__ONE_BRIDGE_TOKEN__", bridgeToken(pageOrigin))
-                        .replace("__ONE_ORIGIN__", jsStr(pageOrigin)), null);
-                }
-                // ── Inject CSS to disable text selection globally (prevents copy/translate toolbar) ──
-                view.evaluateJavascript(
-                    "(function(){" +
-                    "  var s=document.getElementById('_oneNoSelect');" +
-                    "  if(!s){" +
-                    "    s=document.createElement('style');" +
-                    "    s.id='_oneNoSelect';" +
-                    "    s.textContent='*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;}';" +
-                    "    document.head.appendChild(s);" +
-                    "  }" +
-                    "})()",
-                    null);
-                // ── Re-inject selected wallet immediately after provider inject ──
-                final WebView finalView = view;
-                // Snapshot the current page load sequence. Delayed lambdas check this
-                // before firing so stale callbacks from previous navigations are no-ops.
-                final int pageSeq = mPageSeq.getOrDefault(view, 0);
-                // Restore immediately (provider just injected), then at multiple delays
-                // to catch slow-init dApps (wagmi/web3modal can take 1-3s to init)
-                restoreSelectedWalletIntoPage(finalView);
-                view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 300);
-                view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 800);
-                view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 1800);
-                view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 3500);
+                // While Cloudflare's bot check is on screen the page is left completely untouched (no provider, CSS or
+                // viewport injection): tampering with the document is one of the things the check looks for. When the
+                // check passes Cloudflare loads the real page, onPageFinished runs again and the wallet is injected then.
+                final Tab injTab = tab;
+                view.evaluateJavascript(CF_CHALLENGE_CHECK_JS, challengeRes -> {
+                    if (isDestroyed() || "true".equals(challengeRes)) return;
+                    Tab tab2 = injTab;
+                    // Inject desktop viewport override if desktop mode active
+                    if (tab2 != null && tab2.desktopMode) {
+                        injectDesktopViewport(view);
+                    }
+                    final String pageOrigin = originOf(view.getUrl());
+                    if (pageOrigin != null) {
+                        view.evaluateJavascript(WEB3_PROVIDER_JS
+                            .replace("__ONE_CHAIN_ID__", selectedChainId != null ? selectedChainId : "0x1")
+                            .replace("__ONE_BRIDGE_TOKEN__", bridgeToken(pageOrigin))
+                            .replace("__ONE_ORIGIN__", jsStr(pageOrigin)), null);
+                    }
+                    // ── Inject CSS to disable text selection globally (prevents copy/translate toolbar) ──
+                    view.evaluateJavascript(
+                        "(function(){" +
+                        "  var s=document.getElementById('_oneNoSelect');" +
+                        "  if(!s){" +
+                        "    s=document.createElement('style');" +
+                        "    s.id='_oneNoSelect';" +
+                        "    s.textContent='*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;}';" +
+                        "    document.head.appendChild(s);" +
+                        "  }" +
+                        "})()",
+                        null);
+                    // ── Re-inject selected wallet immediately after provider inject ──
+                    final WebView finalView = view;
+                    // Snapshot the current page load sequence. Delayed lambdas check this
+                    // before firing so stale callbacks from previous navigations are no-ops.
+                    final int pageSeq = mPageSeq.getOrDefault(view, 0);
+                    // Restore immediately (provider just injected), then at multiple delays
+                    // to catch slow-init dApps (wagmi/web3modal can take 1-3s to init)
+                    restoreSelectedWalletIntoPage(finalView);
+                    view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 300);
+                    view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 800);
+                    view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 1800);
+                    view.postDelayed(() -> { if (isSeqCurrent(finalView, pageSeq)) restoreSelectedWalletIntoPage(finalView); }, 3500);
 
+                });
                 view.evaluateJavascript("document.title", titleResult -> {
                     if (isDestroyed() || isFinishing()) return;
                     String pageTitle = titleResult;
@@ -1859,6 +1868,31 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
         return wv;
     }
+
+    /**
+     * WebView adds "X-Requested-With: &lt;this app's package name&gt;" to every request. Bot checks (Cloudflare) read that
+     * header as "embedded WebView" and keep re-challenging. An empty origin allow-list makes WebView stop sending it.
+     * Called by name so an older androidx.webkit without the API just skips it instead of failing to build.
+     */
+    private static void disableRequestedWithHeader(WebSettings s) {
+        try {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported("REQUESTED_WITH_HEADER_ALLOW_LIST")) return;
+            Class.forName("androidx.webkit.WebSettingsCompat")
+                .getMethod("setRequestedWithHeaderOriginAllowList", WebSettings.class, java.util.Set.class)
+                .invoke(null, s, new java.util.HashSet<String>());
+        } catch (Throwable t) {
+            android.util.Log.w("OneBrowser", "X-Requested-With header could not be removed: " + t);
+        }
+    }
+
+    /** True while the page is a Cloudflare "Just a moment..." / "Performing security verification" challenge. */
+    private static final String CF_CHALLENGE_CHECK_JS =
+        "(function(){try{" +
+        "if(window._cf_chl_opt)return true;" +
+        "var t=document.title||'';" +
+        "if(/^(just a moment|attention required|un instant|einen moment|checking your browser)/i.test(t)&&" +
+        "document.querySelector('script[src*=\"/cdn-cgi/challenge-platform/\"],#challenge-form,#cf-challenge-running'))return true;" +
+        "return false;}catch(e){return false;}})()";
 
     // Search pages: a result tap there stays in the same tab (only links on normal websites open a new tab).
     private static final String[] SEARCH_HOSTS = {
