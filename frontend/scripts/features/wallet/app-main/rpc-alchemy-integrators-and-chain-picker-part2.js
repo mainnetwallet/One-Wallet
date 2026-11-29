@@ -268,15 +268,15 @@ function homeSetMode(mode) {
   // Switch page
   if (isExchange) {
     switchPage('exchange');
-    // First Wallet -> Exchange entry this app session: show the SELECT
-    // EXCHANGE picker. Nothing fires here besides that — no header/status
-    // calls, no market/balance/portfolio loads. Picking an exchange in the
-    // modal is what triggers EXC.selectExchange(), which does all of that.
-    // Closing and reopening the app resets _initialized, so the picker
-    // shows again next launch. Later switches this session: nothing runs.
+    // First Wallet -> Exchange entry this app session: EXC.init() loads the
+    // exchange the user picked last time (saved in 'one_exc_active'), or
+    // shows the SELECT EXCHANGE picker only if none is saved yet.
+    // Closing and reopening the app resets _initialized, so init() runs once
+    // per launch — but no longer re-asks for an exchange already chosen.
+    // Later switches this session: nothing runs.
     if (window.EXC && !EXC._initialized) {
       EXC._initialized = true;
-      EXC.openSelector();
+      EXC.init();
     }
   } else {
     switchPage('home');

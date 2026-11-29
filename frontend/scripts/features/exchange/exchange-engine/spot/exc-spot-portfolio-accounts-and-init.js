@@ -406,14 +406,21 @@
 
   // ── Init ──
   function init() {
-    try {
-      var saved = localStorage.getItem('one_exc_active');
-      if (saved) __NX.state.activeExchange = saved;
-    } catch(e) {}
-    // First Wallet -> Exchange entry per app session: just show the
-    // SELECT EXCHANGE picker. Nothing else runs — no header/status/tab
-    // setup, no market/balance/portfolio calls. selectExchange() (fired
-    // by the user's tap in the modal) handles all of that itself.
-    __NX.openSelector();
+    // First Wallet -> Exchange entry per app session (called from
+    // homeSetMode). If the user already picked an exchange in an earlier
+    // session (saved in 'one_exc_active'), load it straight away through
+    // selectExchange() — it does the header/status/market/portfolio setup —
+    // so the SELECT EXCHANGE picker does not pop up on every app launch.
+    // Only when nothing valid is saved (first ever use, or the saved id is
+    // no longer a known exchange) show the picker.
+    var saved = null;
+    try { saved = localStorage.getItem('one_exc_active'); } catch(e) {}
+    var known = !!saved && __NX.EXCHANGES.some(function(e) { return e.id === saved; });
+    if (known) {
+      var p = __NX.selectExchange(saved);
+      if (p && typeof p.catch === 'function') p.catch(function(e) { console.warn('[EXC] init selectExchange failed:', e && e.message); });
+    } else {
+      __NX.openSelector();
+    }
   }
 })((window.__nxp = window.__nxp || {}).mod_exc_spot_engine = window.__nxp.mod_exc_spot_engine || {});
