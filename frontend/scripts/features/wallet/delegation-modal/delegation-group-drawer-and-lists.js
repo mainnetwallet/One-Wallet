@@ -86,7 +86,7 @@ function _renderDelGroupList() {
     keyInfo: function(gi, ki, pk) {
       return { title: WDU.defaultName(groups[gi], ki, 'hash'), sub: WDU.short(WDU.addressOf(pk), 10, 6) };
     },
-    onExpand: function(gi) { WDU.toggleInSet(_delOpenGroups, groups[gi].id); _renderDelGroupList(); },
+    onExpand: function(gi) { WDU.toggleExclusive(_delOpenGroups, groups[gi].id); _renderDelGroupList(); },
     onGroup: function(gi) { _delToggleGroup(groups[gi].id); },
     onKey: function(gi, ki) {
       const g = groups[gi];

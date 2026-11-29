@@ -73,7 +73,7 @@ function _renderCwGroupList() {
         if (ico) { ico.textContent = 'check'; setTimeout(function() { ico.textContent = 'content_copy'; }, 1500); }
       }
     },
-    onExpand: function(gi) { WDU.toggleInSet(_cwOpen, gi); _renderCwGroupList(); },
+    onExpand: function(gi) { WDU.toggleExclusive(_cwOpen, gi); _renderCwGroupList(); },
     onGroup: function(gi) {
       const g = groups[gi];
       const set = _cwGetSelectedKeys(g.id);

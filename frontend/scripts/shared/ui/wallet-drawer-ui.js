@@ -401,6 +401,13 @@
     if (set.has(v)) set.delete(v); else set.add(v);
   }
 
+  // Accordion variant: opening a group closes every other one, so only one group is expanded at a time.
+  function toggleExclusive(set, v) {
+    if (set.has(v)) { set.delete(v); return; }
+    set.clear();
+    set.add(v);
+  }
+
 
   // ── Hold a wallet row for 1 second to copy its full address ──
   // One document-level handler for every wallet list in the app (works for rows rendered later too).
@@ -540,6 +547,7 @@
     keyLabeler: keyLabeler,
     renameWallet: renameWallet,
     toggleInSet: toggleInSet,
+    toggleExclusive: toggleExclusive,
     scrollToKey: scrollToKey,
     copyAddress: copyAddress
   };

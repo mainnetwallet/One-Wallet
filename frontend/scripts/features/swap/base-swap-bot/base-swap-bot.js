@@ -205,6 +205,7 @@
         if (__NX._bsbPickerExpanded.has(idx)) {
           __NX._bsbPickerExpanded.delete(idx);
         } else {
+          __NX._bsbPickerExpanded.clear();   // only one group open at a time
           __NX._bsbPickerExpanded.add(idx);
         }
         __NX._bsbRenderList();

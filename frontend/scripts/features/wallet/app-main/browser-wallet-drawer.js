@@ -113,7 +113,7 @@ function _renderBrowserWalletDrawer() {
         sub: WDU.short(addr, 8, 6) + (isSel ? ' \u00b7 connected' : '')
       };
     },
-    onExpand: function(gi) { WDU.toggleInSet(_brBwdOpen, gi); _renderBrowserWalletDrawer(); },
+    onExpand: function(gi) { WDU.toggleExclusive(_brBwdOpen, gi); _renderBrowserWalletDrawer(); },
     onKey: function(gi, ki) {
       var addr = WDU.addressOf(groups[gi].keys[ki]);
       if (!addr || (selLower && addr.toLowerCase() === selLower)) return;

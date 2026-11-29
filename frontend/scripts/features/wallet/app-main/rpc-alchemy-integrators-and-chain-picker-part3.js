@@ -100,6 +100,7 @@ function _hwRenderGroupPicker() {
       if (_hwOpenGroups.has(gi)) {
         _hwOpenGroups.delete(gi);
       } else {
+        _hwOpenGroups.clear();   // only one group open at a time
         _hwOpenGroups.add(gi);
         // sync hidden select
         const gSel = document.getElementById('home-group-select');
@@ -120,10 +121,13 @@ function hwOpenGroupPicker() {
   const homeGroupId = document.getElementById('home-group-select')?.value;
   // Auto-expand the group that holds the active wallet (or the current home group)
   _hwOpenGroups = new Set();
+  let _hwInitIdx = -1;
   groups.forEach(function(g, gi) {
     const hasActive = typeof hwSelectedKey !== 'undefined' && hwSelectedKey && g.keys.includes(hwSelectedKey);
-    if (hasActive || g.id === homeGroupId) _hwOpenGroups.add(gi);
+    if (hasActive && _hwInitIdx < 0) _hwInitIdx = gi;
   });
+  if (_hwInitIdx < 0) _hwInitIdx = groups.findIndex(function(g) { return g.id === homeGroupId; });
+  if (_hwInitIdx >= 0) _hwOpenGroups.add(_hwInitIdx);   // only one group open at a time
   _hwRenderGroupPicker();
 
   const ov    = document.getElementById('hw-group-overlay');

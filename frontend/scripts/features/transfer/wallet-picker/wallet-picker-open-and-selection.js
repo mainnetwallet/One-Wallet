@@ -82,6 +82,7 @@
     if (_thPickerExpanded.has(idx)) {
       _thPickerExpanded.delete(idx);
     } else {
+      _thPickerExpanded.clear();   // only one group open at a time
       _thPickerExpanded.add(idx);
     }
     _thRenderList();

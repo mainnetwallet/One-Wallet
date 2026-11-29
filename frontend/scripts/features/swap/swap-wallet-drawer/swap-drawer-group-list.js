@@ -102,7 +102,7 @@ function _renderSwapWalletGroupList() {
     keyInfo: function(gi, ki, pk) {
       return { title: WDU.defaultName(groups[gi], ki), sub: WDU.short(WDU.addressOf(pk), 6, 4) };
     },
-    onExpand: function(gi) { WDU.toggleInSet(_swapDrawerOpen, groups[gi].id); _renderSwapWalletGroupList(); },
+    onExpand: function(gi) { WDU.toggleExclusive(_swapDrawerOpen, groups[gi].id); _renderSwapWalletGroupList(); },
     onGroup: function(gi) { _swapDrawerToggleGroup(groups[gi]); },
     onKey: function(gi, ki) { _swapDrawerToggleKey(groups[gi], ki); }
   });
