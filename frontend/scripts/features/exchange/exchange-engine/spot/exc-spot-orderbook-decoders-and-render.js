@@ -220,7 +220,7 @@
     // hasn't been laid out yet — the ResizeObserver in startOrderBook() will
     // trigger a re-render once it has a real height, so we never render more
     // rows than the column can actually hold.
-    var ROW_H = 17;
+    var ROW_H = 20;
     var asksH = asksEl.clientHeight;
     var bidsH = bidsEl.clientHeight;
     var asksRowCount = asksH ? Math.max(1, Math.floor(asksH / ROW_H)) : 0;
@@ -230,10 +230,10 @@
     var askRows = __NX._obAsks.slice(0, asksRowCount).reverse();
     asksEl.innerHTML = askRows.map(function(r) {
       var pct = maxVol ? (r[1]/maxVol*100) : 0;
-      return '<div onclick="excFillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 6px;height:17px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
+      return '<div onclick="excFillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:20px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
         +'<div style="position:absolute;right:0;top:0;bottom:0;background:rgba(246,70,93,0.13);width:'+pct.toFixed(1)+'%;pointer-events:none;"></div>'
-        +'<span style="font-size:9px;font-weight:600;color:#f6465d;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtPrice(r[0])+'</span>'
-        +'<span style="font-size:9px;color:rgba(255,255,255,0.45);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtVol(r[1])+'</span>'
+        +'<span style="font-size:11px;font-weight:600;color:#f6465d;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtPrice(r[0])+'</span>'
+        +'<span style="font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtVol(r[1])+'</span>'
         +'</div>';
     }).join('');
 
@@ -241,10 +241,10 @@
     var bidRows = __NX._obBids.slice(0, bidsRowCount);
     bidsEl.innerHTML = bidRows.map(function(r) {
       var pct = maxVol ? (r[1]/maxVol*100) : 0;
-      return '<div onclick="excFillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 6px;height:17px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
+      return '<div onclick="excFillPrice('+r[0]+')" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:0 8px;height:20px;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent;">'
         +'<div style="position:absolute;right:0;top:0;bottom:0;background:rgba(14,203,129,0.13);width:'+pct.toFixed(1)+'%;pointer-events:none;"></div>'
-        +'<span style="font-size:9px;font-weight:600;color:#0ecb81;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtPrice(r[0])+'</span>'
-        +'<span style="font-size:9px;color:rgba(255,255,255,0.45);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtVol(r[1])+'</span>'
+        +'<span style="font-size:11px;font-weight:600;color:#0ecb81;font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtPrice(r[0])+'</span>'
+        +'<span style="font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);position:relative;white-space:nowrap;">'+fmtVol(r[1])+'</span>'
         +'</div>';
     }).join('');
 

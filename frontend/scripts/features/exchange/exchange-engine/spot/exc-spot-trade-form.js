@@ -26,11 +26,11 @@
     var limRow = document.getElementById('exc-limit-row');
     var sideColor = (window._excSide === 'sell') ? '#f6465d' : '#0ecb81';
     if (mkt) {
-      mkt.style.color = type==='market' ? 'var(--text-primary)' : 'var(--text-muted)';
+      mkt.style.color = type==='market' ? 'var(--text-primary)' : 'var(--text-secondary)';
       mkt.style.borderBottomColor = type==='market' ? sideColor : 'transparent';
     }
     if (lmt) {
-      lmt.style.color = type==='limit' ? 'var(--text-primary)' : 'var(--text-muted)';
+      lmt.style.color = type==='limit' ? 'var(--text-primary)' : 'var(--text-secondary)';
       lmt.style.borderBottomColor = type==='limit' ? sideColor : 'transparent';
     }
     if (limRow) limRow.style.display = type==='limit' ? 'block' : 'none';
@@ -43,8 +43,8 @@
     var sellEl = document.getElementById('exc-side-sell');
     var btn    = document.getElementById('exc-main-btn');
     var pair   = (__NX.state.activePair||'BTCUSDT').replace('USDT','');
-    if (buyEl)  { buyEl.style.background  = side==='buy'  ? '#0ecb81' : 'transparent'; buyEl.style.color  = side==='buy'  ? '#fff' : 'var(--text-muted)'; }
-    if (sellEl) { sellEl.style.background = side==='sell' ? '#f6465d' : 'transparent'; sellEl.style.color = side==='sell' ? '#fff' : 'var(--text-muted)'; }
+    if (buyEl)  { buyEl.style.background  = side==='buy'  ? '#0ecb81' : 'transparent'; buyEl.style.color  = side==='buy'  ? '#04120c' : 'var(--text-secondary)'; }
+    if (sellEl) { sellEl.style.background = side==='sell' ? '#f6465d' : 'transparent'; sellEl.style.color = side==='sell' ? '#04120c' : 'var(--text-secondary)'; }
     if (btn) {
       btn.style.background = side==='buy' ? '#0ecb81' : '#f6465d';
       btn.textContent = side==='buy' ? 'Buy '+pair : 'Sell '+pair;

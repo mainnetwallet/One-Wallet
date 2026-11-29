@@ -371,8 +371,8 @@
     var ordersEl = document.getElementById('exc-trade-orders-list');
     var portEl   = document.getElementById('exc-trade-port-list');
     var isOpen = which === 'open';
-    if (openTab) { openTab.style.color = isOpen ? 'var(--text-primary)' : 'var(--text-muted)'; openTab.style.borderBottomColor = isOpen ? 'var(--accent-primary)' : 'transparent'; }
-    if (holdTab) { holdTab.style.color = !isOpen ? 'var(--text-primary)' : 'var(--text-muted)'; holdTab.style.borderBottomColor = !isOpen ? 'var(--accent-primary)' : 'transparent'; }
+    if (openTab) { openTab.style.color = isOpen ? 'var(--text-primary)' : 'var(--text-secondary)'; openTab.style.borderBottomColor = isOpen ? 'var(--accent-primary)' : 'transparent'; }
+    if (holdTab) { holdTab.style.color = !isOpen ? 'var(--text-primary)' : 'var(--text-secondary)'; holdTab.style.borderBottomColor = !isOpen ? 'var(--accent-primary)' : 'transparent'; }
     if (ordersEl) ordersEl.style.display = isOpen ? 'block' : 'none';
     if (portEl)   portEl.style.display   = !isOpen ? 'block' : 'none';
     if (isOpen) __NX.loadOrders('open', 'exc-trade-orders-list');
