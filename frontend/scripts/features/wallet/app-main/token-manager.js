@@ -74,7 +74,10 @@ function _tmBuildChainItem(c, isSelected) {
     closeTmChainPicker();
     if (typeof renderTmActiveList === 'function') renderTmActiveList();
     const q = document.getElementById('tm-search')?.value.trim();
-    if (q && q.length > 1 && !/^0x/.test(q)) {
+    if (q && /^0x/i.test(q)) {
+      // Contract address already pasted: keep it and look it up on the chain just picked
+      if (typeof onTmSearch === 'function') onTmSearch();
+    } else if (q && q.length > 1) {
       const _srBlock = document.getElementById('tm-search-results');
       if (_srBlock) _srBlock.style.display = 'block';
       (document.getElementById('tm-results-list') || {}).innerHTML = '';
@@ -134,8 +137,9 @@ function openTmChainPicker() {
   overlay.style.opacity = '1';
   overlay.style.pointerEvents = 'all';
   requestAnimationFrame(() => requestAnimationFrame(() => { modal.style.transform = 'none'; }));
-  // Focus search after animation
-  setTimeout(() => { if (searchEl) searchEl.focus(); }, 320);
+  // No auto-focus: opening the chain picker must not raise the keyboard.
+  // Also drop focus from the Manage Tokens search box so a keyboard that is already open goes away.
+  try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
   overlay.addEventListener('click', e => { if (e.target === overlay) closeTmChainPicker(); }, { once: true });
 }
 
