@@ -40,7 +40,7 @@
                 </div>
 
                 <!-- Order type -->
-                <div class="exf-sel-wrap">
+                <div class="exf-sel-wrap" onclick="excFutPick('fut-order-type','Order type')">
                   <select id="fut-order-type" onchange="FUT.setOrderType(this.value)" class="exf-sel">
                     <option value="limit">Limit</option>
                     <option value="market">Market</option>
@@ -106,7 +106,7 @@
                     <div id="fut-chk-tpsl" class="exf-chk"></div>
                     <span>TP/SL</span>
                   </div>
-                  <div class="exf-tif">
+                  <div class="exf-tif" onclick="excFutPick('fut-tif','Time in force')">
                     <select id="fut-tif">
                       <option value="GTC">GTC</option>
                       <option value="IOC">IOC</option>
@@ -149,11 +149,11 @@
                       <span id="fut-depth-sell-pct" style="color:#f6465d;">50%</span>
                     </div>
                     <div class="exf-depth-ctl">
-                      <select id="fut-ob-tick" onchange="FUT.setTick(this.value)" class="exf-tick">
+                      <div class="exf-tickw" onclick="excFutPick('fut-ob-tick','Tick size')"><select id="fut-ob-tick" onchange="FUT.setTick(this.value)" class="exf-tick">
                         <option value="0.1">0.1</option>
                         <option value="1">1</option>
                         <option value="0.01">0.01</option>
-                      </select>
+                      </select><span class="material-icons-round">expand_more</span></div>
                       <div class="exf-vbtn"><span class="material-icons-round">settings_input_composite</span></div>
                     </div>
                   </div>

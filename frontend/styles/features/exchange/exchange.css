@@ -420,3 +420,26 @@
 .exf-ord-s{font-size:13px;font-weight:700;font-family:var(--font-mono);}
 .exf-ord-x{font-size:11px;font-weight:600;color:#f87171;font-family:var(--font-ui);cursor:pointer;padding:4px 10px;border:1px solid rgba(239,68,68,0.35);border-radius:8px;}
 .exf-ord-r{display:flex;justify-content:space-between;font-size:11px;color:var(--text-secondary);font-family:var(--font-mono);}
+
+/* Futures: selects open a custom sheet instead of the grey native dialog */
+.exf-sel,.exf-tif select,.exf-tick{pointer-events:none;}
+.exf-sel-wrap,.exf-tif,.exf-tickw{cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.exf-tickw{position:relative;display:flex;align-items:center;}
+.exf-tickw .exf-tick{padding-right:22px;appearance:none;-webkit-appearance:none;}
+.exf-tickw .material-icons-round{position:absolute;right:5px;font-size:15px;color:var(--text-secondary);pointer-events:none;}
+#exf-pick-sheet{position:fixed;inset:0;z-index:21500;display:none;background:rgba(0,0,0,0);transition:background 0.22s;}
+#exf-pick-sheet.on{background:rgba(0,0,0,0.62);}
+.exf-pick-panel{position:absolute;left:0;right:0;bottom:0;padding:10px 16px calc(22px + env(safe-area-inset-bottom,0px));background:var(--bg-card);border:1px solid var(--border-subtle);border-bottom:none;border-radius:24px 24px 0 0;transform:translateY(100%);transition:transform 0.26s cubic-bezier(.2,.8,.2,1);max-height:70vh;display:flex;flex-direction:column;}
+#exf-pick-sheet.on .exf-pick-panel{transform:translateY(0);}
+.exf-pick-grab{width:36px;height:4px;margin:0 auto 14px;border-radius:2px;background:rgba(255,255,255,0.16);flex-shrink:0;}
+.exf-pick-t{margin:0 2px 12px;font-size:16px;font-weight:700;color:var(--text-primary);font-family:var(--font-ui);flex-shrink:0;}
+.exf-pick-list{display:flex;flex-direction:column;gap:8px;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+.exf-pick-opt{display:flex;align-items:center;gap:12px;padding:13px 14px;background:var(--bg-raised);border:1px solid var(--border-subtle);border-radius:14px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background 0.15s,border-color 0.15s;}
+.exf-pick-opt:active{background:var(--bg-glass-hover);}
+.exf-pick-opt.sel{background:rgba(99,102,241,0.12);border-color:rgba(99,102,241,0.5);}
+.exf-pick-txt{flex:1;min-width:0;}
+.exf-pick-n{font-size:15px;font-weight:700;color:var(--text-primary);font-family:var(--font-mono);}
+.exf-pick-d{margin-top:2px;font-size:11px;line-height:1.35;color:var(--text-secondary);font-family:var(--font-ui);}
+.exf-pick-r{width:20px;height:20px;flex-shrink:0;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,0.25);display:flex;align-items:center;justify-content:center;}
+.exf-pick-opt.sel .exf-pick-r{border-color:#818cf8;}
+.exf-pick-opt.sel .exf-pick-r::after{content:"";width:10px;height:10px;border-radius:50%;background:#818cf8;}

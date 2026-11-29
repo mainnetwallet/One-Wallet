@@ -177,3 +177,46 @@ function excFillPrice(price) {
 }
 
 
+
+
+// ── Futures: custom option sheet (replaces the native <select> dialog) ──
+var _EXF_DESC = {
+  'fut-tif': { GTC:'Good till cancelled. Stays open until filled or cancelled.', IOC:'Immediate or cancel. Fills what it can now, cancels the rest.', FOK:'Fill or kill. Fills the whole order now, or cancels it.' },
+  'fut-order-type': { limit:'Buy or sell at your price or better.', market:'Executes right away at the best available price.', stop_limit:'Places a limit order when the stop price is reached.', stop_market:'Places a market order when the stop price is reached.' }
+};
+function excFutPick(selId, title) {
+  var sel = document.getElementById(selId); if (!sel) return;
+  var sheet = document.getElementById('exf-pick-sheet');
+  if (!sheet) {
+    sheet = document.createElement('div');
+    sheet.id = 'exf-pick-sheet';
+    sheet.onclick = excFutPickClose;
+    sheet.innerHTML = '<div class="exf-pick-panel" onclick="event.stopPropagation()"><div class="exf-pick-grab"></div><div id="exf-pick-title" class="exf-pick-t"></div><div id="exf-pick-list" class="exf-pick-list"></div></div>';
+    document.body.appendChild(sheet);
+  }
+  document.getElementById('exf-pick-title').textContent = title || '';
+  var desc = _EXF_DESC[selId] || {};
+  var list = document.getElementById('exf-pick-list');
+  list.innerHTML = '';
+  Array.prototype.forEach.call(sel.options, function(o) {
+    var row = document.createElement('div');
+    row.className = 'exf-pick-opt' + (o.value === sel.value ? ' sel' : '');
+    var d = desc[o.value];
+    row.innerHTML = '<div class="exf-pick-txt"><div class="exf-pick-n"></div>' + (d ? '<div class="exf-pick-d"></div>' : '') + '</div><div class="exf-pick-r"></div>';
+    row.querySelector('.exf-pick-n').textContent = o.textContent.replace(/\s*▾\s*$/, '');
+    if (d) row.querySelector('.exf-pick-d').textContent = d;
+    row.onclick = function() {
+      sel.value = o.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      excFutPickClose();
+    };
+    list.appendChild(row);
+  });
+  sheet.style.display = 'block';
+  requestAnimationFrame(function() { requestAnimationFrame(function() { sheet.classList.add('on'); }); });
+}
+function excFutPickClose() {
+  var sheet = document.getElementById('exf-pick-sheet'); if (!sheet) return;
+  sheet.classList.remove('on');
+  setTimeout(function() { if (!sheet.classList.contains('on')) sheet.style.display = 'none'; }, 260);
+}
