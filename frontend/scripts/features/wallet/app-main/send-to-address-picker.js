@@ -31,13 +31,7 @@ function openSendToWgPicker() {
   if (modal) modal.style.transform = 'translateX(0)';
   haptic();
 
-  // Scroll selected item into view after animation
-  if (currentAddr) {
-    setTimeout(() => {
-      const sel = document.getElementById('send-to-wg-selected-item');
-      if (sel) WDU.scrollToKey(document.getElementById('send-to-wg-list'), sel);
-    }, 340);
-  }
+  // (The selected address is brought into view by the shared list: centred the first time, then it keeps its scroll.)
 }
 
 // TO picker (shared wallet drawer UI, single select): a group only expands, one address is picked.

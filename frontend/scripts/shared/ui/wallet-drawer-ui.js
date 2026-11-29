@@ -264,6 +264,12 @@
     if (!container._wduBound) {
       container._wduBound = true;
       container.addEventListener('click', onClick);
+      // Remember how far each group's wallet list is scrolled, so a redraw or reopening the drawer keeps it.
+      container._wduKeyScroll = {};
+      container.addEventListener('scroll', function (e) {
+        var t = e.target;
+        if (t && t.classList && t.classList.contains('wdu-keys')) container._wduKeyScroll[t.getAttribute('data-gid')] = t.scrollTop;
+      }, true);
     }
 
     if (!groups.length) {
@@ -304,7 +310,7 @@
         + '</div>';
 
       if (open) {
-        html += '<div class="wdu-keys">';
+        html += '<div class="wdu-keys" data-gid="' + esc(g.id != null ? g.id : gi) + '">';
         for (var ki = 0; ki < total; ki++) {
           var pk = keys[ki];
           var sel = !!(o.isKeySel && o.isKeySel(gi, ki));
@@ -332,6 +338,27 @@
 
     container.innerHTML = html;
     container.scrollTop = prevScroll;
+    restoreKeyScroll(container, multi, prevScroll);
+  }
+
+  // After a redraw: put every open group's wallet list back where it was. A group never scrolled before shows its
+  // selected wallet in the middle instead of the top of a long list (and, single select, the drawer list scrolls to it).
+  function restoreKeyScroll(container, multi, prevScroll) {
+    var mem = container._wduKeyScroll || {};
+    var placed = container._wduPlaced || (container._wduPlaced = {});   // groups already centred once
+    var boxes = container.querySelectorAll('.wdu-keys');
+    var firstSel = null;
+    for (var i = 0; i < boxes.length; i++) {
+      var box = boxes[i], id = box.getAttribute('data-gid');
+      if (Object.prototype.hasOwnProperty.call(mem, id)) { box.scrollTop = mem[id]; continue; }
+      if (placed[id]) continue;
+      var sel = box.querySelector('.wdu-sel');
+      if (!sel) continue;
+      placed[id] = true;
+      scrollToKey(box, sel, true);
+      if (!firstSel) firstSel = sel;
+    }
+    if (firstSel && !multi && !prevScroll) scrollToKey(container, firstSel, true);
   }
 
   function onClick(e) {
@@ -355,9 +382,10 @@
   // Centres wallet row `el` in the scrolling `list`, scrolling only the scroll boxes inside it (the group's own
   // key list first, then `list`). Do not use el.scrollIntoView(): it also scrolls every overflow:hidden ancestor,
   // which pushed the whole drawer (header included) upwards.
-  function scrollToKey(list, el) {
+  function scrollToKey(list, el, instant) {
     if (!list || !el) return;
     function centre(box, smooth) {
+      if (instant) smooth = false;
       var br = box.getBoundingClientRect(), er = el.getBoundingClientRect();
       var top = Math.max(0, box.scrollTop + (er.top - br.top) - (box.clientHeight - er.height) / 2);
       if (smooth) { try { box.scrollTo({ top: top, behavior: 'smooth' }); return; } catch (_) {} }

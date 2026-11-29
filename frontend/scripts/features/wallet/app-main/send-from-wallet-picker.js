@@ -36,13 +36,7 @@ async function openSendFromWgPicker() {
   if (modal)   modal.style.transform = 'translateX(0)';
   haptic();
 
-  // Scroll selected wallet item into view after panel animation
-  if (_sendFromSelectedPk) {
-    setTimeout(() => {
-      const sel = document.getElementById('send-from-wg-selected-item');
-      if (sel) WDU.scrollToKey(document.getElementById('send-from-wg-list'), sel);
-    }, 340);
-  }
+  // (The selected wallet is brought into view by the shared list: centred the first time, then it keeps its scroll.)
 }
 
 // Deselect the wallet currently used as the send source (tapping the selected wallet again)
