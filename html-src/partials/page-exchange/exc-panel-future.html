@@ -1,5 +1,11 @@
         <!-- ── FUTURE TAB (Perp Trading) — redesigned ── -->
         <div id="exc-panel-future" class="exc-panel" style="display:none;flex-direction:column;height:100%;overflow:hidden;position:relative;">
+          <!-- Mode tabs (Convert / Spot / Futures) — same bar as the Trade panel, Futures active -->
+          <div class="exc-ctabs">
+            <span class="exc-ctab" onclick="excFutTabGo('convert')">Convert</span>
+            <span class="exc-ctab" onclick="excFutTabGo('spot')">Spot</span>
+            <span class="exc-ctab active">Futures</span>
+          </div>
           <div class="exf-scroll">
 
             <!-- ── Pair card ── -->

@@ -220,3 +220,14 @@ function excFutPickClose() {
   sheet.classList.remove('on');
   setTimeout(function() { if (!sheet.classList.contains('on')) sheet.style.display = 'none'; }, 260);
 }
+
+// ── Futures panel: Convert / Spot tabs jump back to the Trade tab in that mode ──
+function excFutTabGo(mode) {
+  excSwitchTab('trade');
+  if (mode === 'convert') {
+    var ct = document.getElementById('exc-ctab-convert');
+    // switchTab('trade') just refreshed the disabled state for the active exchange
+    if (ct && ct.classList.contains('disabled')) { ct.onclick && ct.onclick(); return; }
+  }
+  excConvSetMode(mode);
+}
