@@ -709,13 +709,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
         rvNativeWalletGroups.setAdapter(nativeWalletGroupAdapter);
         findViewById(R.id.btnNativeWalletDrawerClose).setOnClickListener(v -> hideNativeWalletDrawer());
         nativeWalletDrawer.setOnClickListener(v -> {}); // consume
-        // Set drawer width to 50% of screen
+        // Drawer width = Home drawer width: min(300dp, 85% of screen); rounded left corners clip the content
+        nativeWalletDrawer.setClipToOutline(true);
         nativeWalletDrawer.post(() -> {
-            int halfWidth = getResources().getDisplayMetrics().widthPixels / 2;
+            int drawerW = nativeWalletDrawerWidth();
             android.view.ViewGroup.LayoutParams lp = nativeWalletDrawer.getLayoutParams();
-            lp.width = halfWidth;
+            lp.width = drawerW;
             nativeWalletDrawer.setLayoutParams(lp);
-            nativeWalletDrawer.setTranslationX(halfWidth);
+            nativeWalletDrawer.setTranslationX(drawerW);
         });
         // Full-screen swipe-right to dismiss: overlay intercepts touch everywhere
         nativeWalletDrawerOverlay.setOnTouchListener(new android.view.View.OnTouchListener() {
@@ -2954,10 +2955,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
         nativeWalletGroupsData = new org.json.JSONArray();
         try { nativeWalletGroupsData = new org.json.JSONArray(groupsJson); } catch (Exception ignored) {}
         // Update header
-        tvNativeWalletGroupCount.setText(nativeWalletGroupsData.length() + " GROUPS");
-        if (selectedWalletAddress != null && !selectedWalletAddress.isEmpty()) {
+        int groupCount = nativeWalletGroupsData.length();
+        tvNativeWalletGroupCount.setText(groupCount + (groupCount == 1 ? " GROUP" : " GROUPS"));
+        if (selectedWalletAddress != null && !selectedWalletAddress.isEmpty() && selectedWalletAddress.length() > 14) {
             String s = selectedWalletAddress;
-            tvNativeWalletActive.setText("● " + s.substring(0,6) + "..." + s.substring(s.length()-4) + " active");
+            tvNativeWalletActive.setText("Connected \u00b7 " + s.substring(0,8) + "\u2026" + s.substring(s.length()-6));
             tvNativeWalletActive.setVisibility(View.VISIBLE);
         } else {
             tvNativeWalletActive.setVisibility(View.GONE);
@@ -2965,14 +2967,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
         nativeWalletGroupAdapter.notifyDataSetChanged();
         nativeWalletDrawerOverlay.setVisibility(View.VISIBLE);
         // Animate drawer in from right
-        float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : getResources().getDisplayMetrics().widthPixels / 2f;
+        float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : (float) nativeWalletDrawerWidth();
         nativeWalletDrawer.setTranslationX(drawerW);
         nativeWalletDrawer.animate().translationX(0).setDuration(300)
             .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
     }
 
     private void hideNativeWalletDrawer() {
-        float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : getResources().getDisplayMetrics().widthPixels / 2f;
+        float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : (float) nativeWalletDrawerWidth();
         nativeWalletDrawer.animate().translationX(drawerW).setDuration(250)
             .setInterpolator(new android.view.animation.AccelerateInterpolator())
             .withEndAction(() -> nativeWalletDrawerOverlay.setVisibility(View.GONE)).start();
@@ -3455,108 +3457,193 @@ public class InAppBrowserActivity extends AppCompatActivity {
     }
 
     // ══════════════════════════════════════════════════════════════
-    // Native Wallet Group Adapter
+    // Native Wallet Group Adapter  (UI mirrors the Home wallet drawer: wallet-drawer-ui.js / .wdu-*)
     // ══════════════════════════════════════════════════════════════
+
+    /** Home drawer width: min(300dp, 85% of screen). */
+    private int nativeWalletDrawerWidth() {
+        float d = getResources().getDisplayMetrics().density;
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        return Math.round(Math.min(300f * d, screen * 0.85f));
+    }
+
+    // Group colours = WG_COLORS in the Home UI: { tinted bg, border, accent }
+    private static final int[][] WD_PALETTE = {
+        { 0x2E6366F1, 0x596366F1, 0xFF818CF8 },
+        { 0x2606B6D4, 0x5206B6D4, 0xFF22D3EE },
+        { 0x2410B981, 0x4D10B981, 0xFF34D399 },
+        { 0x21F59E0B, 0x4DF59E0B, 0xFFFBBF24 },
+        { 0x21F43F5E, 0x4DF43F5E, 0xFFFB7185 },
+        { 0x24A855F7, 0x4DA855F7, 0xFFC084FC },
+    };
+    private static final int WD_RAISED = 0xFF141423;
+    private static final int WD_GLASS = 0x0AFFFFFF;
+    private static final int WD_BORDER = 0x0FFFFFFF;
+    private static final int WD_TEXT = 0xFFF1F1F8;
+    private static final int WD_TEXT2 = 0xFF8B8BA7;
+    private static final int WD_MUTED = 0xFF4A4A65;
+
+    private int wdDp(float d) { return Math.round(d * getResources().getDisplayMetrics().density); }
+
+    private android.graphics.drawable.GradientDrawable wdShape(int fill, int stroke, float strokeDp, float radiusDp, boolean oval) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(oval ? android.graphics.drawable.GradientDrawable.OVAL : android.graphics.drawable.GradientDrawable.RECTANGLE);
+        if (!oval) g.setCornerRadius(wdDp(radiusDp));
+        g.setColor(fill);
+        if (strokeDp > 0) g.setStroke(Math.max(1, wdDp(strokeDp)), stroke);
+        return g;
+    }
+
+    private android.graphics.drawable.Drawable wdRipple(android.graphics.drawable.Drawable content, float radiusDp) {
+        return new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x22FFFFFF), content,
+            wdShape(0xFFFFFFFF, 0, 0, radiusDp, false));
+    }
+
+    private android.widget.ImageView wdIcon(android.content.Context ctx, int res, int sizeDp, int tint) {
+        android.widget.ImageView iv = new android.widget.ImageView(ctx);
+        iv.setImageResource(res);
+        iv.setColorFilter(tint);
+        iv.setLayoutParams(new android.widget.LinearLayout.LayoutParams(wdDp(sizeDp), wdDp(sizeDp)));
+        return iv;
+    }
+
     private class NativeWalletGroupAdapter extends RecyclerView.Adapter<NativeWalletGroupAdapter.VH> {
-        private final int[] COLORS = { 0xFF6366F1, 0xFF8B5CF6, 0xFF06B6D4, 0xFF10B981,
-                                        0xFFF59E0B, 0xFFEF4444, 0xFFEC4899, 0xFF14B8A6 };
         // Track expanded state per group ID (string) — NOT position, which shifts on rebind
         private final java.util.Set<String> expandedGroupIds = new java.util.HashSet<>();
 
         class VH extends RecyclerView.ViewHolder {
-            TextView tvGroupName, tvGroupCount, tvChevron;
+            android.widget.LinearLayout header;
+            android.widget.LinearLayout avatar;
+            TextView tvGroupName, tvGroupCount;
+            android.widget.FrameLayout chevronWrap;
+            android.widget.ImageView chevron;
+            android.widget.LinearLayout keysWrap;
+            android.view.View keysLine;
             LockableScrollView scrollContainer;
             android.widget.LinearLayout walletContainer;
-            android.view.View groupHeader;
             VH(android.view.View v) {
                 super(v);
+                header          = v.findViewById(android.R.id.content);
+                avatar          = v.findViewById(android.R.id.icon);
                 tvGroupName     = v.findViewById(android.R.id.text1);
                 tvGroupCount    = v.findViewById(android.R.id.text2);
-                tvChevron       = v.findViewById(android.R.id.icon1);
+                chevronWrap     = v.findViewById(android.R.id.icon2);
+                chevron         = v.findViewById(android.R.id.icon1);
+                keysWrap        = v.findViewById(android.R.id.custom);
+                keysLine        = v.findViewById(android.R.id.hint);
                 scrollContainer = (LockableScrollView) v.findViewWithTag("wallet_scroll");
                 walletContainer = v.findViewById(android.R.id.list);
-                groupHeader     = v.findViewById(android.R.id.content);
             }
         }
 
         @Override
         public VH onCreateViewHolder(ViewGroup parent, int viewType) {
-            android.widget.LinearLayout root = new android.widget.LinearLayout(parent.getContext());
+            android.content.Context ctx = parent.getContext();
+            android.widget.LinearLayout root = new android.widget.LinearLayout(ctx);
             root.setOrientation(android.widget.LinearLayout.VERTICAL);
-            root.setPadding(0, 0, 0, dp(4));
+            root.setPadding(0, 0, 0, wdDp(8));
             root.setLayoutParams(new RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT));
 
-            // Group header row — tappable
-            android.widget.LinearLayout header = new android.widget.LinearLayout(parent.getContext());
+            // Group header pill: round wallet avatar · name + sub · round chevron
+            android.widget.LinearLayout header = new android.widget.LinearLayout(ctx);
             header.setId(android.R.id.content);
             header.setOrientation(android.widget.LinearLayout.HORIZONTAL);
             header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            header.setPadding(dp(12), dp(10), dp(12), dp(10));
-            header.setBackgroundColor(0x14FFFFFF);
+            header.setPadding(wdDp(8), 0, wdDp(8), 0);
             header.setClickable(true);
             header.setFocusable(true);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-                header.setBackground(new android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(0x336366F1),
-                    new android.graphics.drawable.ColorDrawable(0x14FFFFFF), null));
-            }
-            android.widget.LinearLayout.LayoutParams hp = new android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
-            header.setLayoutParams(hp);
+            header.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, wdDp(46)));
 
-            android.widget.LinearLayout textCol = new android.widget.LinearLayout(parent.getContext());
+            android.widget.LinearLayout avatar = new android.widget.LinearLayout(ctx);
+            avatar.setId(android.R.id.icon);
+            avatar.setGravity(android.view.Gravity.CENTER);
+            avatar.setBackground(wdShape(WD_RAISED, 0, 0, 0, true));
+            android.widget.LinearLayout.LayoutParams avlp = new android.widget.LinearLayout.LayoutParams(wdDp(30), wdDp(30));
+            avlp.setMarginEnd(wdDp(10));
+            avatar.setLayoutParams(avlp);
+            avatar.addView(wdIcon(ctx, R.drawable.ic_wd_wallet, 17, 0xFFFFFFFF));
+            header.addView(avatar);
+
+            android.widget.LinearLayout textCol = new android.widget.LinearLayout(ctx);
             textCol.setOrientation(android.widget.LinearLayout.VERTICAL);
-            android.widget.LinearLayout.LayoutParams tcp = new android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            textCol.setLayoutParams(tcp);
-
-            TextView gName = new TextView(parent.getContext());
+            textCol.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView gName = new TextView(ctx);
             gName.setId(android.R.id.text1);
-            gName.setTextColor(0xFFE5E7EB);
-            gName.setTextSize(12f);
+            gName.setTextColor(WD_TEXT);
+            gName.setTextSize(13f);
             gName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            TextView gCount = new TextView(parent.getContext());
+            gName.setSingleLine(true);
+            gName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            TextView gCount = new TextView(ctx);
             gCount.setId(android.R.id.text2);
-            gCount.setTextColor(0xFF6B7280);
-            gCount.setTextSize(10f);
+            gCount.setTextColor(WD_TEXT2);
+            gCount.setTextSize(11f);
+            gCount.setSingleLine(true);
+            gCount.setEllipsize(android.text.TextUtils.TruncateAt.END);
             textCol.addView(gName);
             textCol.addView(gCount);
             header.addView(textCol);
 
-            // Chevron arrow
-            TextView chevron = new TextView(parent.getContext());
-            chevron.setId(android.R.id.icon1);
-            chevron.setText("▶");
-            chevron.setTextColor(0xFF6B7280);
-            chevron.setTextSize(10f);
-            chevron.setPadding(dp(4), 0, 0, 0);
-            header.addView(chevron);
-
+            android.widget.FrameLayout chevWrap = new android.widget.FrameLayout(ctx);
+            chevWrap.setId(android.R.id.icon2);
+            chevWrap.setBackground(wdShape(WD_RAISED, 0, 0, 0, true));
+            android.widget.LinearLayout.LayoutParams cwlp = new android.widget.LinearLayout.LayoutParams(wdDp(26), wdDp(26));
+            cwlp.setMarginStart(wdDp(8));
+            chevWrap.setLayoutParams(cwlp);
+            android.widget.ImageView chev = new android.widget.ImageView(ctx);
+            chev.setId(android.R.id.icon1);
+            chev.setImageResource(R.drawable.ic_wd_chevron);
+            chev.setColorFilter(WD_TEXT2);
+            chev.setLayoutParams(new android.widget.FrameLayout.LayoutParams(wdDp(18), wdDp(18), android.view.Gravity.CENTER));
+            chevWrap.addView(chev);
+            header.addView(chevWrap);
             root.addView(header);
 
-            // Wallet container — LockableScrollView locks parent scroll on touch
-            LockableScrollView scrollView = new LockableScrollView(parent.getContext());
-            scrollView.setTag("wallet_scroll");
-            scrollView.setVisibility(android.view.View.GONE);
-            scrollView.setFillViewport(true);
-            android.widget.LinearLayout.LayoutParams svp = new android.widget.LinearLayout.LayoutParams(
+            // Wallet cards: pushed 20% in from the left, joined to the group by a thin line
+            android.widget.LinearLayout keysWrap = new android.widget.LinearLayout(ctx);
+            keysWrap.setId(android.R.id.custom);
+            keysWrap.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            keysWrap.setVisibility(android.view.View.GONE);
+            android.widget.LinearLayout.LayoutParams kwlp = new android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
-            svp.setMarginStart(dp(8));
-            scrollView.setLayoutParams(svp);
+            int listW = nativeWalletDrawerWidth() - wdDp(32);
+            kwlp.setMarginStart(Math.round(listW * 0.20f));
+            kwlp.topMargin = wdDp(6);
+            keysWrap.setLayoutParams(kwlp);
 
-            android.widget.LinearLayout walletBox = new android.widget.LinearLayout(parent.getContext());
+            android.view.View line = new android.view.View(ctx);
+            line.setId(android.R.id.hint);
+            line.setLayoutParams(new android.widget.LinearLayout.LayoutParams(Math.max(1, wdDp(1.5f)), android.widget.LinearLayout.LayoutParams.MATCH_PARENT));
+            keysWrap.addView(line);
+
+            // LockableScrollView locks parent scroll on touch; capped to 44% of screen height like the Home list
+            LockableScrollView scrollView = new LockableScrollView(ctx);
+            scrollView.setTag("wallet_scroll");
+            scrollView.setFillViewport(true);
+            scrollView.setVerticalScrollBarEnabled(false);
+            scrollView.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
+            scrollView.setMaxHeightPx((int) (getResources().getDisplayMetrics().heightPixels * 0.44f));
+            scrollView.setPadding(wdDp(10), 0, 0, 0);
+            scrollView.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            android.widget.LinearLayout walletBox = new android.widget.LinearLayout(ctx);
             walletBox.setId(android.R.id.list);
             walletBox.setOrientation(android.widget.LinearLayout.VERTICAL);
-            walletBox.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
+            walletBox.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
             scrollView.addView(walletBox);
-            root.addView(scrollView);
+            keysWrap.addView(scrollView);
+            root.addView(keysWrap);
 
             return new VH(root);
         }
 
         @Override
         public void onBindViewHolder(VH holder, int pos) {
-            int color = COLORS[pos % COLORS.length];
+            int[] clr = WD_PALETTE[pos % WD_PALETTE.length];
             holder.walletContainer.removeAllViews();
 
             String groupId = "pos_" + pos; // fallback key
@@ -3573,14 +3660,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
             final String stableGroupId = groupId;
             boolean expanded = expandedGroupIds.contains(stableGroupId);
+            boolean hasSel = false;
+            int wcount = 0;
 
             try {
                 org.json.JSONObject g = nativeWalletGroupsData.getJSONObject(pos);
                 String gname = g.optString("name", "Group " + (pos+1));
                 org.json.JSONArray wallets = g.optJSONArray("wallets");
-                int wcount = wallets != null ? wallets.length() : 0;
+                wcount = wallets != null ? wallets.length() : 0;
                 holder.tvGroupName.setText(gname);
-                holder.tvGroupCount.setText(wcount + " wallet(s)");
 
                 // Build wallet rows
                 if (wallets != null) {
@@ -3589,23 +3677,26 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             org.json.JSONObject w = wallets.getJSONObject(i);
                             String addr  = w.optString("address", "");
                             String label = w.optString("label", "Wallet " + (i + 1));
-                            holder.walletContainer.addView(buildWalletRow(holder.walletContainer.getContext(), addr, label, color));
+                            if (selectedWalletAddress != null && addr.equalsIgnoreCase(selectedWalletAddress)) hasSel = true;
+                            holder.walletContainer.addView(buildWalletRow(holder.walletContainer.getContext(), addr, label, clr));
                         } catch (Exception ignored) {}
                     }
                 }
             } catch (Exception ignored) {}
 
-            // Apply expand/collapse state — cap height to 40% of screen, scroll inside
-            int maxH = (int)(getResources().getDisplayMetrics().heightPixels * 0.40f);
-            android.view.ViewGroup.LayoutParams svlp = holder.scrollContainer.getLayoutParams();
-            svlp.height = expanded ? maxH : 0;
-            holder.scrollContainer.setLayoutParams(svlp);
-            holder.scrollContainer.setVisibility(expanded ? android.view.View.VISIBLE : android.view.View.GONE);
-            holder.tvChevron.setText(expanded ? "▼" : "▶");
-            holder.tvChevron.setTextColor(expanded ? 0xFF6366F1 : 0xFF6B7280);
+            // Group header look (tinted pill; accent border + sub text when it holds the active wallet)
+            holder.tvGroupCount.setText(wcount + (wcount == 1 ? " wallet" : " wallets") + (hasSel ? " \u00b7 active" : ""));
+            holder.tvGroupCount.setTextColor(hasSel ? clr[2] : WD_TEXT2);
+            holder.header.setBackground(wdRipple(wdShape(clr[0], hasSel ? clr[2] : clr[1], 1f, 14, false), 14));
+            ((android.widget.ImageView) holder.avatar.getChildAt(0)).setColorFilter(clr[2]);
+
+            // Apply expand/collapse state
+            holder.keysLine.setBackgroundColor(clr[1]);
+            holder.keysWrap.setVisibility(expanded ? android.view.View.VISIBLE : android.view.View.GONE);
+            holder.chevron.setRotation(expanded ? 180f : 0f);
 
             // Toggle on header tap — use stable group ID so position shifts don't break state
-            holder.groupHeader.setOnClickListener(v -> {
+            holder.header.setOnClickListener(v -> {
                 if (expandedGroupIds.contains(stableGroupId)) {
                     expandedGroupIds.remove(stableGroupId);
                 } else {
@@ -3619,54 +3710,64 @@ public class InAppBrowserActivity extends AppCompatActivity {
         @Override public int getItemCount() {
             return nativeWalletGroupsData.length();
         }
-
-        private int dp(int d) { return Math.round(d * getResources().getDisplayMetrics().density); }
     }
 
     // ── Builds a single wallet row view (used by NativeWalletGroupAdapter LinearLayout) ───────────────
-    private android.view.View buildWalletRow(android.content.Context ctx, String addr, String label, int accentColor) {
-        int dp1 = Math.round(getResources().getDisplayMetrics().density);
+    private android.view.View buildWalletRow(android.content.Context ctx, String addr, String label, int[] clr) {
+        boolean isSel = addr.equalsIgnoreCase(selectedWalletAddress != null ? selectedWalletAddress : "");
         android.widget.LinearLayout row = new android.widget.LinearLayout(ctx);
         row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(10*dp1, 8*dp1, 10*dp1, 8*dp1);
-        row.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
-            android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            row.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x3310B981), null, null));
-        }
-        // Selected indicator bar
-        android.view.View bar = new android.view.View(ctx);
-        boolean isSel = addr.equalsIgnoreCase(selectedWalletAddress != null ? selectedWalletAddress : "");
-        android.widget.LinearLayout.LayoutParams barlp = new android.widget.LinearLayout.LayoutParams(3*dp1, 36*dp1);
-        barlp.setMarginEnd(8*dp1);
-        bar.setLayoutParams(barlp);
-        bar.setBackgroundColor(isSel ? 0xFF10B981 : 0x00000000);
-        row.addView(bar);
+        row.setMinimumHeight(wdDp(40));
+        row.setPadding(wdDp(10), wdDp(4), wdDp(8), wdDp(4));
+        android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = wdDp(4);
+        row.setLayoutParams(rlp);
+        row.setBackground(wdRipple(wdShape(isSel ? clr[0] : WD_GLASS, isSel ? clr[2] : WD_BORDER, 1f, 10, false), 10));
 
-        // Text block
+        // key icon
+        android.widget.ImageView key = wdIcon(ctx, R.drawable.ic_wd_key, 15, isSel ? clr[2] : WD_MUTED);
+        ((android.widget.LinearLayout.LayoutParams) key.getLayoutParams()).setMarginEnd(wdDp(8));
+        row.addView(key);
+
+        // Text block: title + mono address
         android.widget.LinearLayout tb = new android.widget.LinearLayout(ctx);
         tb.setOrientation(android.widget.LinearLayout.VERTICAL);
         tb.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView tvLabel = new TextView(ctx);
-        tvLabel.setText(label + (isSel ? " ✓" : ""));
-        tvLabel.setTextSize(11f);
-        tvLabel.setTextColor(isSel ? 0xFF10B981 : 0xFF9CA3AF);
-        String shortAddr = addr.length() > 10 ? addr.substring(0,6) + "..." + addr.substring(addr.length()-4) : addr;
+        tvLabel.setText(label);
+        tvLabel.setTextSize(12f);
+        tvLabel.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        tvLabel.setTextColor(WD_TEXT);
+        tvLabel.setSingleLine(true);
+        tvLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        String shortAddr = addr.length() > 14 ? addr.substring(0,8) + "\u2026" + addr.substring(addr.length()-6) : addr;
         TextView tvAddr = new TextView(ctx);
-        tvAddr.setText(shortAddr);
-        tvAddr.setTextSize(11f);
+        tvAddr.setText(shortAddr + (isSel ? " \u00b7 connected" : ""));
+        tvAddr.setTextSize(10.5f);
         tvAddr.setTypeface(android.graphics.Typeface.MONOSPACE);
-        tvAddr.setTextColor(isSel ? 0xFF6EE7B7 : 0xFFC4B5FD);
+        tvAddr.setTextColor(WD_MUTED);
+        tvAddr.setSingleLine(true);
+        tvAddr.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tb.addView(tvLabel);
         tb.addView(tvAddr);
         row.addView(tb);
 
-        // Row click: select if not selected, deselect if already selected
-        // FIX: do NOT capture isSel in lambda — read live from selectedWalletAddress
-        // so that after a different wallet is selected, old rows still correctly show
-        // "deselect" vs "select" behaviour without requiring a full rebind.
+        // radio (single select)
+        android.widget.FrameLayout radio = new android.widget.FrameLayout(ctx);
+        radio.setBackground(isSel ? wdShape(0x00000000, clr[2], 1.5f, 0, true) : wdShape(WD_RAISED, WD_BORDER, 1.5f, 0, true));
+        android.widget.LinearLayout.LayoutParams rdlp = new android.widget.LinearLayout.LayoutParams(wdDp(18), wdDp(18));
+        rdlp.setMarginStart(wdDp(8));
+        radio.setLayoutParams(rdlp);
+        if (isSel) {
+            android.view.View dot = new android.view.View(ctx);
+            dot.setBackground(wdShape(clr[2], 0, 0, 0, true));
+            dot.setLayoutParams(new android.widget.FrameLayout.LayoutParams(wdDp(8), wdDp(8), android.view.Gravity.CENTER));
+            radio.addView(dot);
+        }
+        row.addView(radio);
+
         row.setClickable(true);
         row.setFocusable(true);
         row.setOnClickListener(v -> {
@@ -3748,8 +3849,20 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private static class LockableScrollView extends android.widget.ScrollView {
         private float startY;
 
+        private int maxHeightPx = 0;
+
         LockableScrollView(android.content.Context ctx) {
             super(ctx);
+        }
+
+        void setMaxHeightPx(int px) { maxHeightPx = px; }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            if (maxHeightPx > 0) {
+                heightSpec = android.view.View.MeasureSpec.makeMeasureSpec(maxHeightPx, android.view.View.MeasureSpec.AT_MOST);
+            }
+            super.onMeasure(widthSpec, heightSpec);
         }
 
         @Override

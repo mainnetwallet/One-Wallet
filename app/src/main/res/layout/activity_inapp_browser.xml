@@ -856,74 +856,62 @@
         android:clickable="true"
         android:focusable="true">
 
-        <!-- Right-side drawer — width set to 50% screen in Java -->
+        <!-- Right-side drawer: same look as the Home wallet drawers. Width set in Java (min 300dp / 85%) -->
         <LinearLayout
             android:id="@+id/nativeWalletDrawer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="end"
             android:orientation="vertical"
-            android:background="#0A0A14"
+            android:background="@drawable/wd_drawer_bg"
             android:translationX="10000dp">
 
-            <!-- Drawer header -->
+            <!-- Drawer header: round back button, title, GROUPS badge -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="16dp"
-                android:paddingBottom="12dp">
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:paddingTop="20dp"
+                android:paddingBottom="14dp">
 
-                <TextView
+                <ImageView
                     android:id="@+id/btnNativeWalletDrawerClose"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:text="✕"
-                    android:textColor="#9CA3AF"
-                    android:textSize="16sp"
-                    android:gravity="center"
-                    android:background="#14FFFFFF"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_wd_back"
+                    android:tint="#8B8BA7"
+                    android:background="@drawable/wd_close_bg"
+                    android:contentDescription="Close"
                     android:clickable="true"
                     android:focusable="true"
-                    android:layout_marginEnd="10dp" />
+                    android:layout_marginEnd="12dp" />
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="WALLETS"
-                        android:textColor="#E5E7EB"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:fontFamily="sans-serif-medium" />
-
-                    <TextView
-                        android:id="@+id/tvNativeWalletActive"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="#10B981"
-                        android:textSize="10sp"
-                        android:fontFamily="monospace"
-                        android:visibility="gone" />
-                </LinearLayout>
+                    android:text="My Wallets"
+                    android:textColor="#F1F1F8"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:singleLine="true" />
 
                 <TextView
                     android:id="@+id/tvNativeWalletGroupCount"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="#6366F1"
-                    android:textSize="9sp"
-                    android:background="#1E6366F1"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:textColor="#A78BFA"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.1"
+                    android:background="@drawable/wd_badge_bg"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
                     android:paddingTop="3dp"
                     android:paddingBottom="3dp" />
             </LinearLayout>
@@ -932,7 +920,65 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="#12FFFFFF" />
+                android:background="#0FFFFFFF" />
+
+            <!-- Connected banner (shown only while a wallet is connected) -->
+            <TextView
+                android:id="@+id/tvNativeWalletActive"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/wd_banner_bg"
+                android:drawableStart="@drawable/ic_wd_check_circle"
+                android:drawablePadding="8dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:gravity="center_vertical"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="#6EE7B7"
+                android:textSize="11sp"
+                android:fontFamily="monospace"
+                android:visibility="gone" />
+
+            <!-- Hint row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginStart="18dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginTop="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="SINGLE SELECT"
+                    android:textColor="#6366F1"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:fontFamily="monospace"
+                    android:letterSpacing="0.06"
+                    android:background="@drawable/wd_chip_bg"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="3dp"
+                    android:paddingBottom="3dp"
+                    android:layout_marginEnd="8dp" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Open a group, then tap one wallet."
+                    android:textColor="#4A4A65"
+                    android:textSize="11sp" />
+            </LinearLayout>
 
             <!-- Wallet groups list -->
             <androidx.recyclerview.widget.RecyclerView
@@ -940,7 +986,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:padding="12dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="12dp"
+                android:paddingBottom="20dp"
+                android:overScrollMode="never"
                 android:clipToPadding="false" />
 
         </LinearLayout>
