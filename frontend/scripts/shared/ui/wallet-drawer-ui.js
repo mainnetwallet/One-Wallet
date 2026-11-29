@@ -352,6 +352,22 @@
     }
   }
 
+  // Centres wallet row `el` in the scrolling `list`, scrolling only the scroll boxes inside it (the group's own
+  // key list first, then `list`). Do not use el.scrollIntoView(): it also scrolls every overflow:hidden ancestor,
+  // which pushed the whole drawer (header included) upwards.
+  function scrollToKey(list, el) {
+    if (!list || !el) return;
+    function centre(box, smooth) {
+      var br = box.getBoundingClientRect(), er = el.getBoundingClientRect();
+      var top = Math.max(0, box.scrollTop + (er.top - br.top) - (box.clientHeight - er.height) / 2);
+      if (smooth) { try { box.scrollTo({ top: top, behavior: 'smooth' }); return; } catch (_) {} }
+      box.scrollTop = top;
+    }
+    var inner = el.parentNode;
+    if (inner && inner !== list && list.contains(inner)) centre(inner, false);
+    centre(list, true);
+  }
+
   // Set helper for callers that keep expanded groups in a Set.
   function toggleInSet(set, v) {
     if (set.has(v)) set.delete(v); else set.add(v);
@@ -496,6 +512,7 @@
     keyLabeler: keyLabeler,
     renameWallet: renameWallet,
     toggleInSet: toggleInSet,
+    scrollToKey: scrollToKey,
     copyAddress: copyAddress
   };
 })(window);

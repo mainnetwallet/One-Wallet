@@ -40,7 +40,7 @@ async function openSendFromWgPicker() {
   if (_sendFromSelectedPk) {
     setTimeout(() => {
       const sel = document.getElementById('send-from-wg-selected-item');
-      if (sel) sel.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (sel) WDU.scrollToKey(document.getElementById('send-from-wg-list'), sel);
     }, 340);
   }
 }

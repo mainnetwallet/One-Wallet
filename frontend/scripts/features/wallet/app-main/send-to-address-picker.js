@@ -35,7 +35,7 @@ function openSendToWgPicker() {
   if (currentAddr) {
     setTimeout(() => {
       const sel = document.getElementById('send-to-wg-selected-item');
-      if (sel) sel.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (sel) WDU.scrollToKey(document.getElementById('send-to-wg-list'), sel);
     }, 340);
   }
 }
