@@ -5,9 +5,21 @@
      ══════════════════════════════════════════════════════════════ */
 
   #tm-overlay .tm-head { padding: 12px 16px 6px; }
-  #tm-overlay .tm-body { gap: 10px; padding: 4px 16px 40px; }
+  #tm-overlay .tm-body { gap: 10px; padding: 4px 16px 0; overflow: hidden; }
   /* .send-body is a scrolling flex column: without this a long token list squeezes the search field flat */
   #tm-overlay .tm-body > * { flex-shrink: 0; }
+
+  /* Only the token list scrolls; header, title, search and labels stay put */
+  #tm-overlay .tm-body > #tm-active-list {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 24px;
+  }
+  #tm-overlay #tm-active-list::-webkit-scrollbar { display: none; }
+  /* Long search results get their own small scroll area so the list below stays visible */
+  #tm-overlay #tm-search-results {
+    max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  }
+  #tm-overlay #tm-search-results::-webkit-scrollbar { display: none; }
 
   /* Chain pill (opens the chain picker) */
   #tm-overlay .tm-chain-pill {
