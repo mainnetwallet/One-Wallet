@@ -1642,7 +1642,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     updateNavButtons();
                 }
                 // Re-apply desktop/mobile UA so link clicks don't reset mode
-                if (tab != null) applyDesktopMode(view, tab.desktopMode);
+                if (tab != null) applyDesktopMode(view, tab.desktopMode, url);
                 // Reset injection flags so onPageFinished does a clean full-inject.
                 // Do NOT inject WEB3_PROVIDER_JS here — page JS hasn't loaded yet,
                 // so eip6963:announceProvider would fire before dApp listeners attach.
@@ -1689,12 +1689,19 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 // While Cloudflare's bot check is on screen the page is left untouched (no provider or CSS injection): tampering with the document is one of the things the check looks for. When the
                 // check passes Cloudflare loads the real page, onPageFinished runs again and the wallet is injected then.
                 // Desktop mode's 1280px viewport is applied on every page, challenge included (only a <meta> tag change),
-                // otherwise the verification page shows at phone size.
-                if (tab != null && tab.desktopMode) {
-                    injectDesktopViewport(view);
-                }
+                // otherwise the verification page shows at phone size (except on phone-identity sites, see below).
                 view.evaluateJavascript(CF_CHALLENGE_CHECK_JS, challengeRes -> {
-                    if (isDestroyed() || "true".equals(challengeRes)) return;
+                    if (isDestroyed()) return;
+                    final boolean challenge = "true".equals(challengeRes);
+                    final boolean phoneIdentity = needsPhoneIdentity(url);
+                    // On a phone-identity site the check page itself is left exactly as in Mobile mode.
+                    if (tab != null && tab.desktopMode && !(challenge && phoneIdentity)) {
+                        injectDesktopViewport(view);
+                    }
+                    if (challenge) {
+                        if (tab != null && tab.desktopMode && !phoneIdentity) onChallengeInDesktopMode(view, url);
+                        return;
+                    }
                     final String pageOrigin = originOf(view.getUrl());
                     if (pageOrigin != null) {
                         view.evaluateJavascript(WEB3_PROVIDER_JS
@@ -2387,25 +2394,100 @@ public class InAppBrowserActivity extends AppCompatActivity {
     }
 
     private void applyDesktopMode(WebView wv, boolean desktop) {
+        applyDesktopMode(wv, desktop, wv.getUrl());
+    }
+
+    private void applyDesktopMode(WebView wv, boolean desktop, String url) {
         WebSettings s = wv.getSettings();
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
-        applyUserAgentMetadata(s, desktop);
+        // Desktop *identity* (desktop UA + client hints) is skipped for sites whose bot check does not accept it in
+        // WebView (see onChallengeInDesktopMode): those get the phone identity, which passes, with the same 1280px layout.
+        boolean desktopIdentity = desktop && !needsPhoneIdentity(url);
+        applyUserAgentMetadata(s, desktopIdentity);
         if (desktop) {
-            s.setUserAgentString(getDesktopUA());
+            s.setUserAgentString(desktopIdentity ? getDesktopUA() : getMobileUA());
             s.setUseWideViewPort(true);
             s.setLoadWithOverviewMode(true);
-            // Calculate scale so 1280px desktop width fits screen — same as Chrome
-            int screenPx = getResources().getDisplayMetrics().widthPixels;
-            int scalePct = Math.round((screenPx / 1280.0f) * 100f);
-            wv.setInitialScale(scalePct);
+            if (desktopIdentity) {
+                // Calculate scale so 1280px desktop width fits screen — same as Chrome
+                int screenPx = getResources().getDisplayMetrics().widthPixels;
+                int scalePct = Math.round((screenPx / 1280.0f) * 100f);
+                wv.setInitialScale(scalePct);
+            } else {
+                wv.setInitialScale(0); // the injected 1280px viewport + overview mode fit the page to the screen
+            }
         } else {
             s.setUserAgentString(getMobileUA());
             s.setUseWideViewPort(true);
             s.setLoadWithOverviewMode(true);
             wv.setInitialScale(0);
         }
+    }
+
+    // ── Sites where Desktop mode keeps the phone identity ─────────────────────
+    private static final String CF_PREFS = "one_browser_cf";
+    private static final String CF_PHONE_IDENTITY_KEY = "phone_identity_sites";
+    private java.util.Set<String> phoneIdentitySites;
+    private final java.util.Map<String, Integer> cfChallengeCount = new java.util.HashMap<>();
+    private final java.util.Map<String, Long> cfChallengeFirstSeen = new java.util.HashMap<>();
+
+    private java.util.Set<String> phoneIdentitySites() {
+        if (phoneIdentitySites == null) {
+            phoneIdentitySites = new java.util.HashSet<>(getSharedPreferences(CF_PREFS, MODE_PRIVATE)
+                .getStringSet(CF_PHONE_IDENTITY_KEY, new java.util.HashSet<String>()));
+        }
+        return phoneIdentitySites;
+    }
+
+    private static String siteOfUrl(String url) {
+        try {
+            String h = Uri.parse(url).getHost();
+            return h == null ? null : siteOf(h);
+        } catch (Exception e) { return null; }
+    }
+
+    private boolean needsPhoneIdentity(String url) {
+        String site = url == null ? null : siteOfUrl(url);
+        return site != null && phoneIdentitySites().contains(site);
+    }
+
+    /**
+     * A Cloudflare check showed up while Desktop mode (desktop identity) is on. If it does not finish (still the check
+     * page after 10 s) or keeps coming back (3rd time within 90 s), the site is switched to the phone identity, which is
+     * what Mobile mode uses and passes, and the page is reloaded. The layout stays the 1280px desktop one.
+     */
+    private void onChallengeInDesktopMode(WebView view, String url) {
+        final String site = url == null ? null : siteOfUrl(url);
+        if (site == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        Long first = cfChallengeFirstSeen.get(site);
+        if (first == null || now - first > 90_000L) {
+            cfChallengeFirstSeen.put(site, now);
+            cfChallengeCount.put(site, 1);
+        } else {
+            Integer c = cfChallengeCount.get(site);
+            cfChallengeCount.put(site, (c == null ? 0 : c) + 1);
+        }
+        Integer count = cfChallengeCount.get(site);
+        if (count != null && count >= 3) { switchSiteToPhoneIdentity(view, site); return; }
+        final int seq = mPageSeq.getOrDefault(view, 0);
+        view.postDelayed(() -> {
+            if (isDestroyed() || !isSeqCurrent(view, seq)) return;
+            view.evaluateJavascript(CF_CHALLENGE_CHECK_JS, res -> {
+                if (!isDestroyed() && "true".equals(res) && isSeqCurrent(view, seq)) switchSiteToPhoneIdentity(view, site);
+            });
+        }, 10_000L);
+    }
+
+    private void switchSiteToPhoneIdentity(WebView view, String site) {
+        if (!phoneIdentitySites().add(site)) return;
+        getSharedPreferences(CF_PREFS, MODE_PRIVATE).edit()
+            .putStringSet(CF_PHONE_IDENTITY_KEY, new java.util.HashSet<>(phoneIdentitySites())).apply();
+        applyDesktopMode(view, true, view.getUrl());
+        Toast.makeText(this, "Verification: using phone identity with desktop layout", Toast.LENGTH_SHORT).show();
+        view.reload();
     }
 
     private void injectDesktopViewport(WebView wv) {
