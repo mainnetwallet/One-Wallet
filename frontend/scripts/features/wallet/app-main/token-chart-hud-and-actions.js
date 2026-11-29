@@ -92,7 +92,8 @@ function tcfGoBridge() {
 function tcfGoSend() {
   const t = window._tcfToken;
   closeTokenChartFull();
-  setTimeout(() => { if (t) openSendModal(t.isNative ? null : t.id, t.chainId || 8453); }, 200);
+  const _homeKey = (typeof homeActiveKey !== 'undefined' && homeActiveKey) ? homeActiveKey : null;
+  setTimeout(() => { if (t) openSendModal(t.isNative ? null : t.id, t.chainId || 8453, _homeKey); }, 200);
 }
 
 

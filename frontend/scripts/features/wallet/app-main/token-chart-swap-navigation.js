@@ -12,6 +12,24 @@ function _swNavigateWithToken(t) {
   switchPage('swap');
   if (typeof haptic === 'function') haptic();
 
+  // 1b. The token belongs to the Home wallet → make it the Swap wallet for this visit.
+  //     Runtime only: one_sw_signer (manual Swap selection) is NOT overwritten.
+  let _swHomeWalletConnected = false;
+  try {
+    let _hk = (typeof homeActiveKey !== 'undefined' && homeActiveKey) ? homeActiveKey : null;
+    if (!_hk && typeof _oneGetSelectedKey === 'function') _hk = _oneGetSelectedKey();
+    if (_hk) {
+      const _pk   = String(_hk).startsWith('0x') ? String(_hk) : '0x' + _hk;
+      const _addr = new ethers.Wallet(_pk).address;
+      if (!(SW.walletConnected && SW.walletAddress && SW.walletAddress.toLowerCase() === _addr.toLowerCase())) {
+        SW.walletConnected = true;
+        SW.walletAddress   = _addr;
+        SW.walletPK        = _pk;
+      }
+      _swHomeWalletConnected = true;
+    }
+  } catch (_e) {}
+
   // 2. After swInit, override with chosen tokens
   const allToks = (typeof getTokens === 'function') ? getTokens() : [];
 
@@ -48,5 +66,9 @@ function _swNavigateWithToken(t) {
     swRenderTokenBox('to',   SW.toToken);
   }
   if (typeof swUpdateButton === 'function') swUpdateButton();
+  if (_swHomeWalletConnected) {
+    if (typeof _swUpdateConnectBtn === 'function') _swUpdateConnectBtn();
+    if (typeof _nxsw_swUpdateBalances === 'function') _nxsw_swUpdateBalances();
+  }
 }
 

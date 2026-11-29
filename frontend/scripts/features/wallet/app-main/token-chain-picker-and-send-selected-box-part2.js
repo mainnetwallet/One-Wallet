@@ -414,6 +414,17 @@ function openSendModal(preTokenId, preChainId, preFromPk) {
       // No saved key — default to first
       selectSendKey(0);
     }
+  } else if (preFromPk && preFromPk.length >= 60) {
+    // Home wallet passed in but validatedKeys is empty — show it directly (don't fall back to an old saved wallet)
+    const _sks3 = document.getElementById('send-key-selector'); if (_sks3) _sks3.style.display = 'none';
+    const _skcb3 = document.getElementById('send-key-count-badge'); if (_skcb3) _skcb3.style.display = 'none';
+    _sendFromSelectedPk = preFromPk;
+    _sendBoxLocked = false;
+    const _meta3 = _getWalletGroupMeta(preFromPk);
+    const _wNum3 = _meta3 ? _meta3.walletNum : 1;
+    _updateSendSelectedBox(preFromPk, _meta3 ? _meta3.groupName : null, _wNum3, _wNum3);
+    try { document.getElementById('send-pk') && (document.getElementById('send-pk').value = preFromPk); } catch(e) {}
+    onSendPkInput(preFromPk);
   } else {
     const _sks2 = document.getElementById('send-key-selector'); if (_sks2) _sks2.style.display = 'none';
     const _skcb = document.getElementById('send-key-count-badge'); if (_skcb) _skcb.style.display = 'none';
