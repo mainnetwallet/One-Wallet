@@ -4,6 +4,15 @@
       <!-- Exchange Top Bar -->
       <div id="exc-topbar" style="flex-shrink:0;padding:10px 16px 0;display:flex;flex-direction:column;gap:8px;">
 
+        <!-- Row 0: Wallet / Exchange toggle (same pill as on Home; Exchange is the active side here).
+             Phone Back never leaves Exchange, so tapping Wallet is the only way back to the Wallet page. -->
+        <div style="display:flex;justify-content:center;">
+          <div id="exc-mode-toggle" style="display:flex;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);border-radius:22px;padding:3px;gap:2px;">
+            <div id="exc-mode-wallet" onclick="homeSetMode('wallet')" style="padding:6px 28px;border-radius:18px;font-size:13px;font-weight:500;font-family:var(--font-ui);cursor:pointer;transition:all 0.22s ease;background:transparent;color:rgba(255,255,255,0.45);-webkit-tap-highlight-color:transparent;">Wallet</div>
+            <div id="exc-mode-exchange" style="padding:6px 28px;border-radius:18px;font-size:13px;font-weight:500;font-family:var(--font-ui);background:var(--accent-primary);color:#fff;">Exchange</div>
+          </div>
+        </div>
+
         <!-- Row 1: Exchange selector + API status -->
         <div style="display:flex;align-items:center;justify-content:space-between;">
           <!-- Exchange selector pill -->
