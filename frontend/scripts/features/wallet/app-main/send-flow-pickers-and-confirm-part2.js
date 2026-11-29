@@ -75,20 +75,26 @@ function onSendPctSlider(val) {
 function onSendAmountInput() {
   const el = document.getElementById('send-amount');
   const rawVal = el?.value || '';
+  // Only a real keystroke (oninput sets userTyped) may replace the exact amount in dataset.fullVal.
+  // Programmatic fills (Max / % chips) put a ROUNDED display string in the field; copying that back into
+  // fullVal made Max round UP past the real balance (e.g. 7.0158 shown as 7.016) so the tx failed.
+  const _wasTyped = !!el && el.dataset.userTyped === '1';
   // If user manually typed a new value, clear the native MAX flag so re-opening
   // the confirm sheet won't override their entered amount
   if (el && rawVal && /^[\d.]+$/.test(rawVal) && el.dataset.userTyped === '1') {
     window._sendMaxIsNative    = false;
     window._nativeMaxFinalAmt  = null;
-    el.dataset.userTyped = '';
   }
+  if (el) el.dataset.userTyped = '';   // consume the keystroke flag so a later Max / % fill is never treated as typed
   // Parse the raw numeric value — strip subscript/unicode chars and re-parse
   const cleanVal = rawVal.replace(/[₀₁₂₃₄₅₆₇₈₉]/g, '').replace(/[^\d.eE\-+]/g, '');
-  const amt = parseFloat(el?.dataset?.fullVal || cleanVal) || 0;
+  let amt = parseFloat(el?.dataset?.fullVal || cleanVal) || 0;
   // If user typed a clean number, update fullVal to match
-  if (el && rawVal && /^[\d.]+$/.test(rawVal)) {
-    el.dataset.fullVal = rawVal;
+  if (el && _wasTyped) {
+    if (rawVal && /^[\d.]+$/.test(rawVal)) el.dataset.fullVal = rawVal;
+    else if (!rawVal) el.dataset.fullVal = '';
   }
+  if (_wasTyped) amt = parseFloat(el?.dataset?.fullVal || cleanVal) || 0;
   const tok = sendSelectedToken;
   const tokInfo = getSendTokenInfo ? getSendTokenInfo(tok) : SEND_TOKENS[tok];
   // Price estimate — use ETH price for ETH/WETH-like tokens, stablecoin = 1
@@ -119,9 +125,15 @@ function setSendMax() {
   const rawBal  = parseFloat(sendBalances[tok] || sendBalances[nativeId] || 0);
   const safeBal = isNative ? _getSendMaxBal() : rawBal;
 
+  // ERC-20: keep the exact balance string (parseFloat can round a long decimal up past the real balance)
+  let _maxStr = '';
+  if (!isNative) {
+    const _s = String(sendBalances[tok] == null ? '' : sendBalances[tok]).trim();
+    if (/^\d+(\.\d+)?$/.test(_s) && parseFloat(_s) > 0) _maxStr = _s;
+  }
   const amtInput = document.getElementById('send-amount');
   if (amtInput) {
-    amtInput.dataset.fullVal = safeBal > 0 ? String(safeBal) : '';
+    amtInput.dataset.fullVal = safeBal > 0 ? (_maxStr || String(safeBal)) : '';
     amtInput.value           = safeBal > 0 ? _fmtBalDisplay(safeBal) : '';
   }
   _updateSendSliderUI(safeBal > 0 ? 100 : 0);
