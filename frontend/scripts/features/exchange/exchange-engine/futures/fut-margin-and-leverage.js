@@ -146,114 +146,148 @@
     __NX.state._leverageApplyPromise.catch(function(){});
   }
 
+  // ── Leverage picker: centered card (slider + / − + risk pill + estimated liquidation prices) ──
   function openLeveragePicker() {
     var existing = document.getElementById('fut-lev-sheet');
     if (existing) existing.remove();
-    // Expose helpers to global scope so inline onclick strings can reach them
-    window._leveragePresetClick = _leveragePresetClick;
-    window._updateLevPresets = _updateLevPresets;
 
-    var cur = __NX.state.leverage || 20;
-    var max = __NX.state.maxLeverage || 125;
-    // Build presets dynamically up to max
-    var _allPresets = [1,2,3,5,10,15,20,25,50,75,100,125,150,200];
-    var presets = _allPresets.filter(function(p){ return p <= max; });
-    if (presets[presets.length-1] !== max) presets.push(max);
+    var MAX = Math.max(1, parseInt(__NX.state.maxLeverage) || 125);
+    var UP = '#0ecb81', MID = '#f6a000', DN = '#f6465d';
+    // Risk zones (1-10 low, 10-50 medium, 50+ high), clipped to this pair's max leverage
+    var ZONES = [[1, 10, UP], [10, 50, MID], [50, MAX, DN]].filter(function (z) { return z[0] < MAX; });
+    ZONES.forEach(function (z) { if (z[1] > MAX) z[1] = MAX; });
+    var MMR = 0.005; // same ballpark maintenance margin as the Est. Liq. Price in the order form
+    var PRICE = __NX.state.lastPrice || 0;
+    var cur = Math.max(1, Math.min(MAX, parseInt(__NX.state.leverage) || 20));
+    var symTxt = String(__NX.state.displaySym || __NX.state.symbol || '').replace('/', '');
+    var cross = __NX.state.marginMode !== 'Isolated';
+
+    function frac(n) { return MAX > 1 ? (n - 1) / (MAX - 1) : 0; }
+    function colorFor(n) { return n <= 10 ? UP : n <= 50 ? MID : DN; }
+    function fmtP(v) { return __NX.fmt ? __NX.fmt(v, 1) : v.toFixed(1); }
+    function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
     var sheet = document.createElement('div');
     sheet.id = 'fut-lev-sheet';
-    sheet.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(0,0,0,0.55);-webkit-tap-highlight-color:transparent;';
-
-    sheet.innerHTML = '<div id="fut-lev-inner" style="background:var(--bg-card,#1a1b2e);border-radius:20px 20px 0 0;padding:0 0 calc(28px + env(safe-area-inset-bottom, 20px));max-height:80vh;overflow-y:auto;padding-bottom:calc(72px + env(safe-area-inset-bottom, 20px));">' +
-      /* handle */
-      '<div style="display:flex;justify-content:center;padding:10px 0 4px;">' +
-        '<div style="width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,0.15);"></div>' +
-      '</div>' +
-      /* title row */
-      '<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 18px 14px;">' +
-        '<div style="font-size:15px;font-weight:800;color:var(--text-primary);font-family:var(--font-mono);">Leverage</div>' +
-        '<div id="fut-lev-display" style="font-size:22px;font-weight:900;color:#818cf8;font-family:var(--font-mono);letter-spacing:1px;">' + cur + 'x</div>' +
-      '</div>' +
-      /* slider track */
-      '<div style="padding:0 20px 18px;">' +
-        '<input id="fut-lev-slider" type="range" min="1" max="' + max + '" value="' + cur + '" ' +
-          'style="width:100%;height:4px;accent-color:#6366f1;cursor:pointer;margin:0;" ' +
-          'oninput="(function(v){' +
-            'document.getElementById(\'fut-lev-display\').textContent=v+\'x\';' +
-            'document.getElementById(\'fut-lev-inp\').value=v;' +
-            '_updateLevPresets(parseInt(v));' +
-          '})(parseInt(this.value))">' +
-        /* risk labels */
-        '<div style="display:flex;justify-content:space-between;margin-top:5px;">' +
-          '<span style="font-size:9px;color:#0ecb81;font-family:var(--font-mono);font-weight:700;">1x Low</span>' +
-          '<span style="font-size:9px;color:#f6a000;font-family:var(--font-mono);font-weight:700;">20x Mid</span>' +
-          '<span style="font-size:9px;color:#f6465d;font-family:var(--font-mono);font-weight:700;">' + max + 'x Max</span>' +
+    sheet.innerHTML =
+      '<div class="exl-card" role="dialog" aria-label="Leverage" onclick="event.stopPropagation()">' +
+        '<div class="exl-head">' +
+          '<div><div class="exl-title">Leverage</div>' +
+            '<div class="exl-tags"><span class="exl-sym">' + esc(symTxt) + '</span><span class="exl-tag exl-perp">Perp</span><span class="exl-tag">' + (cross ? 'Cross' : 'Isolated') + '</span></div></div>' +
+          '<button type="button" class="exl-close" id="exl-close" aria-label="Close"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
         '</div>' +
-      '</div>' +
-      /* preset chips */
-      '<div style="padding:0 16px 16px;display:flex;flex-wrap:wrap;gap:7px;">' +
-        presets.map(function(p) {
-          var active = p === cur;
-          return '<div onclick="_leveragePresetClick(' + p + ')" data-lev-preset="' + p + '" style="padding:7px 0;min-width:46px;text-align:center;border-radius:8px;font-size:12px;font-weight:800;font-family:var(--font-mono);cursor:pointer;-webkit-tap-highlight-color:transparent;border:1.5px solid ' +
-            (active ? '#6366f1' : 'rgba(255,255,255,0.1)') + ';background:' +
-            (active ? 'rgba(99,102,241,0.18)' : 'rgba(255,255,255,0.04)') + ';color:' +
-            (active ? '#818cf8' : 'var(--text-muted)') + ';">' + p + 'x</div>';
-        }).join('') +
-      '</div>' +
-      /* manual input row */
-      '<div style="padding:0 16px 16px;display:flex;gap:8px;align-items:center;">' +
-        '<div style="flex:1;display:flex;align-items:center;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:8px 12px;gap:6px;">' +
-          '<span style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">Custom</span>' +
-          '<input id="fut-lev-inp" type="number" inputmode="numeric" min="1" max="125" value="' + cur + '" ' +
-            'style="flex:1;background:transparent;border:none;outline:none;font-size:15px;font-weight:800;color:var(--text-primary);font-family:var(--font-mono);text-align:right;" ' +
-            'oninput="(function(v){' +
-              'var n=parseInt(v)||1;var _mx=(FUT&&FUT._getMaxLev&&FUT._getMaxLev())||125;if(n>_mx)n=_mx;' +
-              'document.getElementById(\'fut-lev-slider\').value=n;' +
-              'document.getElementById(\'fut-lev-display\').textContent=n+\'x\';' +
-              '_updateLevPresets(n);' +
-            '})(this.value)">' +
-          '<span style="font-size:13px;font-weight:800;color:#818cf8;font-family:var(--font-mono);">x</span>' +
+        '<div class="exl-hero">' +
+          '<button type="button" class="exl-rb" id="exl-minus" aria-label="Decrease leverage"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>' +
+          '<div class="exl-mid"><div class="exl-val" id="exl-val" aria-live="polite"></div>' +
+            '<div class="exl-pill" id="exl-pill"><span class="exl-dot" id="exl-dot"></span><span class="exl-risk" id="exl-risk"></span></div></div>' +
+          '<button type="button" class="exl-rb" id="exl-plus" aria-label="Increase leverage"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>' +
         '</div>' +
-        '<div onclick="(function(){' +
-            'var n=parseInt(document.getElementById(\'fut-lev-inp\').value)||20;' +
-            'if(n<1)n=1;if(n>125)n=125;' +
-            'FUT._setLeverageValue(n);' +
-            'document.getElementById(\'fut-lev-sheet\').remove();' +
-          '})()" ' +
-          'style="padding:10px 22px;border-radius:10px;background:#6366f1;font-size:14px;font-weight:800;color:#fff;font-family:var(--font-mono);cursor:pointer;-webkit-tap-highlight-color:transparent;white-space:nowrap;">Confirm</div>' +
-      '</div>' +
-    '</div>';
+        '<div class="exl-slider">' +
+          '<div class="exl-track" id="exl-track" role="slider" tabindex="0" aria-label="Leverage" aria-valuemin="1" aria-valuemax="' + MAX + '"><div id="exl-zones"></div><div class="exl-thumb" id="exl-thumb"></div></div>' +
+          '<div class="exl-scale"><span style="color:' + UP + '">1x Low</span><span style="color:' + MID + '">20x Mid</span><span style="color:' + DN + '">' + MAX + 'x Max</span></div>' +
+        '</div>' +
+        '<div class="exl-info">' +
+          '<div class="exl-row"><span>Current price</span><b id="exl-price"></b></div>' +
+          '<div class="exl-row"><span>Long liquidates at</span><span><b id="exl-long" style="color:' + DN + '"></b><small id="exl-longp"></small></span></div>' +
+          '<div class="exl-row"><span>Short liquidates at</span><span><b id="exl-short" style="color:' + DN + '"></b><small id="exl-shortp"></small></span></div>' +
+        '</div>' +
+        '<p class="exl-note">Estimate only. The exchange\u2019s own maintenance margin, fees and funding can move the real price.</p>' +
+        '<button type="button" class="exl-ok" id="exl-ok">Confirm</button>' +
+      '</div>';
 
-    // tap outside to close
-    sheet.addEventListener('click', function(e) {
-      if (e.target === sheet) sheet.remove();
+    function $(id) { return sheet.querySelector('#' + id); }
+    var track = $('exl-track'), zonesEl = $('exl-zones'), thumb = $('exl-thumb'), okBtn = $('exl-ok');
+    var bars = [], closing = false;
+
+    ZONES.forEach(function (z) {
+      var a = frac(z[0]), b = frac(z[1]);
+      var d = document.createElement('div');
+      d.className = 'exl-z';
+      d.style.left = (a * 100) + '%';
+      d.style.width = ((b - a) * 100) + '%';
+      d.innerHTML = '<i style="background:' + z[2] + '"></i><b style="background:' + z[2] + '"></b>';
+      zonesEl.appendChild(d);
+      bars.push(d.querySelector('b'));
     });
 
+    $('exl-price').textContent = PRICE > 0 ? fmtP(PRICE) + ' USDT' : '-- USDT';
+
+    function set(n) {
+      n = Math.max(1, Math.min(MAX, Math.round(Number(n)) || 1));
+      cur = n;
+      var f = frac(n), c = colorFor(n);
+      ZONES.forEach(function (z, i) {
+        var a = frac(z[0]), b = frac(z[1]);
+        var w = f <= a ? 0 : f >= b ? 100 : (f - a) / (b - a) * 100;
+        bars[i].style.width = 'calc(' + w + '% - ' + (w >= 100 ? 4 : w > 0 ? 2 : 0) + 'px)';
+      });
+      thumb.style.left = (f * 100) + '%';
+      thumb.style.borderColor = c;
+      track.setAttribute('aria-valuenow', n);
+
+      $('exl-val').textContent = n + 'x';
+      $('exl-risk').textContent = n <= 10 ? 'Low risk' : n <= 50 ? 'Medium risk' : 'High risk';
+      $('exl-risk').style.color = c;
+      $('exl-dot').style.background = c;
+      $('exl-pill').style.background = n <= 10 ? 'rgba(14,203,129,.14)' : n <= 50 ? 'rgba(246,160,0,.14)' : 'rgba(246,70,93,.14)';
+
+      if (PRICE > 0) {
+        var lg = PRICE * (1 - 1 / n + MMR);
+        var sh = PRICE * (1 + 1 / n - MMR);
+        $('exl-long').textContent = lg > 0 ? fmtP(lg) + ' USDT' : '-- USDT';
+        $('exl-longp').textContent = lg > 0 ? '\u2212' + ((1 - lg / PRICE) * 100).toFixed(1) + '%' : '';
+        $('exl-short').textContent = fmtP(sh) + ' USDT';
+        $('exl-shortp').textContent = '+' + ((sh / PRICE - 1) * 100).toFixed(1) + '%';
+      } else {
+        $('exl-long').textContent = '-- USDT'; $('exl-longp').textContent = '';
+        $('exl-short').textContent = '-- USDT'; $('exl-shortp').textContent = '';
+      }
+      okBtn.classList.remove('done');
+      okBtn.textContent = 'Confirm';
+    }
+
+    function close() {
+      if (closing) return;
+      closing = true;
+      sheet.classList.remove('on');
+      setTimeout(function () { if (sheet.parentNode) sheet.parentNode.removeChild(sheet); }, 200);
+    }
+
+    function fromX(e) {
+      var r = track.getBoundingClientRect();
+      var f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      set(1 + f * (MAX - 1));
+    }
+    var dragging = false;
+    track.addEventListener('pointerdown', function (e) { dragging = true; try { track.setPointerCapture(e.pointerId); } catch (_) {} fromX(e); });
+    track.addEventListener('pointermove', function (e) { if (dragging) fromX(e); });
+    track.addEventListener('pointerup', function () { dragging = false; });
+    track.addEventListener('pointercancel', function () { dragging = false; });
+    track.addEventListener('keydown', function (e) {
+      var step = e.shiftKey ? 10 : 1;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { set(cur + step); e.preventDefault(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { set(cur - step); e.preventDefault(); }
+      else if (e.key === 'Home') { set(1); e.preventDefault(); }
+      else if (e.key === 'End') { set(MAX); e.preventDefault(); }
+    });
+
+    $('exl-minus').addEventListener('click', function () { set(cur - 1); });
+    $('exl-plus').addEventListener('click', function () { set(cur + 1); });
+    $('exl-close').addEventListener('click', close);
+    okBtn.addEventListener('click', function () {
+      if (closing) return;
+      _setLeverageValue(cur);
+      okBtn.classList.add('done');
+      okBtn.textContent = 'Leverage set to ' + cur + 'x';
+      setTimeout(close, 450);
+    });
+
+    // tap outside the card to close (also what the Android Back button triggers)
+    sheet.addEventListener('click', function (e) { if (e.target === sheet) close(); });
+
+    set(cur);
     document.body.appendChild(sheet);
-
-    // animate in
-    var inner = document.getElementById('fut-lev-inner');
-    if (inner) { inner.style.transform='translateY(100%)'; inner.style.transition='transform 0.22s cubic-bezier(0.32,0.72,0,1)'; requestAnimationFrame(function(){ requestAnimationFrame(function(){ inner.style.transform='translateY(0)'; }); }); }
-  }
-
-  function _leveragePresetClick(p) {
-    document.getElementById('fut-lev-slider').value = p;
-    document.getElementById('fut-lev-display').textContent = p + 'x';
-    document.getElementById('fut-lev-inp').value = p;
-    _updateLevPresets(p);
-    FUT._setLeverageValue(p);
-    var sheet = document.getElementById('fut-lev-sheet');
-    if (sheet) sheet.remove();
-  }
-
-  function _updateLevPresets(n) {
-    document.querySelectorAll('[data-lev-preset]').forEach(function(el) {
-      var p = parseInt(el.getAttribute('data-lev-preset'));
-      var active = p === n;
-      el.style.borderColor = active ? '#6366f1' : 'rgba(255,255,255,0.1)';
-      el.style.background = active ? 'rgba(99,102,241,0.18)' : 'rgba(255,255,255,0.04)';
-      el.style.color = active ? '#818cf8' : 'var(--text-muted)';
-    });
+    requestAnimationFrame(function () { requestAnimationFrame(function () { sheet.classList.add('on'); }); });
   }
 
   async function _applyLeverageToExchange(n) {
