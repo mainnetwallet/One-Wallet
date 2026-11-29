@@ -91,6 +91,11 @@ function _fixChainLogos(containerEl) {
   window.addEventListener('load', function() { setTimeout(_doReset, 50); });
 })();
 
+// ── Remember which mode (Wallet / Exchange) the app was closed in ──
+// Read it right now, before anything at boot calls switchPage('home'),
+// because switchPage('home') saves 'wallet' to 'one_home_mode'.
+try { window._oneBootHomeMode = localStorage.getItem('one_home_mode'); } catch (e) { window._oneBootHomeMode = null; }
+
 // ── APP OPEN — instant restore then silent background refresh ──
 window.addEventListener('load', () => {
   const appEl = document.getElementById('app');
@@ -258,6 +263,14 @@ window.addEventListener('load', () => {
       }
     }, 200);
   });
+});
+
+// ── Reopen in Exchange if the app was closed while in Exchange mode ──
+window.addEventListener('load', function () {
+  if (window._oneBootHomeMode !== 'exchange') return;
+  setTimeout(function () {
+    try { if (typeof homeSetMode === 'function') homeSetMode('exchange'); } catch (e) { console.warn('[ONE] restore Exchange mode failed:', e && e.message); }
+  }, 0);
 });
 
 // ── PAGE NAVIGATION ──

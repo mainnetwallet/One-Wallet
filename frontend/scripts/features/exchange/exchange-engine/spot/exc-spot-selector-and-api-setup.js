@@ -16,6 +16,17 @@
   // ── Tab switching ──
   function switchTab(tab) {
     __NX.state.activeTab = tab;
+    // Tab history for the phone's Back button (Exchange behaves like Wallet:
+    // Back walks back through the tabs you visited, and only on the first
+    // tab asks to press Back twice to exit). Going to a tab that is already
+    // in the history cuts the history back to it, so it never grows in loops.
+    // window._excTabBackNav is set by the Back handler while it pops a tab.
+    if (!window._excTabBackNav) {
+      var _h = window._excTabHistory = window._excTabHistory || [];
+      var _i = _h.lastIndexOf(tab);
+      if (_i >= 0) _h.length = _i + 1;
+      else { _h.push(tab); if (_h.length > 20) _h.splice(0, _h.length - 20); }
+    }
     ['home','markets','trade','orders','portfolio','future','transfer'].forEach(function(t) {
       var tabEl = document.getElementById('exc-tab-'+t);
       var panEl = document.getElementById('exc-panel-'+t);

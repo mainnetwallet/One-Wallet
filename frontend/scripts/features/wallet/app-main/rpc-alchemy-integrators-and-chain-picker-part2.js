@@ -284,6 +284,8 @@ function homeSetMode(mode) {
     // (closes sheets / steps back in Transfer) and at the root asks to press
     // Back twice to exit the app.
     window._onePageHistory = ['exchange'];
+    // Exchange tab history starts at the tab that is showing now.
+    window._excTabHistory = [(window.EXC && EXC.state && EXC.state.activeTab) || 'home'];
   } else {
     switchPage('home');
     // Same the other way round: Back in Wallet never opens Exchange.
@@ -293,7 +295,7 @@ function homeSetMode(mode) {
   try { localStorage.setItem('one_home_mode', mode); } catch(e) {}
 }
 
-// App always opens in Wallet mode by default (Exchange mode is not auto-restored)
+// App reopens in the mode it was closed in (Exchange is restored on 'load', see app-open-and-chart-price-fetchers-part1.js)
 
 function homeOnGroupChange() {
   const groupId = document.getElementById('home-group-select')?.value;

@@ -198,10 +198,25 @@
         if (_shown(document.getElementById('bsb-step' + n))) { window.bsbGoStep(n - 1); return true; }
       }
     }
-    // Exchange > Transfer tab -> back to Portfolio
-    if (page === 'exchange' && typeof window.trfBack === 'function' && _shown(document.getElementById('exc-panel-transfer'))) {
-      window.trfBack();
-      return true;
+    // Exchange: Back goes to the previous tab you visited (like Wallet pages).
+    // On the first tab this returns false, so the normal "press Back again to exit" applies.
+    if (page === 'exchange' && window.EXC && typeof EXC.switchTab === 'function') {
+      var _eh = window._excTabHistory;
+      if (_eh && _eh.length > 1) {
+        _eh.pop();
+        var _prev = _eh[_eh.length - 1];
+        window._oneBackPressTime = 0;
+        window._excTabBackNav = true;
+        try { EXC.switchTab(_prev); } finally { window._excTabBackNav = false; }
+        return true;
+      }
+      // Transfer tab with no earlier tab in the history -> Portfolio
+      if (typeof window.trfBack === 'function' && _shown(document.getElementById('exc-panel-transfer'))) {
+        window._excTabBackNav = true;
+        try { window.trfBack(); } finally { window._excTabBackNav = false; }
+        window._excTabHistory = ['portfolio'];
+        return true;
+      }
     }
     return false;
   }
