@@ -71,10 +71,8 @@ async function _readTokenMeta(addr, rpcList) {
 // ── CoinGecko lookup by contract address on selected chain ──
 async function _cgLookupByContract(addr, chainId) {
   // Map chainId → CoinGecko platform id
-  const chainToPlatform = {};
-  Object.entries(_CG_PLATFORM_TO_CHAINID || {}).forEach(([pid, cid]) => { chainToPlatform[cid] = pid; });
-
-  const platformId = chainToPlatform[chainId];
+  await _ensureCgPlatformMap();
+  const platformId = _cgPlatformForChain(chainId);
   if (!platformId) return null;
 
   const cgPath = `coins/${platformId}/contract/${addr.toLowerCase()}`;

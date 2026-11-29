@@ -98,12 +98,8 @@ async function doTmSearch(query) {
   // Returns { hasChain: bool, contractAddr: string|null }
   async function _checkCgCoinOnChain(cgId, chainId) {
     if (!chainId) return { hasChain: true, contractAddr: null }; // All Networks = always show
-    const _CG_CHAINID_TO_PLATFORM = {
-      1: 'ethereum', 8453: 'base-protocol', 42161: 'arbitrum-one',
-      10: 'optimistic-ethereum', 137: 'polygon-pos', 56: 'binance-smart-chain',
-      43114: 'avalanche', 59144: 'linea', 534352: 'scroll', 324: 'zksync',
-    };
-    const platformKey = _CG_CHAINID_TO_PLATFORM[chainId];
+    await _ensureCgPlatformMap();
+    const platformKey = _cgPlatformForChain(chainId);
     if (!platformKey) return { hasChain: false, contractAddr: null };
 
     // First check DEFAULT_TOKENS
@@ -134,12 +130,8 @@ async function doTmSearch(query) {
     try {
       const platforms = await _fetchTokenPlatformsCMC(coin);
       // _fetchTokenPlatformsCMC returns CG-format detail_platforms
-      const _CG_CHAINID_TO_PLATFORM = {
-        1: 'ethereum', 8453: 'base-protocol', 42161: 'arbitrum-one',
-        10: 'optimistic-ethereum', 137: 'polygon-pos', 56: 'binance-smart-chain',
-        43114: 'avalanche', 59144: 'linea', 534352: 'scroll', 324: 'zksync',
-      };
-      const platformKey = _CG_CHAINID_TO_PLATFORM[chainId];
+      await _ensureCgPlatformMap();
+      const platformKey = _cgPlatformForChain(chainId);
       if (!platformKey || !platforms[platformKey]) return { hasChain: false, contractAddr: null };
       const info = platforms[platformKey];
       const addr = typeof info === 'object' ? info.contract_address : info;
@@ -450,9 +442,11 @@ async function doTmSearch(query) {
 }
 
 // ── CoinGecko platform id → chainId mapping ──
+// NOTE: CoinGecko's id for Base is 'base' ('base-protocol' is a different token).
+// Extended at runtime from CoinGecko /asset_platforms so custom chains (Celo, Gnosis, ...) match too.
 const _CG_PLATFORM_TO_CHAINID = {
   'ethereum':              1,
-  'base-protocol':         8453,
+  'base':                  8453,
   'arbitrum-one':          42161,
   'optimistic-ethereum':   10,
   'polygon-pos':           137,
@@ -462,6 +456,35 @@ const _CG_PLATFORM_TO_CHAINID = {
   'scroll':                534352,
   'zksync':                324,
 };
+
+// chainId → CoinGecko platform id (reverse of the map above, always current)
+function _cgPlatformForChain(chainId) {
+  for (const [pid, cid] of Object.entries(_CG_PLATFORM_TO_CHAINID)) {
+    if (Number(cid) === Number(chainId)) return pid;
+  }
+  return null;
+}
+
+// Load CoinGecko asset_platforms once (cached by _cgFetch) and merge EVM chains into the map.
+let _cgPlatformMapPromise = null;
+function _ensureCgPlatformMap() {
+  if (_cgPlatformMapPromise) return _cgPlatformMapPromise;
+  _cgPlatformMapPromise = (async () => {
+    try {
+      const list = await _cgFetch('asset_platforms');
+      if (!Array.isArray(list)) return;
+      const usedChainIds = new Set(Object.values(_CG_PLATFORM_TO_CHAINID).map(Number));
+      list.forEach(pl => {
+        const cid = Number(pl && pl.chain_identifier);
+        if (!pl || !pl.id || !cid) return;                    // non-EVM / unknown
+        if (_CG_PLATFORM_TO_CHAINID[pl.id] || usedChainIds.has(cid)) return; // keep static entries
+        _CG_PLATFORM_TO_CHAINID[pl.id] = cid;
+        usedChainIds.add(cid);
+      });
+    } catch {}
+  })();
+  return _cgPlatformMapPromise;
+}
 
 // ── Show chain contract picker modal before adding token ──
 let _tmPendingCoin = null; // coin data waiting for chain selection
@@ -486,11 +509,11 @@ function addTokenFromSearch(coinJson) {
   // If from CoinGecko: fetch CoinGecko platforms as before
   const isCmc = coin._source === 'CoinMarketCap' || !!coin._cmcId;
   const isDex = coin._source === 'DexScreener';
-  const fetchPlatforms = isCmc
+  const fetchPlatforms = _ensureCgPlatformMap().then(() => isCmc
     ? _fetchTokenPlatformsCMC(coin)
     : isDex
-      ? Promise.resolve(_buildDexPlatforms(coin))
-      : _fetchTokenPlatforms(coin.id);
+      ? _buildDexPlatforms(coin)
+      : _fetchTokenPlatforms(coin.id));
 
   fetchPlatforms.then(platforms => {
     _openTokenChainPickerModal(coin, platforms);
@@ -518,8 +541,9 @@ function _buildDexPlatforms(coin) {
     return null;
   })();
   const addr = pair.baseToken?.address || '';
-  if (!chainId || !addr) return {};
-  return { [chainId]: addr };
+  const platformId = chainId ? _cgPlatformForChain(chainId) : null;
+  if (!platformId || !addr) return {};
+  return { [platformId]: { contract_address: addr, decimal_place: 18 } };
 }
 
 // ── CMC contract/platform fetcher ──
@@ -606,21 +630,9 @@ async function _fetchTokenPlatformsCMC(coin) {
 
 // Convert { chainId: contractAddr } → CoinGecko detail_platforms format
 function _cmcPlatformResultToModalFormat(chainContractMap) {
-  const _CHAINID_TO_CG_PLATFORM = {
-    1:      'ethereum',
-    8453:   'base-protocol',
-    42161:  'arbitrum-one',
-    10:     'optimistic-ethereum',
-    137:    'polygon-pos',
-    56:     'binance-smart-chain',
-    43114:  'avalanche',
-    59144:  'linea',
-    534352: 'scroll',
-    324:    'zksync',
-  };
   const out = {};
   Object.entries(chainContractMap).forEach(([chainId, addr]) => {
-    const platformKey = _CHAINID_TO_CG_PLATFORM[Number(chainId)];
+    const platformKey = _cgPlatformForChain(chainId);
     if (platformKey) {
       out[platformKey] = { contract_address: addr, decimal_place: 18 };
     }
