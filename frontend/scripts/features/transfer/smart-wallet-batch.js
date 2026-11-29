@@ -224,11 +224,12 @@
       var g = (typeof loadWalletGroups === 'function') ? loadWalletGroups() : [];
       return g.filter(function(g) { return g && g.keys && g.keys.length > 0; });
     }
-    function _supKeyDisplay(pk) {
-      try {
-        var addr = new ethers.Wallet((pk||'').trim()).address;
-        return addr.slice(0,6) + '…' + addr.slice(-4);
-      } catch(_) { return (pk||'').slice(0,8) + '…'; }
+    function _supKeyAddr(pk) {
+      try { return new ethers.Wallet((pk||'').trim()).address; } catch(_) { return ''; }
+    }
+    function _supKeyDisplay(pk, addr) {
+      addr = (addr === undefined) ? _supKeyAddr(pk) : addr;
+      return addr ? (addr.slice(0,6) + '…' + addr.slice(-4)) : ((pk||'').slice(0,8) + '…');
     }
 
     // ── Render the full list ──
@@ -277,8 +278,9 @@
           g.keys.forEach(function(pk, ki) {
             var indivKey = i + '-' + ki;
             var indivSel = _supPickerIndivSelected.has(indivKey);
-            var display  = _supKeyDisplay(pk);
-            keyRows += '<div id="sup-picker-krow-' + i + '-' + ki + '" onclick="supPickerToggleKey(' + i + ',' + ki + ')" style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid ' + (indivSel ? 'rgba(99,102,241,.45)' : 'var(--border-subtle)') + ';background:' + (indivSel ? 'rgba(99,102,241,.08)' : 'var(--bg-glass)') + ';cursor:pointer;transition:all .15s;" onmousedown="this.style.opacity=\'.7\'" onmouseup="this.style.opacity=\'1\'" ontouchstart="this.style.opacity=\'.7\'" ontouchend="this.style.opacity=\'1\'">'
+            var kaddr    = _supKeyAddr(pk);
+            var display  = _supKeyDisplay(pk, kaddr);
+            keyRows += '<div id="sup-picker-krow-' + i + '-' + ki + '"' + (kaddr ? ' data-copy-addr="' + kaddr + '" data-copy-name="#' + (ki+1) + '"' : '') + ' onclick="supPickerToggleKey(' + i + ',' + ki + ')" style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid ' + (indivSel ? 'rgba(99,102,241,.45)' : 'var(--border-subtle)') + ';background:' + (indivSel ? 'rgba(99,102,241,.08)' : 'var(--bg-glass)') + ';cursor:pointer;transition:all .15s;" onmousedown="this.style.opacity=\'.7\'" onmouseup="this.style.opacity=\'1\'" ontouchstart="this.style.opacity=\'.7\'" ontouchend="this.style.opacity=\'1\'">'
               + '<div id="sup-picker-kchk-' + i + '-' + ki + '" style="width:16px;height:16px;border-radius:4px;border:2px solid ' + (indivSel ? 'var(--accent-primary)' : 'var(--border-subtle)') + ';flex-shrink:0;display:flex;align-items:center;justify-content:center;background:' + (indivSel ? 'var(--accent-primary)' : 'var(--bg-raised)') + ';transition:all .15s;">'
                 + (indivSel ? '<span class="material-icons-round" style="font-size:11px;color:#fff;">check</span>' : '')
               + '</div>'

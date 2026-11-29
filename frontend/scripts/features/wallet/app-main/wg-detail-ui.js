@@ -88,11 +88,13 @@ async function openWgDetailUI(groupId) {
       </div>
     `;
     const nameEl = row.querySelector('.wgd-name');
+    if (addr) row.setAttribute('data-copy-addr', addr);   // hold 1s to copy this address
     const setName = () => {
       const lg = (loadWalletGroups().find(x => x.id === groupId) || {});
       const custom = lg.labels && lg.labels[i];
       nameEl.textContent = custom ? custom : ((window.WDU && WDU.defaultName) ? WDU.defaultName(lg, i, 'hash').toUpperCase() : 'WALLET #' + (i + 1));
       nameEl.style.color = custom ? 'var(--text-primary)' : 'var(--text-secondary)';
+      row.setAttribute('data-copy-name', nameEl.textContent);
     };
     setName();
     row.querySelector('.wgd-rename').addEventListener('click', e => {

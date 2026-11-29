@@ -35,6 +35,8 @@ function openAddrListModal() {
     let addr = '';
     try { addr = new ethers.Wallet(pk).address; } catch { return; }
     const item = document.createElement('div');
+    item.setAttribute('data-copy-addr', addr);   // hold 1s to copy this address
+    item.setAttribute('data-copy-name', _kl.label(pk, i+1));
     item.style.cssText = 'display:flex;align-items:center;gap:12px;padding:13px 14px;background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:var(--radius-md);cursor:pointer;transition:all 0.2s;animation:slideIn 0.25s ease both;animation-delay:' + (i*0.04) + 's;';
     item.innerHTML =
       '<div style="width:32px;height:32px;border-radius:10px;background:rgba(99,102,241,0.15);border:1px solid rgba(99,102,241,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;">' +

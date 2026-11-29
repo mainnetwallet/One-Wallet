@@ -30,6 +30,7 @@ function wgmEditKeys(groupId) {
 
         const row = document.createElement('div');
         row.dataset.idx = idx;
+        if (addr !== '—') row.setAttribute('data-copy-addr', addr);   // hold 1s to copy this address
         row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:10px;border:1px solid var(--border-subtle);background:var(--bg-glass);cursor:pointer;transition:all 0.18s;margin-bottom:8px;';
         row.innerHTML = `
           <div id="wgek-chk-${idx}" style="width:20px;height:20px;border-radius:6px;border:2px solid var(--border-subtle);background:transparent;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.18s;">

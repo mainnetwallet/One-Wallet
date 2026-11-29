@@ -162,3 +162,12 @@
 .wdu-rn-btns button { height: 46px; border-radius: 14px; cursor: pointer; font-family: inherit; font-size: 15px; font-weight: 500; }
 .wdu-rn-cancel { flex: 1; background: var(--bg-raised); border: 1px solid var(--border-subtle); color: var(--text-secondary); }
 .wdu-rn-save { flex: 2; border: none; color: #0a0a14; background: var(--wdu-ac, var(--accent-primary)); }
+
+/* Hold a wallet row for 1s to copy its address (wallet-drawer-ui.js) */
+[data-copy-addr], .wdu-key {
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.wdu-holding {
+  transform: scale(.97); opacity: .85;
+  transition: transform 1s cubic-bezier(.2,.7,.3,1), opacity 1s linear;
+}

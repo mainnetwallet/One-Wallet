@@ -317,7 +317,7 @@
           }
           var custom = labelFor(g, ki);
           if (custom) info.title = custom;
-          html += '<div class="wdu-key' + (sel ? ' wdu-sel' : '') + '" data-act="key" data-gi="' + gi + '" data-ki="' + ki + '">'
+          html += '<div class="wdu-key' + (sel ? ' wdu-sel' : '') + '" data-act="key" data-copy="wdu" data-gi="' + gi + '" data-ki="' + ki + '">'
             + '<i class="material-icons-round wdu-kn">vpn_key</i>'
             + '<span class="wdu-ktxt"><span class="wdu-ktitle">' + esc(info.title) + '</span>'
             + '<span class="wdu-ksub">' + esc(info.sub) + '</span></span>'
@@ -357,6 +357,133 @@
     if (set.has(v)) set.delete(v); else set.add(v);
   }
 
+
+  // ── Hold a wallet row for 1 second to copy its full address ──
+  // One document-level handler for every wallet list in the app (works for rows rendered later too).
+  //   - WDU rows carry data-copy="wdu": the address is worked out only when the hold completes.
+  //   - any other row can opt in with data-copy-addr="0x…" (+ optional data-copy-name="Wallet 3").
+  // The tap that ends a completed hold is swallowed, so holding never also selects / toggles the row.
+  var HOLD_MS = 1000, HOLD_MOVE_TOL = 10;
+  var HOLD_SEL = '[data-copy-addr],[data-copy="wdu"]';
+  var _hold = null, _holdDone = false, _holdSuppressUntil = 0;
+
+  function copyText(text) {
+    try {
+      if (global.OneAndroid && typeof global.OneAndroid.copyToClipboard === 'function') {
+        global.OneAndroid.copyToClipboard(text);          // native clipboard, shows its own "Copied!" toast
+        return 'native';
+      }
+    } catch (_) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function () { legacyCopy(text); });
+        return 'web';
+      }
+    } catch (_) {}
+    legacyCopy(text);
+    return 'web';
+  }
+
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (_) {}
+  }
+
+  // Copies a wallet address and confirms it. `name` is the wallet's display name (optional).
+  function copyAddress(addr, name) {
+    if (!addr) return false;
+    var how = copyText(addr);
+    if (how !== 'native' && typeof showToast === 'function') {
+      try { showToast((name || 'Address') + ' copied', 'content_copy'); } catch (_) {}
+    }
+    if (typeof haptic === 'function') { try { haptic(); } catch (_) {} }
+    return true;
+  }
+
+  // Finds { addr, name } for a held row.
+  function holdInfo(el) {
+    var direct = el.getAttribute('data-copy-addr');
+    if (direct) return { addr: direct, name: el.getAttribute('data-copy-name') || '' };
+    if (el.getAttribute('data-copy') !== 'wdu') return null;
+    var gi = parseInt(el.getAttribute('data-gi'), 10);
+    var ki = parseInt(el.getAttribute('data-ki'), 10);
+    var host = el.parentNode, o = null;
+    while (host && !(o = host._wduOpts)) host = host.parentNode;
+    var g = o && o.groups ? o.groups[gi] : null;
+    if (!g || !g.keys || !g.keys[ki]) return null;
+    var t = el.querySelector('.wdu-ktitle');
+    return { addr: addressOf(g.keys[ki]), name: t ? t.textContent : '' };
+  }
+
+  function holdPoint(e) { return (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e; }
+
+  function holdCancel() {
+    if (!_hold) return;
+    clearTimeout(_hold.timer);
+    try { _hold.el.classList.remove('wdu-holding'); } catch (_) {}
+    _hold = null;
+  }
+
+  function holdStart(e) {
+    if (e.type === 'mousedown' && e.button !== 0) return;
+    var el = e.target && e.target.closest ? e.target.closest(HOLD_SEL) : null;
+    holdCancel();
+    _holdDone = false;
+    if (!el) return;
+    var pt = holdPoint(e);
+    el.classList.add('wdu-holding');
+    _hold = { el: el, x: pt.clientX, y: pt.clientY, timer: setTimeout(function () {
+      var done = _hold; _hold = null;
+      if (!done) return;
+      done.el.classList.remove('wdu-holding');
+      var info = holdInfo(done.el);
+      if (info && info.addr) { _holdDone = true; copyAddress(info.addr, info.name); }
+    }, HOLD_MS) };
+  }
+
+  function holdMove(e) {
+    if (!_hold) return;
+    var pt = holdPoint(e);
+    if (Math.abs(pt.clientX - _hold.x) > HOLD_MOVE_TOL || Math.abs(pt.clientY - _hold.y) > HOLD_MOVE_TOL) holdCancel();
+  }
+
+  function holdEnd() {
+    holdCancel();
+    if (_holdDone) { _holdDone = false; _holdSuppressUntil = Date.now() + 500; }
+  }
+
+  function initHold() {
+    if (global._wduHoldInit) return;
+    global._wduHoldInit = true;
+    var d = document, passive = { passive: true, capture: true };
+    d.addEventListener('touchstart', holdStart, passive);
+    d.addEventListener('touchmove', holdMove, passive);
+    d.addEventListener('touchend', holdEnd, true);
+    d.addEventListener('touchcancel', function () { holdCancel(); _holdDone = false; }, true);
+    d.addEventListener('scroll', holdCancel, true);
+    // mouse fallback (desktop / emulator)
+    d.addEventListener('mousedown', holdStart, true);
+    d.addEventListener('mousemove', holdMove, true);
+    d.addEventListener('mouseup', holdEnd, true);
+    // the tap that ends a finished hold must not also select / toggle the row
+    d.addEventListener('click', function (e) {
+      if (Date.now() < _holdSuppressUntil && e.target && e.target.closest && e.target.closest(HOLD_SEL)) {
+        e.stopPropagation(); e.preventDefault();
+      }
+    }, true);
+    // no text-selection menu while holding
+    d.addEventListener('contextmenu', function (e) {
+      if (e.target && e.target.closest && e.target.closest(HOLD_SEL)) e.preventDefault();
+    }, true);
+  }
+  initHold();
+
   global.WDU = {
     renderList: renderList,
     addressOf: addressOf,
@@ -368,6 +495,7 @@
     defaultNumber: defaultNumber,
     keyLabeler: keyLabeler,
     renameWallet: renameWallet,
-    toggleInSet: toggleInSet
+    toggleInSet: toggleInSet,
+    copyAddress: copyAddress
   };
 })(window);

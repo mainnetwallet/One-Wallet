@@ -3939,9 +3939,44 @@ public class InAppBrowserActivity extends AppCompatActivity {
         }
         row.addView(radio);
 
+        // Hold the row for 1 second to copy its full address (the tap that ends the hold is ignored)
+        final boolean[] holdDone = {false};
+        final float[] holdDown = {0f, 0f};
+        final android.os.Handler holdHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable holdRun = () -> {
+            holdDone[0] = true;
+            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            copyWalletAddress(addr, label);
+        };
+        final int holdSlop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+        row.setOnTouchListener((v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    holdDone[0] = false;
+                    holdDown[0] = ev.getRawX();
+                    holdDown[1] = ev.getRawY();
+                    holdHandler.postDelayed(holdRun, 1000);
+                    break;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (Math.abs(ev.getRawX() - holdDown[0]) > holdSlop
+                            || Math.abs(ev.getRawY() - holdDown[1]) > holdSlop) {
+                        holdHandler.removeCallbacks(holdRun);
+                    }
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    holdHandler.removeCallbacks(holdRun);
+                    break;
+                default:
+                    break;
+            }
+            return false; // keep normal tap + ripple behaviour
+        });
+
         row.setClickable(true);
         row.setFocusable(true);
         row.setOnClickListener(v -> {
+            if (holdDone[0]) { holdDone[0] = false; return; } // finished a hold: address already copied
             boolean currentlySelected = addr.equalsIgnoreCase(
                 selectedWalletAddress != null ? selectedWalletAddress : "");
             if (currentlySelected) {
@@ -3990,6 +4025,17 @@ public class InAppBrowserActivity extends AppCompatActivity {
             }
         });
         return row;
+    }
+
+    /** Copies a wallet's full address to the clipboard (long-press on a wallet row). */
+    private void copyWalletAddress(String addr, String label) {
+        try {
+            android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Wallet address", addr));
+            Toast.makeText(this, (label == null || label.isEmpty() ? "Address" : label) + " copied", Toast.LENGTH_SHORT).show();
+        } catch (Exception ignored) {}
     }
 
     /** Clears the selected wallet and notifies both WebViews. Called only when no web3 modal is pending. */
