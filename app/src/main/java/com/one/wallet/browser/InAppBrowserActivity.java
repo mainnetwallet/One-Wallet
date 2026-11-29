@@ -2426,8 +2426,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
         final float density = getResources().getDisplayMetrics().density;
         int h = Math.round(body.getContentHeight() * density);
         if (h <= 0) return;
-        final int max = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
-        h = Math.max(txDp(120), Math.min(max, h));
+        // Room for the summary = (almost) the whole screen minus the controls under it, so a request that only
+        // overflows a little fits without scrolling; a really long one still scrolls inside the body.
+        final int screenH = getResources().getDisplayMetrics().heightPixels;
+        int fixed = txDp(200);
+        if (txConfirmSheet != null && txConfirmSheet.getHeight() > 0 && body.getHeight() > 0) {
+            fixed = txConfirmSheet.getHeight() - body.getHeight();
+        }
+        final int max = Math.max(Math.round(screenH * 0.45f), Math.round(screenH * 0.86f) - fixed - txDp(52));
+        h = Math.max(txDp(100), Math.min(max, h));
         ViewGroup.LayoutParams lp = body.getLayoutParams();
         if (lp != null && lp.height != h) {
             lp.height = h;
@@ -2463,7 +2470,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         float r = txDp(26);
         sheetBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         sheet.setBackground(sheetBg);
-        final int padSide = txDp(16), padTop = txDp(10), padBottom = txDp(16);
+        final int padSide = txDp(16), padTop = txDp(8), padBottom = txDp(12);
         sheet.setPadding(padSide, padTop, padSide, padBottom);
         sheet.setClickable(true); // swallow taps so they don't fall through to the dim area
         sheet.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -2482,7 +2489,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         handle.setBackground(handleBg);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(txDp(40), txDp(4));
         hlp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-        hlp.bottomMargin = txDp(12);
+        hlp.bottomMargin = txDp(8);
         sheet.addView(handle, hlp);
 
         // request summary: script-less WebView, never lets the page act on the sheet
@@ -2521,7 +2528,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         err.setVisibility(View.GONE);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        elp.topMargin = txDp(8);
+        elp.topMargin = txDp(6);
         sheet.addView(err, elp);
 
         // slide to confirm ("Slide to approve anyway" for the risky variants)
@@ -2530,20 +2537,20 @@ public class InAppBrowserActivity extends AppCompatActivity {
         final SlideToConfirmView slide = new SlideToConfirmView(this, tone, slideLabel);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, txDp(56));
-        slp.topMargin = txDp(10);
+        slp.topMargin = txDp(8);
         sheet.addView(slide, slp);
 
         final android.widget.Button rej = txButton("Reject", 0xFF1D2027, 0xFFECEEF3);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, txDp(50));
-        rlp.topMargin = txDp(8);
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(44));
+        rlp.topMargin = txDp(6);
         sheet.addView(rej, rlp);
 
         // "Reject all (N)": hidden until the wallet page reports more requests waiting (setTxQueueCount)
         final android.widget.Button rejAll = txButton("Reject all", 0xFF1D2027, 0xFFF87171);
         LinearLayout.LayoutParams ralp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, txDp(50));
-        ralp.topMargin = txDp(8);
+            ViewGroup.LayoutParams.MATCH_PARENT, txDp(44));
+        ralp.topMargin = txDp(6);
         rejAll.setVisibility(View.GONE);
         sheet.addView(rejAll, ralp);
 
