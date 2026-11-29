@@ -1609,6 +1609,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         s.setUserAgentString(getMobileUA());
+        // Cloudflare / Turnstile "verify you are human" runs in a cross-site iframe and stores its result in cookies.
+        // With third-party cookies off (the WebView default) the check never completes and the page re-verifies forever.
+        android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(wv, true);
 
         // ── Disable Android text-selection toolbar (copy/translate/web-search popup on long-press) ──
         wv.setOnTouchListener((v, ev) -> {
@@ -1671,6 +1676,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                     updateLock(url);
                     updateNavButtons();
                 }
+                android.webkit.CookieManager.getInstance().flush(); // keep cf_clearance etc. so the next load is not re-challenged
                 saveTabs(); // persist updated URL
                 // Refresh the switcher preview once the page has had a moment to paint
                 view.postDelayed(() -> {
@@ -2254,14 +2260,33 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // ══════════════════════════════════════════════════════════════
     // Desktop mode
     // ══════════════════════════════════════════════════════════════
-    private static final String UA_DESKTOP =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    // Bot checks (Cloudflare) compare the UA with the engine's real behaviour. A hard-coded Chrome/124 and a fake
+    // "Windows" platform fail that comparison, so use the installed WebView's real Chrome major version, and for desktop
+    // mode the same "X11; Linux x86_64" platform Chrome's own "Request desktop site" sends.
+    private String chromeMajor;
+
+    private String chromeMajorVersion() {
+        if (chromeMajor == null) {
+            String major = "124";
+            try {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)")
+                    .matcher(WebSettings.getDefaultUserAgent(this));
+                if (m.find()) major = m.group(1);
+            } catch (Exception ignored) {}
+            chromeMajor = major;
+        }
+        return chromeMajor;
+    }
+
+    private String getDesktopUA() {
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/" + chromeMajorVersion() + ".0.0.0 Safari/537.36";
+    }
 
     private String getMobileUA() {
         return "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE +
             "; " + Build.MODEL + ") AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+            "(KHTML, like Gecko) Chrome/" + chromeMajorVersion() + ".0.0.0 Mobile Safari/537.36";
     }
 
     private void toggleDesktopMode() {
@@ -2286,7 +2311,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         if (desktop) {
-            s.setUserAgentString(UA_DESKTOP);
+            s.setUserAgentString(getDesktopUA());
             s.setUseWideViewPort(true);
             s.setLoadWithOverviewMode(true);
             // Calculate scale so 1280px desktop width fits screen — same as Chrome
