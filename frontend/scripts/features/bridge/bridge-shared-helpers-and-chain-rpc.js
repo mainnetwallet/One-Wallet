@@ -21,6 +21,56 @@
     _routeSession: 0,
   };
 
+  // ── Route ranking: NET value = output value − costs the user pays ON TOP of the output ──
+  // costs on top = network gas (estimate.gasCosts) + protocol fee that is NOT already deducted from the output
+  // (route._feeOnTopUsd, set per provider). A route that gives slightly more output but charges a big
+  // fee/gas ends up with a lower net and therefore ranks below cheaper routes.
+  function _brRouteOutHuman(r) {
+    const est  = r.estimate || {};
+    const st   = (r.steps || [])[(r.steps || []).length - 1];
+    const raw  = est.toAmount || est.toAmountMin || (st && st.estimate && (st.estimate.toAmount || st.estimate.toAmountMin)) || 0;
+    return Number(raw) / Math.pow(10, (br.toToken && br.toToken.decimals) || 18) || 0;
+  }
+  function _brRouteGasUsd(r) {
+    const g = (r.estimate && r.estimate.gasCosts) || [];
+    return g.reduce(function (a, c) { return a + (parseFloat(c.amountUSD) || 0); }, 0);
+  }
+  // One USD price for the output token, used for every route so providers' own USD estimates cannot skew the ranking
+  window.brRoutePrice = function (routes) {
+    const p = parseFloat(br.toToken && br.toToken.priceUSD) || 0;
+    if (p > 0) return p;
+    const implied = [];
+    routes.forEach(function (r) {
+      const st  = (r.steps || [])[(r.steps || []).length - 1];
+      const usd = parseFloat((r.estimate && r.estimate.toAmountUSD) || (st && st.estimate && st.estimate.toAmountUSD) || 0);
+      const out = _brRouteOutHuman(r);
+      if (usd > 0 && out > 0) implied.push(usd / out);
+    });
+    if (!implied.length) return 0;
+    implied.sort(function (a, b) { return a - b; });
+    return implied[Math.floor(implied.length / 2)];
+  };
+  window.brRouteCostUsd = function (r) {
+    return _brRouteGasUsd(r) + (parseFloat(r._feeOnTopUsd) || 0);
+  };
+  window.brRouteNetUsd = function (r, price) {
+    const out = _brRouteOutHuman(r);
+    return price > 0 ? out * price - window.brRouteCostUsd(r) : out;   // no price known → rank by output only
+  };
+  // Best net value first. Ties: lower total cost, then higher output.
+  window.brRankRoutes = function (routes) {
+    const price = window.brRoutePrice(routes);
+    const scored = routes.map(function (r) {
+      return { r: r, net: window.brRouteNetUsd(r, price), cost: window.brRouteCostUsd(r), out: _brRouteOutHuman(r) };
+    });
+    scored.sort(function (a, b) {
+      if (Math.abs(b.net - a.net) > 1e-9) return b.net - a.net;
+      if (Math.abs(a.cost - b.cost) > 1e-9) return a.cost - b.cost;
+      return b.out - a.out;
+    });
+    return scored.map(function (s) { return s.r; });
+  };
+
   // ── Tier 1 fallback — shown instantly before LiFi API responds ──
   const PRESET_CHAINS = window.PRESET_CHAINS = [
     { id: 8453,   name: 'Base',         emoji: '🔵', nativeSym: 'ETH',  color: '#0052ff' },

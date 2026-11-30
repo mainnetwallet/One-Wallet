@@ -362,6 +362,7 @@
             gasCosts,
           },
           _protocolFeeUsd: _protoUsd,  // Rubic platform fee in USD (shown on route card)
+          _feeOnTopUsd: _protoRubic + _protoProvider,  // fixed fees are paid on top of the swap (the % fee is already in the output)
         };
       })
       // Sort best amount first (same as LiFi routes)

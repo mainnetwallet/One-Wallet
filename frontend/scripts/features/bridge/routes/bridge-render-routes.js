@@ -9,6 +9,8 @@
     if (foundLabel) { foundLabel.style.display = 'flex'; }
     if (foundText)  { foundText.textContent = routes.length + ' ROUTE' + (routes.length > 1 ? 'S' : '') + ' FOUND'; }
 
+    const _bestRouteByNet = brRankRoutes(routes)[0];
+
     function renderCard(route, idx) {
       const est  = route.estimate || {};
       const toDecim = br.toToken.decimals || 18;
@@ -76,25 +78,8 @@
       // Step count badge
       const stepCount = steps.length;
 
-      // BEST RATE = protocol fee FREE + highest output amount
-      const _getProtoFee = (r) =>
-        r._lifiProtocolFeeUsd  != null ? r._lifiProtocolFeeUsd  :
-        r._protocolFeeUsd      != null ? r._protocolFeeUsd      :
-        r._rangoProtocolFeeUsd != null ? r._rangoProtocolFeeUsd :
-        r._socketBridgeFeeUsd  != null ? r._socketBridgeFeeUsd  : null;
-
-      const _getOutput = (r) => Number(r.estimate?.toAmount || 0);
-
-      // Among fee-free routes pick highest output; if none are fee-free, pick highest output overall
-      const _freeFeeRoutes = routes.filter(r => { const f = _getProtoFee(r); return f != null && f <= 0.01; });
-      const _candidateRoutes = _freeFeeRoutes.length ? _freeFeeRoutes : routes;
-      const _bestOutput = Math.max(..._candidateRoutes.map(_getOutput));
-      const _thisProtoFee = _getProtoFee(route);
-      const _thisOutput   = _getOutput(route);
-
-      const isBest = _freeFeeRoutes.length
-        ? (_thisProtoFee != null && _thisProtoFee <= 0.01 && _thisOutput === _bestOutput)
-        : (_thisOutput === _bestOutput);
+      // BEST RATE = highest NET value (output value − gas − fee paid on top) — same ranking as the list order
+      const isBest = route === _bestRouteByNet;
       const isFast  = !isBest && secs > 0 && secs === Math.min(...routes.map(r => r.estimate?.executionDuration || 9999));
       const isCheap = false;
 
@@ -229,17 +214,8 @@
 
     listEl.style.display = 'block';
 
-    // Auto-select BEST RATE route (protocol fee FREE + highest output)
-    const _getProtoFeeAuto = (r) =>
-      r._lifiProtocolFeeUsd  != null ? r._lifiProtocolFeeUsd  :
-      r._protocolFeeUsd      != null ? r._protocolFeeUsd      :
-      r._rangoProtocolFeeUsd != null ? r._rangoProtocolFeeUsd :
-      r._socketBridgeFeeUsd  != null ? r._socketBridgeFeeUsd  : null;
-    const _getOutputAuto = (r) => Number(r.estimate?.toAmount || 0);
-    const _freeRoutes = routes.filter(r => _getProtoFeeAuto(r) === 0);
-    const _pool = _freeRoutes.length ? _freeRoutes : routes;
-    const _bestOut = Math.max(..._pool.map(_getOutputAuto));
-    const _bestIdx = routes.indexOf(_pool.find(r => _getOutputAuto(r) === _bestOut));
+    // Auto-select BEST RATE route (highest net value)
+    const _bestIdx = routes.indexOf(_bestRouteByNet);
     brSelectRoute(_bestIdx >= 0 ? _bestIdx : 0);
   }
 

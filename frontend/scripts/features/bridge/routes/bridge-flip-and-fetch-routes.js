@@ -106,6 +106,9 @@
           const _lifiProtoUsd = _allFeeCosts.reduce((sum, f) => sum + parseFloat(f.amountUSD || 0), 0);
           // Always set — 0 means Fee FREE (same display as Socket FREE)
           rt._lifiProtocolFeeUsd = _lifiProtoUsd > 0 ? parseFloat(_lifiProtoUsd.toFixed(4)) : 0;
+          // Fees LiFi marks as included are already deducted from the output; only the rest is paid on top
+          const _lifiFeeSrc = (rt.estimate?.feeCosts && rt.estimate.feeCosts.length) ? rt.estimate.feeCosts : _allFeeCosts;
+          rt._feeOnTopUsd = _lifiFeeSrc.filter(f => f.included === false).reduce((s, f) => s + parseFloat(f.amountUSD || 0), 0);
 
           if (rt.estimate?.toAmount) return rt;
           const steps = rt.steps || [];
@@ -132,23 +135,11 @@
           ..._brProvRoutes.rango,
           ..._brProvRoutes.socket,
         ];
-        // Sort: BEST RATE always 1st, rest by output amount only
-        const _pf = (r) =>
-          r._lifiProtocolFeeUsd  != null ? r._lifiProtocolFeeUsd  :
-          r._protocolFeeUsd      != null ? r._protocolFeeUsd      :
-          r._rangoProtocolFeeUsd != null ? r._rangoProtocolFeeUsd :
-          r._socketBridgeFeeUsd  != null ? r._socketBridgeFeeUsd  : null;
-        const _out = (r) => parseFloat(r.estimate?.toAmount || '0');
-        // Find BEST RATE route: fee-free + highest output
-        const _freePool = merged.filter(r => _pf(r) === 0);
-        const _pool = _freePool.length ? _freePool : merged;
-        const _bestOut = Math.max(..._pool.map(_out));
-        const _bestRoute = _pool.find(r => _out(r) === _bestOut);
-        // Remove best from array, sort rest by output, put best at front
-        const _rest = merged.filter(r => r !== _bestRoute).sort((a, b) => _out(b) - _out(a));
+        // Rank by NET value (output value − gas − fee paid on top): the route that leaves you with the
+        // most after fees comes first; a high-output route with a big fee/gas is pushed down.
+        const _ranked = brRankRoutes(merged);
         merged.length = 0;
-        if (_bestRoute) merged.push(_bestRoute);
-        merged.push(..._rest);
+        merged.push(..._ranked);
         if (merged.length > 0) {
           br.routes = merged;
           brRenderRoutes(merged, isSameChain);
