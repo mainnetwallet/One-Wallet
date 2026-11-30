@@ -24,7 +24,15 @@
       const toUSD = (est.toAmountUSD || lastStep?.estimate?.toAmountUSD)
         ? _formatCurrencyDisplay(parseFloat(est.toAmountUSD || lastStep?.estimate?.toAmountUSD)) : '';
 
+      // NET = output value − gas − fee paid on top (same number the list is ranked by)
+      const _netPrice = brRoutePrice(routes);
+      const _costUsd  = brRouteCostUsd(route);
+      const _netUsdNum = _netPrice > 0 ? brRouteNetUsd(route, _netPrice) : null;
+      const netUSD = _netUsdNum === null ? '' : (_netUsdNum < 0 ? '−' : '') + _formatCurrencyDisplay(Math.abs(_netUsdNum));
+      const _netColor = _costUsd > 0.05 ? '#f59e0b' : '#10b981';
+
       // ── GAS COST (pure network gas only, no protocol fee mixed in) ──
+
       // LiFi/Socket : est.gasCosts[].amountUSD
       // Rubic       : est.gasCosts[].amountUSD  (mapped from fees.gasTokenFees.gas.totalUsdAmount)
       //               fallback → route._raw.fees.gasTokenFees.gas.totalUsdAmount
@@ -137,6 +145,7 @@
               <span style="font-family:var(--font-mono);font-size:10px;font-weight:600;color:var(--text-secondary);white-space:nowrap;">${br.toToken.symbol}</span>
             </div>
             ${toUSD ? `<span style="font-family:var(--font-mono);font-size:9px;color:rgba(255,255,255,0.55);white-space:nowrap;">${toUSD}</span>` : ''}
+            ${netUSD ? `<span title="Output value minus gas and fee" style="font-family:var(--font-mono);font-size:9px;font-weight:700;color:${_netColor};white-space:nowrap;">Net ${netUSD}</span>` : ''}
           </div>
 
           <!-- Radio -->
