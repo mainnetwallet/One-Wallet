@@ -63,7 +63,7 @@ const DEFAULT_TOKENS = [
   // ════════════════════════════════════════
   // POLYGON (137)
   // ════════════════════════════════════════
-  { id: 'matic-native', chainId: 137, name: 'POL',             sub: 'POL',    icon: '⬡',  color: '#8247e5', badge: '#8247e5', contract: '', decimals: 18, cgId: 'matic-network', cbPair: 'MATIC-USD', isDefault: true, isNative: true },
+  { id: 'matic-native', chainId: 137, name: 'POL',             sub: 'POL',    icon: '⬡',  color: '#8247e5', badge: '#8247e5', contract: '', decimals: 18, cgId: 'matic-network', cbPair: 'POL-USD', isDefault: true, isNative: true },
   { id: 'matic-usdc',  chainId: 137, name: 'USD Coin',        sub: 'USDC',   icon: '$',  color: '#10b981', badge: '#10b981', contract: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', decimals: 6,  cgId: 'usd-coin',   cbPair: 'USDC-USD', isDefault: true },
   { id: 'matic-usdt',  chainId: 137, name: 'Tether USD',      sub: 'USDT',   icon: '₮',  color: '#26a17b', badge: '#26a17b', contract: '0xc2132D05D31c914a87C6611C10748AEb04B58e8F', decimals: 6,  cgId: 'tether',     cbPair: 'USDT-USD', isDefault: true },
   { id: 'matic-wbtc',  chainId: 137, name: 'Wrapped Bitcoin', sub: 'WBTC',   icon: '₿',  color: '#f7931a', badge: '#f7931a', contract: '0x1BFD67037B42Cf73acF2047067bd4F2C47D9BfD6', decimals: 8,  cgId: 'wrapped-bitcoin', cbPair: 'BTC-USD', isDefault: true },

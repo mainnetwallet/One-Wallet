@@ -1,7 +1,7 @@
 // ── cgId → Binance/Bitget symbol map ──
 const _CG_TO_SYMBOL = {
   'bitcoin':'BTC','ethereum':'ETH','binancecoin':'BNB','solana':'SOL',
-  'matic-network':'MATIC','polygon':'POL','avalanche-2':'AVAX','chainlink':'LINK',
+  'matic-network':'POL','polygon':'POL','avalanche-2':'AVAX','chainlink':'LINK',
   'uniswap':'UNI','aave':'AAVE','the-sandbox':'SAND','decentraland':'MANA',
   'axie-infinity':'AXS','the-graph':'GRT','compound-governance-token':'COMP',
   'maker':'MKR','curve-dao-token':'CRV','yearn-finance':'YFI','sushi':'SUSHI',

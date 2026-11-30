@@ -557,7 +557,7 @@ const CG_TO_BINANCE = {
   'binancecoin':                 'BNBUSDT',
   'solana':                      'SOLUSDT',
   'avalanche-2':                 'AVAXUSDT',
-  'matic-network':               'MATICUSDT',
+  'matic-network':               'POLUSDT',   // MATIC→POL migration: MATICUSDT is delisted/frozen
   'polkadot':                    'DOTUSDT',
   'cardano':                     'ADAUSDT',
   'ripple':                      'XRPUSDT',

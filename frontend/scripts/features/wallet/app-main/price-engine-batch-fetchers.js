@@ -41,7 +41,7 @@ async function _batchFetchBinance(cgIds) {
 
   // Always include core liquid pairs to guarantee price coverage
   [
-    'ETHUSDT','BTCUSDT','BNBUSDT','SOLUSDT','AVAXUSDT','MATICUSDT',
+    'ETHUSDT','BTCUSDT','BNBUSDT','SOLUSDT','AVAXUSDT','POLUSDT',
     'ARBUSDT','OPUSDT','DOTUSDT','ADAUSDT','XRPUSDT','DOGEUSDT',
     'SHIBUSDT','ATOMUSDT','LTCUSDT','NEARUSDT','INJUSDT','APTUSDT',
     'SUIUSDT','TIAUSDT','LINKUSDT','UNIUSDT','AAVEUSDT','CAKEUSDT',
@@ -82,6 +82,9 @@ async function _batchFetchBinance(cgIds) {
     if (!sym || sym === 'USDTUSDT') return;
     const entry = symMap[sym];
     if (!entry) return;
+    // Skip frozen/delisted pairs (last trade older than 6h) so CoinGecko/CMC fill in a real price
+    const _ct = Number(entry.closeTime || 0);
+    if (_ct > 0 && (Date.now() - _ct) > 6 * 3600 * 1000) return;
     const price = parseFloat(entry.lastPrice || 0);
     const change = parseFloat(entry.priceChangePercent || 0);
     if (price > 0) result[cgId] = { usd: price, usd_24h_change: change };
