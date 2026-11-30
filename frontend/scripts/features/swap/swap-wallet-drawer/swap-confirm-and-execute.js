@@ -26,6 +26,15 @@ function _swOpenConfirm() {
   setEl('sw-conf-to-amt',   parseFloat(toAmt).toFixed(6));
   setEl('sw-conf-slip',     slip + '%');
 
+  // USD values: reuse what the swap page already shows
+  const _copyUsd = function(dstId, srcId) {
+    const src = document.getElementById(srcId);
+    const t = src ? (src.textContent || '').trim() : '';
+    setEl(dstId, /\d/.test(t) ? t : '');
+  };
+  _copyUsd('sw-conf-from-usd', 'sw-from-usd');
+  _copyUsd('sw-conf-to-usd',   'sw-to-usd');
+
   const rate = fromAmt > 0 && toAmt > 0 ? '1 ' + fromSym + ' = ' + (toAmt / fromAmt).toFixed(4) + ' ' + toSym : '—';
   setEl('sw-conf-rate', rate);
 
@@ -95,15 +104,15 @@ function _swOpenConfirm() {
       el.style.background = 'transparent';
       const img = document.createElement('img');
       img.src = logo;
-      img.style.cssText = 'width:40px;height:40px;border-radius:12px;object-fit:cover;display:block;';
+      img.style.cssText = 'width:40px;height:40px;border-radius:50%;object-fit:cover;display:block;';
       img.onerror = function() {
         el.style.background = 'linear-gradient(135deg,' + c1 + ',' + (c2||c1) + ')';
-        el.innerHTML = '<span style="font-size:15px;font-weight:800;color:#fff;">' + fallbackTxt + '</span>';
+        el.innerHTML = '<span style="font-size:15px;font-weight:500;color:#fff;">' + fallbackTxt + '</span>';
       };
       el.appendChild(img);
     } else {
       el.style.background = 'linear-gradient(135deg,' + c1 + ',' + (c2||c1) + ')';
-      el.innerHTML = '<span style="font-size:15px;font-weight:800;color:#fff;">' + fallbackTxt + '</span>';
+      el.innerHTML = '<span style="font-size:15px;font-weight:500;color:#fff;">' + fallbackTxt + '</span>';
     }
   }
   _setConfIcon(fromIconEl, SW.fromToken, fromSym);

@@ -42,7 +42,7 @@
               if (btn) {
                 btn.disabled = false;
                 btn.style.opacity = '';
-                btn.innerHTML = '<span class="material-icons-round" style="font-size:19px;">rocket_launch</span> Confirm &amp; Swap';
+                btn.innerHTML = 'Confirm swap';
               }
             }, 420);
           });

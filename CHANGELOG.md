@@ -5,6 +5,10 @@ Per-build release notes are published on the [Releases](../../releases) page.
 
 ## [Unreleased]
 
+### Changed
+
+- **Confirm Swap sheet redesigned (minimal):** the sheet is now a plain dark panel with no gradients, glow or cards. "You pay" and "You receive" are shown as large amounts with the token symbol, the USD value (copied from the swap page) and a round token icon; below them a short list shows Rate, Price impact, Min. received (with the slippage next to it), Network fee and Route. The confirm button is a single indigo \"Confirm swap\" button, and the sheet is shorter than before. All element ids are unchanged, so quote, route, impact and gas still fill in the same way. Code: `html-src/partials/sw-confirm-modal.html`, `swap-confirm-sheet.css`, `swap-confirm-sheet.js`, `_swOpenConfirm` in `swap-confirm-and-execute.js`.
+
 ### Fixed
 
 - **Wallet drawers keep their scroll position:** every time a wallet drawer opened (Home, Send FROM / TO, Swap, Bridge, Transfer, Delegation, Connected wallets, browser) the list was redrawn and the open group's wallet list jumped back to the first wallet, so with a long group (for example 77 wallets) you had to scroll down to the active wallet again. Now each group's wallet list remembers how far you scrolled it and comes back to the same place when the drawer is reopened or redrawn (for example after picking a wallet). The first time a group is shown, the selected wallet is centred instead of starting at the top (and the drawer list scrolls to it in single select). Code: `renderList` / new `restoreKeyScroll` in `wallet-drawer-ui.js` (`data-gid` on `.wdu-keys`); the Send FROM / TO pickers no longer re-centre on every open.
