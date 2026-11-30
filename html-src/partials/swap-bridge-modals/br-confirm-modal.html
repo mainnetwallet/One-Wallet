@@ -1,107 +1,77 @@
     <div id="br-confirm-modal" onclick="if(event.target===this)brCloseConfirm()" ontouchend="if(event.target===this){event.preventDefault();brCloseConfirm();}">
       <div id="br-confirm-sheet">
         <!-- Drag Handle -->
-        <div class="cs-handle"></div>
+        <div class="brc-handle"></div>
         <!-- Scrollable Body -->
         <div id="br-confirm-scroll">
+
           <!-- Header -->
-          <div class="cs-header">
-            <div class="cs-header-left">
-              <div class="cs-icon-wrap">
-                <span class="material-icons-round" id="brc-header-icon" style="font-size:17px;color:#fff;">swap_horiz</span>
-              </div>
-              <div>
-                <div class="cs-title" id="brc-title">Confirm Bridge</div>
-                <div class="cs-subtitle" id="brc-subtitle">REVIEW YOUR ROUTE</div>
-              </div>
-            </div>
-            <div class="cs-close-btn" onclick="brCloseConfirm()">
-              <span class="material-icons-round" style="font-size:15px;color:var(--text-muted);">close</span>
+          <div class="brc-header">
+            <div class="brc-title" id="brc-title">Confirm bridge</div>
+            <div class="brc-close-btn" onclick="brCloseConfirm()">
+              <span class="material-icons-round" style="font-size:20px;">close</span>
             </div>
           </div>
 
-          <!-- Token Flow (You Pay → You Receive) -->
-          <div class="cs-token-card">
-            <div class="cs-token-row">
-              <div class="cs-token-left">
-                <div id="brc-from-icon" class="cs-token-icon" style="background:linear-gradient(135deg,#627EEA,#364FC7);">Ξ</div>
-                <div>
-                  <div id="brc-from-sym" class="cs-token-name">ETH</div>
-                  <div class="cs-token-tag">YOU PAY</div>
-                </div>
+          <!-- You pay -->
+          <div class="brc-token-row">
+            <div class="brc-token-left">
+              <div class="brc-token-tag">You pay<span class="brc-chain-inline"> · <span class="brc-chain-icon" id="brc-from-chain-icon"></span><span id="brc-from-chain-name" class="brc-chain-name">—</span></span></div>
+              <div class="brc-token-amt-line">
+                <span id="brc-from-amt" class="brc-token-amt">0.00</span>
+                <span id="brc-from-sym" class="brc-token-name">ETH</span>
               </div>
-              <div id="brc-from-amt" class="cs-token-amt" style="color:var(--text-primary);">0.00</div>
+              <div id="brc-from-usd" class="brc-token-usd"></div>
             </div>
-            <div class="cs-arrow-row">
-              <div class="cs-arrow-dot">
-                <span class="material-icons-round" style="font-size:13px;color:var(--neon-purple);">arrow_downward</span>
-              </div>
-            </div>
-            <div class="cs-token-row">
-              <div class="cs-token-left">
-                <div id="brc-to-icon" class="cs-token-icon" style="background:linear-gradient(135deg,#2775CA,#1557A0);">$</div>
-                <div>
-                  <div id="brc-to-sym" class="cs-token-name">USDC</div>
-                  <div class="cs-token-tag">YOU RECEIVE (~)</div>
-                </div>
-              </div>
-              <div id="brc-to-amt" class="cs-token-amt" style="color:var(--accent-green);">0.00</div>
+            <div id="brc-from-icon" class="brc-token-icon" style="background:linear-gradient(135deg,#627EEA,#364FC7);">Ξ</div>
+          </div>
+
+          <!-- Divider arrow -->
+          <div class="brc-arrow-row">
+            <div class="brc-arrow-dot">
+              <span class="material-icons-round" style="font-size:16px;">arrow_downward</span>
             </div>
           </div>
 
-          <!-- Chain Flow (only shown for cross-chain) -->
-          <div class="brc-chain-flow" id="brc-chain-flow" style="display:none;">
-            <div class="brc-chain-pill">
-              <div class="brc-chain-icon" id="brc-from-chain-icon">
-                <span class="material-icons-round" style="font-size:14px;">link</span>
+          <!-- You receive -->
+          <div class="brc-token-row">
+            <div class="brc-token-left">
+              <div class="brc-token-tag">You receive (est.)<span class="brc-chain-inline"> · <span class="brc-chain-icon" id="brc-to-chain-icon"></span><span id="brc-to-chain-name" class="brc-chain-name">—</span></span></div>
+              <div class="brc-token-amt-line">
+                <span id="brc-to-amt" class="brc-token-amt">0.00</span>
+                <span id="brc-to-sym" class="brc-token-name">USDC</span>
               </div>
-              <div class="brc-chain-name" id="brc-from-chain-name">—</div>
-              <div class="brc-chain-tag">FROM</div>
+              <div id="brc-to-usd" class="brc-token-usd"></div>
             </div>
-            <div class="brc-arrow-mid">
-              <span class="material-icons-round" style="font-size:14px;color:var(--accent-primary);">east</span>
-            </div>
-            <div class="brc-chain-pill">
-              <div class="brc-chain-icon" id="brc-to-chain-icon">
-                <span class="material-icons-round" style="font-size:14px;">link</span>
-              </div>
-              <div class="brc-chain-name" id="brc-to-chain-name">—</div>
-              <div class="brc-chain-tag">TO</div>
-            </div>
+            <div id="brc-to-icon" class="brc-token-icon" style="background:linear-gradient(135deg,#2775CA,#1557A0);">$</div>
           </div>
 
           <!-- Details -->
-          <div class="cs-details">
-            <div class="cs-detail-row">
-              <div class="cs-detail-label">
-                <span class="material-icons-round" style="font-size:11px;">price_change</span>Rate
-              </div>
-              <span id="brc-rate" class="cs-detail-val">—</span>
+          <div class="brc-details">
+            <div class="brc-detail-row">
+              <span class="brc-detail-label">Rate</span>
+              <span id="brc-rate" class="brc-detail-val">—</span>
             </div>
-            <div class="cs-detail-row">
-              <div class="cs-detail-label">
-                <span class="material-icons-round" style="font-size:11px;">shield</span>Min. Received
-              </div>
-              <span id="brc-min" class="cs-detail-val">—</span>
+            <div class="brc-detail-row">
+              <span class="brc-detail-label">Min. received</span>
+              <span id="brc-min" class="brc-detail-val">—</span>
             </div>
-            <div class="cs-detail-row" id="brc-time-row">
-              <div class="cs-detail-label">
-                <span class="material-icons-round" style="font-size:11px;">schedule</span>Est. Time
-              </div>
-              <span id="brc-time" class="cs-detail-val">—</span>
+            <div class="brc-detail-row" id="brc-time-row">
+              <span class="brc-detail-label">Est. time</span>
+              <span id="brc-time" class="brc-detail-val">—</span>
             </div>
-            <div class="cs-detail-row">
-              <div class="cs-detail-label">
-                <span class="material-icons-round" style="font-size:11px;">local_gas_station</span>Gas Fee
-              </div>
-              <span id="brc-gas" class="cs-detail-val">—</span>
+            <div class="brc-detail-row">
+              <span class="brc-detail-label">Network fee</span>
+              <span id="brc-gas" class="brc-detail-val">—</span>
             </div>
-          </div>
-
-          <!-- Provider badge -->
-          <div class="cs-dex-badge" id="brc-provider-badge">
-            <span class="material-icons-round" style="font-size:13px;color:var(--accent-primary);">rocket_launch</span>
-            <span id="brc-provider-label">via <strong id="brc-provider">—</strong></span>
+            <div class="brc-detail-row" id="brc-provider-badge">
+              <span class="brc-detail-label">Route</span>
+              <span id="brc-provider" class="brc-detail-val">—</span>
+            </div>
+            <div class="brc-detail-row">
+              <span class="brc-detail-label">Recipient</span>
+              <span id="brc-recipient" class="brc-detail-val">—</span>
+            </div>
           </div>
 
         </div><!-- /scroll -->
@@ -110,10 +80,8 @@
         <div id="br-confirm-footer">
           <button id="brc-execute-btn" class="brc-confirm-btn"
             onclick="this.disabled=true;this.style.opacity='0.7';this.innerHTML='<span class=\'material-icons-round\' style=\'font-size:15px;animation:swSpin 0.8s linear infinite;\'>sync</span> Confirming…';brCloseConfirm();brExecute();">
-            <span class="material-icons-round" style="font-size:16px;">rocket_launch</span>
-            <span id="brc-execute-label">Confirm &amp; Bridge</span>
+            <span id="brc-execute-label">Confirm bridge</span>
           </button>
-          <div class="cs-cancel-link" onclick="brCloseConfirm()">Cancel</div>
         </div>
 
       </div><!-- /sheet -->
