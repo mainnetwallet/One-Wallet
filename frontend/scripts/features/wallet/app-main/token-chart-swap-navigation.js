@@ -12,6 +12,17 @@ function _swNavigateWithToken(t) {
   switchPage('swap');
   if (typeof haptic === 'function') haptic();
 
+  // 1a. Switch the Swap page to the token's own chain (swap-only, runtime — not persisted),
+  //     otherwise a zkSync/Polygon/... token opens the Swap page on the old chain (Base).
+  try {
+    const _curChain = (SW.network && SW.network.chainId) || SW.chainId;
+    if (typeof setSwapChain === 'function' && String(_curChain) !== String(chainId)) {
+      const _chain = (typeof getAllChains === 'function' ? getAllChains() : [])
+        .find(c => c.chainId !== null && String(c.chainId) === String(chainId));
+      if (_chain) setSwapChain(_chain, false);
+    }
+  } catch (_e) {}
+
   // 1b. The token belongs to the Home wallet → make it the Swap wallet for this visit.
   //     Runtime only: one_sw_signer (manual Swap selection) is NOT overwritten.
   let _swHomeWalletConnected = false;
@@ -31,9 +42,12 @@ function _swNavigateWithToken(t) {
   } catch (_e) {}
 
   // 2. After swInit, override with chosen tokens
-  const allToks = (typeof getTokens === 'function') ? getTokens() : [];
+  // Tokens of the (now switched) Swap chain. NOTE: getTokens() does not exist — use _nxsw_getTokens().
+  const allToks = (typeof _nxsw_getTokens === 'function') ? _nxsw_getTokens()
+                : (typeof getTokens === 'function') ? getTokens() : [];
 
-  let fromTok = allToks.find(tk => (tk.sym || '').toUpperCase() === sym) || null;
+  let fromTok = (t.id && allToks.find(tk => tk.id === t.id))
+             || allToks.find(tk => (tk.sym || '').toUpperCase() === sym) || null;
   if (!fromTok) {
     const addr = t.contract || t.address || t.contractAddress || '';
     fromTok = {
