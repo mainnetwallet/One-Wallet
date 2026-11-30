@@ -51,6 +51,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
     public static final String EXTRA_URL         = "extra_url";
     public static final String EXTRA_TITLE       = "extra_title";
     public static final String EXTRA_OPEN_SEARCH = "extra_open_search";
+    /** Set by the Home "Browser" button: continue on the last tab; with no saved tab, start a new tab with the search box open. */
+    public static final String EXTRA_RESUME      = "extra_resume";
     public static final String EXTRA_SHOW_TABS   = "extra_show_tabs";
     public static final int    RESULT_OPEN_WALLET_DRAWER = 9001;
 
@@ -849,6 +851,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
         boolean showTabs = getIntent().getBooleanExtra(EXTRA_SHOW_TABS, false);
         // EXTRA_OPEN_SEARCH: show search overlay on launch (from in-browser New Tab button)
         boolean openSearch = getIntent().getBooleanExtra(EXTRA_OPEN_SEARCH, false);
+        // EXTRA_RESUME (Home "Browser" button): saved tabs come back as they were; only an empty browser gets a new tab + search box
+        if (getIntent().getBooleanExtra(EXTRA_RESUME, false)) openSearch = !restored;
         if (showTabs) {
             pendingShowTabs = true; // onWindowFocusChanged will handle it
         } else if (openSearch) {

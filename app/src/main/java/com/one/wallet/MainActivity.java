@@ -634,6 +634,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Home "Browser" button. Browser already open: bring it back exactly as it was (same tab, same page).
+     * Browser closed: it restores the saved tabs and shows the last one; with no saved tab it opens a new tab.
+     */
+    public void openInAppBrowserResume() {
+        runOnUiThread(() -> {
+            InAppBrowserActivity existing = InAppBrowserActivity.getInstance();
+            Intent intent = new Intent(this, InAppBrowserActivity.class);
+            if (existing != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(intent);
+            } else {
+                intent.putExtra(InAppBrowserActivity.EXTRA_URL, "about:blank");
+                intent.putExtra(InAppBrowserActivity.EXTRA_RESUME, true);
+                inAppBrowserLauncher.launch(intent);
+            }
+        });
+    }
+
     public void openInAppBrowserNewTab() {
         runOnUiThread(() -> {
             InAppBrowserActivity existing = InAppBrowserActivity.getInstance();

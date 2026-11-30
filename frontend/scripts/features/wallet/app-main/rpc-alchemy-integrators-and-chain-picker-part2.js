@@ -244,12 +244,13 @@ function homeApplyWallet() {
 }
 
 // ── Exchange / Wallet mode toggle ──
-// Home "Browser" button: opens the in-app browser (its tab view, where you can open a tab or search).
-// Outside the Android app (browser / dev mode) it goes to the Profile page, which has the browser search box.
+// Home "Browser" button: back to the in-app browser exactly where you left it (same tab and page);
+// only when the browser has no tab does it start a new one. Outside the Android app (browser / dev mode)
+// it goes to the Profile page, which has the browser search box.
 function homeOpenBrowser() {
   try { if (typeof haptic === 'function') haptic(); } catch (_) {}
-  if (window.OneAndroid && typeof OneAndroid.openBrowserTabSwitcher === 'function') {
-    OneAndroid.openBrowserTabSwitcher();
+  if (window.OneAndroid && typeof OneAndroid.openBrowser === 'function') {
+    OneAndroid.openBrowser();
   } else if (typeof switchPage === 'function') {
     switchPage('profile');
   }

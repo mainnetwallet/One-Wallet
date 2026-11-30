@@ -7,7 +7,7 @@ Per-build release notes are published on the [Releases](../../releases) page.
 
 ### Added
 
-- **Home: Browser button:** a new **Browser** button after Send, Receive, Swap and Bridge opens the in-app browser (the same screen as the Tab button on the Profile page: your open tabs, with a way to start a new one). If the browser is already open it comes to the front. The five buttons now share the row, and the round icons shrink a little on narrow screens instead of overflowing. Code: `html-src/partials/page-home.html`, `.hm-actions` / `.hm-act-icon` in `home-header-portfolio-and-token-list.css`, new `homeOpenBrowser` in `rpc-alchemy-integrators-and-chain-picker-part2.js` (uses `OneAndroid.openBrowserTabSwitcher`).
+- **Home: Browser button:** a new **Browser** button after Send, Receive, Swap and Bridge takes you back to the in-app browser exactly where you left it: the same tab and page you were on (also after the browser was closed, the saved tabs come back and the last one opens). Only when the browser has no tab does it open a new tab with the search box ready. The five buttons now share the row, and the round icons shrink a little on narrow screens instead of overflowing. Code: `html-src/partials/page-home.html`, `.hm-actions` / `.hm-act-icon` in `home-header-portfolio-and-token-list.css`, new `homeOpenBrowser` in `rpc-alchemy-integrators-and-chain-picker-part2.js`, new `OneAndroid.openBrowser` in `OneAndroidBridge.java`, `MainActivity.openInAppBrowserResume`, `EXTRA_RESUME` in `InAppBrowserActivity.java`.
 
 ### Changed
 

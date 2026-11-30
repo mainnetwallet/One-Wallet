@@ -402,6 +402,13 @@ public class OneAndroidBridge {
         InAppBrowserActivity.injectTxSuccess(txHash, explorerUrl);
     }
 
+    /** Home "Browser" button: back to the browser where you left it (see MainActivity.openInAppBrowserResume). */
+    @JavascriptInterface
+    public void openBrowser() {
+        MainActivity a = getActivity(); if (a == null) return;
+        a.openInAppBrowserResume();
+    }
+
     @JavascriptInterface
     public void openBrowserTabSwitcher() {
         MainActivity a = getActivity(); if (a == null) return;
