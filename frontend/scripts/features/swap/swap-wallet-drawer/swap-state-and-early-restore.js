@@ -48,6 +48,7 @@ const SW = {
     if (!_rawPk) return;
     Promise.resolve(OneCrypto.decrypt(_rawPk)).then(function(plainPk) {
       if (!plainPk) return;
+      if (SW.walletConnected) return; // already connected (e.g. Home wallet via token click) — don't overwrite
       SW.walletConnected = true;
       SW.walletAddress   = saved.addr;
       SW.walletPK        = plainPk;

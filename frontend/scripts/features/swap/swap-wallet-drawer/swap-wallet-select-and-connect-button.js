@@ -49,6 +49,7 @@ function _swUpdateConnectBtn() {
         const _rawPk5 = saved.encPk || saved.pk;
         Promise.resolve(OneCrypto.decrypt(_rawPk5)).then(function(plainPk5) {
           if (!plainPk5) return;
+          if (SW.walletConnected) return; // connected meanwhile (Home wallet via token click) — don't overwrite
           SW.walletConnected = true;
           SW.walletAddress   = saved.addr;
           SW.walletPK        = plainPk5;

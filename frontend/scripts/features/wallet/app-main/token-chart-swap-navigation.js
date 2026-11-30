@@ -8,22 +8,7 @@ function _swNavigateWithToken(t) {
   const chainId = t.chainId || SW.chainId || 8453;
   const sym     = (t.sub || t.symbol || '').toUpperCase();
 
-  // 1. Switch page first — swInit runs, resets to defaults
-  switchPage('swap');
-  if (typeof haptic === 'function') haptic();
-
-  // 1a. Switch the Swap page to the token's own chain (swap-only, runtime — not persisted),
-  //     otherwise a zkSync/Polygon/... token opens the Swap page on the old chain (Base).
-  try {
-    const _curChain = (SW.network && SW.network.chainId) || SW.chainId;
-    if (typeof setSwapChain === 'function' && String(_curChain) !== String(chainId)) {
-      const _chain = (typeof getAllChains === 'function' ? getAllChains() : [])
-        .find(c => c.chainId !== null && String(c.chainId) === String(chainId));
-      if (_chain) setSwapChain(_chain, false);
-    }
-  } catch (_e) {}
-
-  // 1b. The token belongs to the Home wallet → make it the Swap wallet for this visit.
+  // 0. The token belongs to the Home wallet → make it the Swap wallet for this visit.
   //     Runtime only: one_sw_signer (manual Swap selection) is NOT overwritten.
   let _swHomeWalletConnected = false;
   try {
@@ -38,6 +23,22 @@ function _swNavigateWithToken(t) {
         SW.walletPK        = _pk;
       }
       _swHomeWalletConnected = true;
+    }
+  } catch (_e) {}
+
+  // 1. Switch page — swInit runs, resets to defaults. The Home wallet is already connected
+  //    (SW.walletConnected = true), so swInit's saved-signer restore is skipped.
+  switchPage('swap');
+  if (typeof haptic === 'function') haptic();
+
+  // 1a. Switch the Swap page to the token's own chain (swap-only, runtime — not persisted),
+  //     otherwise a zkSync/Polygon/... token opens the Swap page on the old chain (Base).
+  try {
+    const _curChain = (SW.network && SW.network.chainId) || SW.chainId;
+    if (typeof setSwapChain === 'function' && String(_curChain) !== String(chainId)) {
+      const _chain = (typeof getAllChains === 'function' ? getAllChains() : [])
+        .find(c => c.chainId !== null && String(c.chainId) === String(chainId));
+      if (_chain) setSwapChain(_chain, false);
     }
   } catch (_e) {}
 
