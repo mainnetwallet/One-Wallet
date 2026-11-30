@@ -366,6 +366,7 @@ function openSendModal(preTokenId, preChainId, preFromPk) {
 
   // Reset UI
   (document.getElementById('send-to') || {}).value = '';
+  if (typeof sendFitToAddress === 'function') sendFitToAddress();
   const _amtElReset = document.getElementById('send-amount');
   if (_amtElReset) { _amtElReset.value = ''; _amtElReset.dataset.fullVal = ''; }
   (document.getElementById('send-status') || {}).className = 'send-status';

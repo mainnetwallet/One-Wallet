@@ -89,6 +89,11 @@
     -webkit-appearance: none;
   }
   .send-input::placeholder { color: var(--text-muted); }
+  /* Recipient address: stay on one line; font shrinks (see sendFitToAddress) so the full 0x… address shows */
+  #send-to.send-input {
+    font-size: min(15px, calc((100vw - 140px) / 24)); letter-spacing: -0.2px;
+    white-space: nowrap; text-overflow: clip;
+  }
   .send-input.invalid { color: var(--accent-red); }
   .send-icon-btn {
     width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;

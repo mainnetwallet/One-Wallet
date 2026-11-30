@@ -51,11 +51,25 @@ async function onSendPkInput(directPk) {
   } catch(e) {}
 }
 
+// Shrink the recipient address font until the whole address fits on one line (min 8px)
+function sendFitToAddress() {
+  const inp = document.getElementById('send-to');
+  if (!inp) return;
+  inp.style.fontSize = '';
+  if (!inp.value || !inp.clientWidth) return;
+  let size = parseFloat(getComputedStyle(inp).fontSize) || 15;
+  while (inp.scrollWidth > inp.clientWidth && size > 8) {
+    size -= 0.5;
+    inp.style.fontSize = size + 'px';
+  }
+}
+
 function onSendToInput() {
   const val = document.getElementById('send-to')?.value.trim();
   const inp = document.getElementById('send-to');
   if (val.length === 0) { inp.className = 'send-input'; }
   else if (/^0x[0-9a-fA-F]{40}$/.test(val)) { inp.className = 'send-input valid'; }
   else { inp.className = 'send-input invalid'; }
+  sendFitToAddress();
   checkSendReady();
 }

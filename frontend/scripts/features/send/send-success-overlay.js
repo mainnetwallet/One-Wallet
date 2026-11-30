@@ -143,7 +143,7 @@
         if (amtInp) { amtInp.value = ''; amtInp.dataset.fullVal = ''; }
         // Clear recipient field
         var toInp = document.getElementById('send-to');
-        if (toInp) { toInp.value = ''; toInp.className = 'send-input'; }
+        if (toInp) { toInp.value = ''; toInp.className = 'send-input'; toInp.style.fontSize = ''; }
         // Clear status
         var mainStatus = document.getElementById('send-status');
         if (mainStatus) { mainStatus.className = 'send-status'; mainStatus.innerHTML = ''; }
