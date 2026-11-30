@@ -22,7 +22,8 @@ function openSendQrScanner(fromHome) {
   if (!overlay) return;
   window._qrFromHome = (fromHome === true);
   _qrHandling = false;
-  overlay.classList.remove('qr-ok', 'qr-noperm');
+  overlay.classList.remove('qr-ok', 'qr-noperm', 'qr-paste');
+  var _pi = document.getElementById('send-qr-paste-input'); if (_pi) _pi.value = '';
   overlay.classList.add('open');
   _startQrCamera();
   if (typeof haptic === 'function') haptic();
@@ -32,7 +33,7 @@ function homeOpenQrScan() { openSendQrScanner(true); }
 
 function closeSendQrScanner() {
   var overlay = document.getElementById('send-qr-modal-overlay');
-  if (overlay) overlay.classList.remove('open', 'qr-ok');
+  if (overlay) overlay.classList.remove('open', 'qr-ok', 'qr-paste');
   _qrHandling = false;
   _stopQrCamera();
 }
@@ -256,6 +257,43 @@ function qrImageChosen(input) {
   img.src = url;
 }
 
+// ── Paste a link instead of scanning (WalletConnect pairing link, address or website) ──
+// "Paste link": reads the clipboard (native bridge inside the app) and handles the text exactly like
+// a scanned code. If the clipboard cannot be read, a text box is shown so the link can be pasted by hand.
+function _qrShowPasteBox() {
+  var overlay = document.getElementById('send-qr-modal-overlay');
+  if (overlay) { overlay.classList.remove('qr-noperm'); overlay.classList.add('qr-paste'); }
+  var inp = document.getElementById('send-qr-paste-input');
+  if (inp) setTimeout(function () { try { inp.focus(); } catch (e) {} }, 60);
+}
+
+function _qrHandlePasted(text) {
+  text = String(text || '').trim();
+  if (!text) { _qrSetStatus('Nothing to paste. Copy the link first.', 'warn'); return false; }
+  _qrLastBad = { raw: '', t: 0 };   // always show the message for a pasted link, even a repeated one
+  _handleQrResult(text);
+  return true;
+}
+
+function qrPasteLink() {
+  if (typeof haptic === 'function') haptic();
+  var read = (typeof oneReadClipboard === 'function') ? oneReadClipboard() : Promise.reject(new Error('no clipboard'));
+  read.then(function (text) {
+    text = String(text || '').trim();
+    if (!text) { _qrShowPasteBox(); _qrSetStatus('Clipboard is empty. Copy the link, then paste it here.', 'warn'); return; }
+    _qrHandlePasted(text);
+  }).catch(function () {
+    _qrShowPasteBox();
+    _qrSetStatus('Paste the link in the box below', 'scan');
+  });
+}
+
+function qrSubmitPasted() {
+  var inp = document.getElementById('send-qr-paste-input');
+  if (!inp) return;
+  if (_qrHandlePasted(inp.value)) { try { inp.blur(); } catch (e) {} }
+}
+
 // ── Result handling ──
 function _qrReject(raw, msg) {
   var now = Date.now();
@@ -265,7 +303,10 @@ function _qrReject(raw, msg) {
     if (typeof haptic === 'function') haptic();
   }
   _qrLastBad = { raw: raw, t: now };
-  if (_qrScanStream) _qrScanAnim = requestAnimationFrame(_qrScanLoop);
+  if (_qrScanStream) {
+    if (_qrScanAnim) cancelAnimationFrame(_qrScanAnim);
+    _qrScanAnim = requestAnimationFrame(_qrScanLoop);
+  }
 }
 
 function _handleQrResult(raw) {

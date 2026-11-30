@@ -100,6 +100,30 @@
 }
 #send-qr-gallery:active { transform: scale(.96); }
 #send-qr-gallery .material-icons-round { font-size: 20px; }
+#send-qr-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+#send-qr-paste {
+  display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 20px; border-radius: 14px;
+  font: 500 14px var(--font-ui); color: #fff; cursor: pointer;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  -webkit-tap-highlight-color: transparent; transition: transform .12s ease;
+}
+#send-qr-paste:active { transform: scale(.96); }
+#send-qr-paste .material-icons-round { font-size: 20px; }
+/* manual paste box (shown when the clipboard cannot be read automatically) */
+#send-qr-paste-box { display: none; width: 100%; max-width: 420px; gap: 8px; }
+#send-qr-modal-overlay.qr-paste #send-qr-paste-box { display: flex; }
+#send-qr-paste-input {
+  flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 14px; font: 400 14px var(--font-ui);
+  color: #fff; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.22); outline: none;
+}
+#send-qr-paste-input::placeholder { color: rgba(255,255,255,.5); }
+#send-qr-paste-input:focus { border-color: var(--accent-primary); }
+#send-qr-paste-go {
+  height: 46px; padding: 0 18px; border-radius: 14px; border: 0; cursor: pointer; flex-shrink: 0;
+  font: 500 14px var(--font-ui); color: #fff; background: var(--accent-primary);
+  box-shadow: 0 6px 20px rgba(99,102,241,.4); -webkit-tap-highlight-color: transparent;
+}
 
 /* camera permission state */
 #send-qr-perm {
