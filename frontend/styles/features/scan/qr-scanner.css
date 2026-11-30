@@ -1,6 +1,6 @@
 /* ── QR scanner: full-screen camera, glass header + footer ── */
 #send-qr-modal-overlay {
-  position: fixed; inset: 0; z-index: 19000; background: #000;
+  position: fixed; inset: 0; z-index: 20001; background: #000;
   opacity: 0; pointer-events: none; transition: opacity .22s ease;
   font-family: var(--font-ui);
 }
