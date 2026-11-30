@@ -82,6 +82,18 @@
       }
       _setEl('brc-gas', gasStr);
 
+      // bridge / platform fee — same fields and display rule as the route card (bridge-render-routes.js)
+      var _protoFee =
+        route._lifiProtocolFeeUsd  != null ? route._lifiProtocolFeeUsd  :
+        route._protocolFeeUsd      != null ? route._protocolFeeUsd      :
+        route._rangoProtocolFeeUsd != null ? route._rangoProtocolFeeUsd :
+        route._socketBridgeFeeUsd  != null ? route._socketBridgeFeeUsd  :
+        null;
+      _setEl('brc-fee-label', isSame ? 'Platform fee' : 'Bridge fee');
+      _setEl('brc-fee', _protoFee != null
+        ? (_protoFee <= 0.01 ? 'FREE' : '$' + parseFloat(_protoFee).toFixed(3))
+        : '\u2014');
+
       // provider
       var providerMap = { lifi: 'LiFi', rubic: 'Rubic', socket: 'Socket', rango: 'Rango', okx: 'OKX', kyber: 'KyberSwap' };
       var prov = route._provider || 'lifi';
