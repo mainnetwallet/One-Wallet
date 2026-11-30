@@ -5,6 +5,10 @@ Per-build release notes are published on the [Releases](../../releases) page.
 
 ## [Unreleased]
 
+### Added
+
+- **Home: Browser button:** a new **Browser** button after Send, Receive, Swap and Bridge opens the in-app browser (the same screen as the Tab button on the Profile page: your open tabs, with a way to start a new one). If the browser is already open it comes to the front. The five buttons now share the row, and the round icons shrink a little on narrow screens instead of overflowing. Code: `html-src/partials/page-home.html`, `.hm-actions` / `.hm-act-icon` in `home-header-portfolio-and-token-list.css`, new `homeOpenBrowser` in `rpc-alchemy-integrators-and-chain-picker-part2.js` (uses `OneAndroid.openBrowserTabSwitcher`).
+
 ### Changed
 
 - **Confirm Bridge sheet redesigned (minimal, matches Confirm Swap):** plain dark panel with no gradients or glow. "You pay" and "You receive (est.)" are large amounts with the token symbol, the USD value (copied from the bridge page), the chain next to the label (for example "You pay · Base") and a round token icon. A short list shows Rate, Min. received, Est. time, Network fee, Bridge fee ("FREE" or the USD amount, same as on the route card; "Platform fee" for a same-chain route), Route and Recipient (shortened, with "(you)" when it is your own wallet). The button is a single indigo "Confirm bridge" (or "Confirm swap" for a same-chain route, which hides the chain names and Est. time). The sheet now has its own `brc-*` styles, so it no longer depends on the Confirm Swap sheet's `cs-*` classes (the swap redesign had changed those shared classes and left the bridge sheet half restyled). All element ids and the bridge logic are unchanged. Code: `html-src/partials/swap-bridge-modals/br-confirm-modal.html`, `bridge-confirm-modal.css`, `brOpenConfirm` in `bridge-confirm-modal.js`.

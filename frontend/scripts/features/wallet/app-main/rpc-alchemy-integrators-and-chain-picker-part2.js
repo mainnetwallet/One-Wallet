@@ -244,6 +244,17 @@ function homeApplyWallet() {
 }
 
 // ── Exchange / Wallet mode toggle ──
+// Home "Browser" button: opens the in-app browser (its tab view, where you can open a tab or search).
+// Outside the Android app (browser / dev mode) it goes to the Profile page, which has the browser search box.
+function homeOpenBrowser() {
+  try { if (typeof haptic === 'function') haptic(); } catch (_) {}
+  if (window.OneAndroid && typeof OneAndroid.openBrowserTabSwitcher === 'function') {
+    OneAndroid.openBrowserTabSwitcher();
+  } else if (typeof switchPage === 'function') {
+    switchPage('profile');
+  }
+}
+
 function homeSetMode(mode) {
   var isExchange = (mode === 'exchange');
   // Toggle pill styles
