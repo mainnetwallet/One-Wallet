@@ -260,6 +260,7 @@
         if (_rtEl) _rtEl.textContent = recvTx.slice(0,10) + '…' + recvTx.slice(-6);
       };
 
+      let _rangoFailStreak = 0; // FAILED only trusted after 3 consecutive answers (source tx is already confirmed)
       for (let i = 0; i < maxAttempts; i++) {
         await new Promise(r => setTimeout(r, 5000));
 
@@ -280,7 +281,13 @@
             // Official field: data.output.amount (NOT outputAmount)
             const toAmtRaw = (data.output && data.output.amount) || null;
             if (status === 'SUCCESS') { _brPollSuccess(sentHash, br._recvHash, toAmtRaw); return; }
-            if (status === 'FAILED')  { if (typeof _bsoSetStatus === 'function') _bsoSetStatus('❌ Bridge failed on destination'); if (typeof _bsoDone === 'function') _bsoDone(false); return; }
+            if (status === 'FAILED')  {
+              _rangoFailStreak++;
+              if (_rangoFailStreak >= 3) { if (typeof _bsoSetStatus === 'function') _bsoSetStatus('❌ Bridge failed on destination'); if (typeof _bsoDone === 'function') _bsoDone(false); return; }
+              if (typeof _bsoSetStatus === 'function') _bsoSetStatus('⏳ Verifying destination status…');
+              continue;
+            }
+            _rangoFailStreak = 0;
             if (typeof _bsoSetStatus === 'function') _bsoSetStatus(status === 'RUNNING' ? '⏳ Waiting for destination…' : '⏳ ' + status);
             _rangoApiDone = true; // got a valid non-final response
           }
@@ -302,7 +309,11 @@
               _rSetRecv(_rExtractRecv(dataE));
               const toAmtE = (dataE.output && dataE.output.amount) || null;
               if (statusE === 'SUCCESS') { _brPollSuccess(sentHash, br._recvHash, toAmtE); return; }
-              if (statusE === 'FAILED')  { if (typeof _bsoSetStatus === 'function') _bsoSetStatus('❌ Bridge failed on destination'); if (typeof _bsoDone === 'function') _bsoDone(false); return; }
+              if (statusE === 'FAILED')  {
+                _rangoFailStreak++;
+                if (_rangoFailStreak >= 3) { if (typeof _bsoSetStatus === 'function') _bsoSetStatus('❌ Bridge failed on destination'); if (typeof _bsoDone === 'function') _bsoDone(false); return; }
+                continue;
+              }
               if (statusE && statusE !== 'RUNNING' && statusE !== 'PENDING' && typeof _bsoSetStatus === 'function') _bsoSetStatus('⏳ ' + statusE);
             }
           } catch { /* keep polling */ }
@@ -316,6 +327,7 @@
     // ════════════════════════════════
     // LIFI polling (default)
     // ════════════════════════════════
+    let _lifiFailStreak = 0; // FAILED only trusted after 3 consecutive answers (source tx is already confirmed)
     for (let i = 0; i < maxAttempts; i++) {
       await new Promise(r => setTimeout(r, 5000));
       try {
@@ -340,10 +352,16 @@
           return;
         }
         if (status === 'FAILED') {
-          if (typeof _bsoSetStatus === 'function') _bsoSetStatus('❌ Bridge failed on destination');
-          if (typeof _bsoDone === 'function') _bsoDone(false);
-          return;
+          _lifiFailStreak++;
+          if (_lifiFailStreak >= 3) {
+            if (typeof _bsoSetStatus === 'function') _bsoSetStatus('❌ Bridge failed on destination');
+            if (typeof _bsoDone === 'function') _bsoDone(false);
+            return;
+          }
+          if (typeof _bsoSetStatus === 'function') _bsoSetStatus('⏳ Verifying destination status…');
+          continue;
         }
+        _lifiFailStreak = 0;
       } catch { /* keep polling */ }
     }
     if (typeof _bsoSetStatus === 'function') _bsoSetStatus('⏳ Timeout — check explorer');

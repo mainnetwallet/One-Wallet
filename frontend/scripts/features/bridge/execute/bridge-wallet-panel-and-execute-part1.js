@@ -86,7 +86,7 @@
       execBtn.disabled         = false;
       execBtn.style.opacity    = '1';
       execBtn.style.background = '';
-      if (labelEl) labelEl.textContent = isSameChain ? 'SWAP NOW' : 'BRIDGE NOW';
+      if (labelEl) labelEl.textContent = (br.fromChain && br.toChain && br.fromChain.id === br.toChain.id) ? 'SWAP NOW' : 'BRIDGE NOW';
       window.brRunning = false;
       if (typeof window.OneBGGuard !== 'undefined') window.OneBGGuard.txEnd(); // BG: release wake lock
       if (typeof window._updateAllToolBadges === 'function') window._updateAllToolBadges();
@@ -155,6 +155,7 @@
     // Hoist so catch block can read them for balance display
     let _provider = null, _wallet = null, _txReq = null;
     let _txDone = false; // hoisted so finally block can always read it
+    let _pollStarted = false; // true once brPollReceiverTx has been started for this bridge
     let _capturedEoaFromAmt = '—'; // hoisted so isSame block can always read it
 
     // ── Capture fromAmount immediately (before any async that might clear the input) ──
@@ -687,7 +688,7 @@
           br.txHash    = finalTxHash;
           sponsoredOk  = true;
           // Capture fromAmt (sendSwapViaUserOp already confirmed onchain)
-          const _capturedSponsorFromAmt = $e('br-from-amount') ? $e('br-from-amount').value : '—';
+          const _capturedSponsorFromAmt = (_execFromAmtStr && _execFromAmtStr !== '0') ? _execFromAmtStr : ($e('br-from-amount') && $e('br-from-amount').value ? $e('br-from-amount').value : '—');
           // Cross-chain only: open BSO progress card
           const _isSameSponsor = br.fromChain.id === br.toChain.id;
           if (!_isSameSponsor && typeof _bsoOpen === 'function') {
@@ -838,7 +839,7 @@
         br.txHash   = finalTxHash;
         if (labelEl) labelEl.textContent = 'Confirming on ' + br.fromChain.name + '…';
         // Capture fromAmt BEFORE wait clears any state
-        _capturedEoaFromAmt = $e('br-from-amount') ? $e('br-from-amount').value : '—';
+        _capturedEoaFromAmt = (_execFromAmtStr && _execFromAmtStr !== '0') ? _execFromAmtStr : ($e('br-from-amount') && $e('br-from-amount').value ? $e('br-from-amount').value : '—');
         const _isSameChainEoa = br.fromChain.id === br.toChain.id;
 
         if (!_isSameChainEoa) {
@@ -956,6 +957,7 @@
           window._bsoPendingHistId = _savedEntry && _savedEntry.id ? _savedEntry.id : null;
         }
         brRefreshRecentTx && brRefreshRecentTx();
+        _pollStarted = true;
         brPollReceiverTx(finalTxHash, br.fromChain.id, br.toChain.id, route._provider || 'lifi', route._rangoExecuteRequestId || null, route._rubicTradeId || null);
       }
 
@@ -999,6 +1001,25 @@
 
       // ── Determine if this was a same-chain swap or cross-chain bridge ──
       var _failIsSameChain = br.fromChain && br.toChain && br.fromChain.id === br.toChain.id;
+
+      // ── Source tx already broadcast (cross-chain) and the error is NOT a real revert/cancel ──
+      // (e.g. a UI / history / bookkeeping exception after send). The bridge is on-chain, so do NOT
+      // show "Bridge Failed": keep the pending card and let the status poll decide the real outcome.
+      if (br.txHash && !_failIsSameChain && !/revert|cancel|replaced/i.test(errMsg)) {
+        try { console.error('[bridge] post-send error ignored, source tx already sent:', e); } catch(_) {}
+        if (typeof _bsoIsOpen === 'function' && typeof _bsoOpen === 'function' && !_bsoIsOpen()) {
+          try {
+            _bsoOpen({ fromAmt: _execFromAmtStr && _execFromAmtStr !== '0' ? _execFromAmtStr : '—', fromSym: br.fromToken ? br.fromToken.symbol : '—', toSym: br.toToken ? br.toToken.symbol : '—', fromChain: br.fromChain ? br.fromChain.name : '—', toChain: br.toChain ? br.toChain.name : '—', isSameChain: false, provider: (typeof _brProvider !== 'undefined' ? _brProvider : 'lifi') });
+            if (typeof _bsoSetSentHash === 'function') _bsoSetSentHash(br.txHash, (typeof BR_EXPLORERS !== 'undefined' ? BR_EXPLORERS : {})[br.fromChain.id] || (window.getTHExplorerTx ? window.getTHExplorerTx(br.fromChain.id) : 'https://etherscan.io/tx/'));
+          } catch(_) {}
+        }
+        if (typeof _bsoSetStatus === 'function') _bsoSetStatus('⏳ Waiting for destination…');
+        if (!_pollStarted) {
+          _pollStarted = true;
+          try { brPollReceiverTx(br.txHash, br.fromChain.id, br.toChain.id, route._provider || 'lifi', route._rangoExecuteRequestId || null, route._rubicTradeId || null); } catch(_) {}
+        }
+        return;
+      }
       var _cleanErrText = _errText.replace(/^❌\s*/, '');
 
       if (_failIsSameChain) {
