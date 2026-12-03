@@ -76,6 +76,11 @@
         #th-wrapper #balanceCheckUI .ap-clear .material-icons-round { font-size: 20px; color: #f87171; }
         #th-wrapper #balanceCheckUI .bt-dock { padding-top: 6px; margin-bottom: 10px; }
 
+/* Stop button: replaces Check while a balance check is running */
+        #th-wrapper #balanceCheckUI #stopBalancesBtn { display: none; }
+        #th-wrapper #balanceCheckUI.bc-running #stopBalancesBtn { display: inline-flex; align-items: center; justify-content: center; }
+        #th-wrapper #balanceCheckUI.bc-running #checkBalancesBtn { display: none; }
+
 /* Results card: export pills in the header, compact rows */
         #th-wrapper #balanceCheckUI .bc-results { padding: 10px 12px 4px !important; }
         #th-wrapper #balanceCheckUI .bc-results .bt-head { margin-bottom: 4px; }

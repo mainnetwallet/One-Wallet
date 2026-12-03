@@ -150,8 +150,25 @@
             return num.toExponential(6);
         }
         
+        // Stop a running balance check (Stop button). The loops below check this flag between wallets.
+        function stopBalanceCheck() {
+            if (!window._bcRunning) return;
+            window._thStopFlags = window._thStopFlags || {};
+            window._thStopFlags['balanceCheck'] = true;
+            logBalanceCheck('warning', '⛔ Stopping... (current request will finish first)');
+        }
+        window.stopBalanceCheck = stopBalanceCheck;
+
+        function _bcSetRunning(on) {
+            window._bcRunning = !!on;
+            const ui = document.getElementById('balanceCheckUI');
+            if (ui) ui.classList.toggle('bc-running', !!on);
+        }
+
         async function checkBalances() {
+            if (window._bcRunning) return; // already running: use Stop
             window._thStopFlags = window._thStopFlags || {}; window._thStopFlags['balanceCheck'] = false;
+            _bcSetRunning(true);
             const rpcUrl = document.getElementById('rpcUrlBalanceCheck').value.trim();
             const _thRpcs = (typeof window.thGetRpcList === 'function') ? window.thGetRpcList('rpcUrlBalanceCheck') : (rpcUrl ? [rpcUrl] : []);
             const _thChainId = parseInt((document.getElementById('rpcUrlBalanceCheck')||{}).getAttribute?.('data-chainid')||'',10)||null;
@@ -224,6 +241,21 @@
                 if (isTokenCheck) {
                     logBalanceCheck('info', `🪙 Checking ERC20 token: ${tokenAddress}`);
                     
+                    // Verify the contract exists on THIS chain before checking any wallet
+                    // (e.g. a Polygon token address used on Base has no code -> every call would fail)
+                    let _bcCode = null;
+                    try {
+                        _bcCode = await window.thRead('rpcUrlBalanceCheck', balanceCheckProvider, function(_p) { return _p.getCode(tokenAddress); }, 6000);
+                    } catch (e) {
+                        logBalanceCheck('error', `❌ Could not verify token contract (RPC error): ${String(e.message || e).substring(0, 80)}`);
+                        return;
+                    }
+                    if (!_bcCode || _bcCode === '0x') {
+                        logBalanceCheck('error', `❌ No contract found at ${tokenAddress} on this chain. Wrong chain or wrong token address? Balance check cancelled.`);
+                        return;
+                    }
+                    logBalanceCheck('success', '✅ Token contract found on this chain');
+                    
                     const tokenContract = new ethers.Contract(
                         tokenAddress,
                         ['function balanceOf(address) view returns (uint256)', 'function decimals() view returns (uint8)', 'function symbol() view returns (string)'],
@@ -258,10 +290,10 @@
                     }
                     
                     for (let i = 0; i < addresses.length; i++) {
-                        if (window._thStopFlags && window._thStopFlags['balanceCheck']) { logBalanceCheck('warning', '⛔ Stopped by Pull-to-Refresh'); break; }
+                        if (window._thStopFlags && window._thStopFlags['balanceCheck']) { logBalanceCheck('warning', '⛔ Stopped'); break; }
                         const address = addresses[i];
                         try {
-                            const balance = await tokenContract.balanceOf(address);
+                            const balance = await Promise.race([tokenContract.balanceOf(address), new Promise((_, rej) => setTimeout(() => rej(new Error('request timeout')), 8000))]);
                             const balanceFormatted = ethers.formatUnits(balance, decimals);
                             
                             balanceCheckResults.push({
@@ -287,7 +319,7 @@
                     logBalanceCheck('info', '💰 Checking native token balances');
                     
                     for (let i = 0; i < addresses.length; i++) {
-                        if (window._thStopFlags && window._thStopFlags['balanceCheck']) { logBalanceCheck('warning', '⛔ Stopped by Pull-to-Refresh'); break; }
+                        if (window._thStopFlags && window._thStopFlags['balanceCheck']) { logBalanceCheck('warning', '⛔ Stopped'); break; }
                         const address = addresses[i];
                         try {
                             const balance = await window.thRead('rpcUrlBalanceCheck', balanceCheckProvider, function(_p) { return _p.getBalance(address); }, 6000);
@@ -318,10 +350,13 @@
                 // Display results
                 displayBalanceResults();
                 
-                logBalanceCheck('success', `✅ Balance check complete! Total: ${addresses.length} addresses`);
+                if (!(window._thStopFlags && window._thStopFlags['balanceCheck'])) logBalanceCheck('success', `✅ Balance check complete! Total: ${addresses.length} addresses`);
                 
             } catch (error) {
                 logBalanceCheck('error', `❌ Failed: ${error.message}`);
+            } finally {
+                _bcSetRunning(false);
+                if (window._thStopFlags) window._thStopFlags['balanceCheck'] = true; // idle
             }
         }
         
