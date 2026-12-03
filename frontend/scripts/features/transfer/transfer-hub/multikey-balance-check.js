@@ -364,6 +364,9 @@
         function displayBalanceResults() {
             const listDiv = document.getElementById('balanceResultsList');
             
+            // Highest balance first (original wallet # is kept in each row; CSV/JSON export follow the same order)
+            balanceCheckResults.sort((a, b) => (a.raw > b.raw ? -1 : a.raw < b.raw ? 1 : a.index - b.index));
+            
             if (balanceCheckResults.length === 0) {
                 listDiv.innerHTML = `
                     <div class="bc-none">
