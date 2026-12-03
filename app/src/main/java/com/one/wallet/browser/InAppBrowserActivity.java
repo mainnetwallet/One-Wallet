@@ -80,6 +80,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         Bitmap   thumb = null;   // in-memory page preview for the tab switcher (never written to disk)
         boolean  pinned = false; // pinned tabs sort first and survive "Close all"
         boolean  connected = false; // dApp on this tab has a connected wallet (informational dot only)
+        boolean  devTools = false;  // Eruda DevTools (console / elements / network ...) shown on this tab; re-injected on every page load
     }
 
     /** What is needed to bring back a tab that was just closed from the switcher. */
@@ -123,7 +124,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private View         browserMenuOverlay, browserMenuSheet, findBar;
     private ImageView    ivMenuFavicon, ivMenuLock;
     private TextView     tvMenuTitle, tvMenuHost, tvMenuConnected, tvMenuWalletTitle, tvMenuWalletSub, tvFindCount;
-    private androidx.appcompat.widget.SwitchCompat switchDesktopSite;
+    private androidx.appcompat.widget.SwitchCompat switchDesktopSite, switchDevTools;
     private EditText     etFind;
 
     // History panel
@@ -643,6 +644,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         tvMenuWalletTitle = findViewById(R.id.tvMenuWalletTitle);
         tvMenuWalletSub   = findViewById(R.id.tvMenuWalletSub);
         switchDesktopSite = findViewById(R.id.switchDesktopSite);
+        switchDevTools    = findViewById(R.id.switchDevTools);
         findBar           = findViewById(R.id.findBar);
         etFind            = findViewById(R.id.etFind);
         tvFindCount       = findViewById(R.id.tvFindCount);
@@ -1713,6 +1715,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             .replace("__ONE_BRIDGE_TOKEN__", bridgeToken(pageOrigin))
                             .replace("__ONE_ORIGIN__", jsStr(pageOrigin)), null);
                     }
+                    // ── Developer tools (Eruda) stay on for this tab across navigations ──
+                    if (tab != null && tab.devTools) injectDevTools(view);
                     // ── Inject CSS to disable text selection globally (prevents copy/translate toolbar) ──
                     view.evaluateJavascript(
                         "(function(){" +
@@ -2134,6 +2138,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         }
 
         switchDesktopSite.setChecked(tab != null && tab.desktopMode);
+        switchDevTools.setChecked(tab != null && tab.devTools);
         float dim = blank ? 0.4f : 1f;
         findViewById(R.id.menuActRefresh).setAlpha(dim);
         findViewById(R.id.menuActCopy).setAlpha(dim);
@@ -2241,6 +2246,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
             toggleDesktopMode();
             Tab t = activeTabObj();
             switchDesktopSite.setChecked(t != null && t.desktopMode);
+            hideBrowserMenuSheet();
+        });
+        findViewById(R.id.menuRowDevTools).setOnClickListener(v -> {
+            toggleDevTools();
+            Tab t = activeTabObj();
+            switchDevTools.setChecked(t != null && t.devTools);
             hideBrowserMenuSheet();
         });
     }
@@ -2379,6 +2390,77 @@ public class InAppBrowserActivity extends AppCompatActivity {
         return "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE +
             "; " + Build.MODEL + ") AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/" + chromeMajorVersion() + ".0.0.0 Mobile Safari/537.36";
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // Developer tools (Eruda): console, elements, network, resources, sources, info, snippets
+    // ══════════════════════════════════════════════════════════════
+    // Injected only into the dApp tabs of this browser, on request of the user (3-dot menu → Developer tools).
+    // The wallet's own main WebView is never touched, and remote debugging (chrome://inspect) stays debug-build only.
+    private static final String DEVTOOLS_ASSET = "devtools/eruda.js";
+    private String devToolsSource; // lazily read from assets, then cached (about 500 KB)
+
+    private String loadDevToolsSource() {
+        if (devToolsSource != null) return devToolsSource;
+        try (java.io.InputStream in = getAssets().open(DEVTOOLS_ASSET);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[32 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            devToolsSource = out.toString("UTF-8");
+        } catch (Exception e) {
+            devToolsSource = null;
+        }
+        return devToolsSource;
+    }
+
+    /** Eruda keeps its own text selectable: the page-wide "no selection" CSS would otherwise block copying logs and requests. */
+    private static final String DEVTOOLS_INIT_JS =
+        "(function(){try{"
+        + "if(!window.eruda)return;"
+        + "var st=document.getElementById('_oneErudaSel');"
+        + "if(!st){st=document.createElement('style');st.id='_oneErudaSel';"
+        + "st.textContent='#eruda,#eruda *{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;}';"
+        + "(document.head||document.documentElement).appendChild(st);}"
+        + "if(!window.__oneErudaOn){window.eruda.init({tool:['console','elements','network','resources','sources','info','snippets','settings'],defaults:{displaySize:55,transparency:0.95,theme:'Dark'}});window.__oneErudaOn=true;}"
+        + "}catch(e){}})();";
+
+    private void injectDevTools(WebView view) {
+        if (view == null) return;
+        final String src = loadDevToolsSource();
+        if (src == null) {
+            android.widget.Toast.makeText(this, "Developer tools are not available in this build", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        // Already loaded in this document (several onPageFinished per page, or toggled twice): only make sure it is initialised.
+        view.evaluateJavascript("(function(){return !!window.eruda;})()", has -> {
+            if (isDestroyed()) return;
+            if ("true".equals(has)) {
+                view.evaluateJavascript(DEVTOOLS_INIT_JS, null);
+            } else {
+                // evaluateJavascript is not subject to the page's Content-Security-Policy, so no <script src> is needed.
+                view.evaluateJavascript(src + "\n" + DEVTOOLS_INIT_JS, null);
+            }
+        });
+    }
+
+    private void removeDevTools(WebView view) {
+        if (view == null) return;
+        view.evaluateJavascript(
+            "(function(){try{if(window.eruda){window.eruda.destroy();}window.__oneErudaOn=false;"
+            + "var s=document.getElementById('_oneErudaSel');if(s)s.remove();}catch(e){}})();", null);
+    }
+
+    private void toggleDevTools() {
+        Tab t = activeTabObj();
+        if (t == null || t.webView == null) return;
+        String url = currentPageUrl();
+        if (url == null) {
+            android.widget.Toast.makeText(this, "Open a page first", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        t.devTools = !t.devTools;
+        if (t.devTools) injectDevTools(t.webView); else removeDevTools(t.webView);
     }
 
     private void toggleDesktopMode() {
