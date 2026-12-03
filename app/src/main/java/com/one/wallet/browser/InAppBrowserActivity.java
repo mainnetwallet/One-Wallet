@@ -1716,7 +1716,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             .replace("__ONE_ORIGIN__", jsStr(pageOrigin)), null);
                     }
                     // ── Developer tools (Eruda) stay on for this tab across navigations ──
-                    if (tab != null && tab.devTools) injectDevTools(view);
+                    if (tab != null && tab.devTools) injectDevTools(view, false);
                     // ── Inject CSS to disable text selection globally (prevents copy/translate toolbar) ──
                     view.evaluateJavascript(
                         "(function(){" +
@@ -2138,7 +2138,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         }
 
         switchDesktopSite.setChecked(tab != null && tab.desktopMode);
-        switchDevTools.setChecked(tab != null && tab.devTools);
+        setDevToolsSwitch(tab != null && tab.devTools);
         float dim = blank ? 0.4f : 1f;
         findViewById(R.id.menuActRefresh).setAlpha(dim);
         findViewById(R.id.menuActCopy).setAlpha(dim);
@@ -2248,10 +2248,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
             switchDesktopSite.setChecked(t != null && t.desktopMode);
             hideBrowserMenuSheet();
         });
+        // Developer tools row: tapping anywhere on the row opens the DevTools UI (turning DevTools on first if needed).
         findViewById(R.id.menuRowDevTools).setOnClickListener(v -> {
-            toggleDevTools();
-            Tab t = activeTabObj();
-            switchDevTools.setChecked(t != null && t.devTools);
+            openDevToolsPanel();
+            hideBrowserMenuSheet();
+        });
+        // The switch on that row only turns DevTools on/off (on = keeps running in the background on this tab).
+        switchDevTools.setOnCheckedChangeListener((btn, checked) -> {
+            if (devToolsSwitchGuard) return;
+            setDevToolsEnabled(checked);
             hideBrowserMenuSheet();
         });
     }
@@ -2397,8 +2402,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // ══════════════════════════════════════════════════════════════
     // Injected only into the dApp tabs of this browser, on request of the user (3-dot menu → Developer tools).
     // The wallet's own main WebView is never touched, and remote debugging (chrome://inspect) stays debug-build only.
+    //  • Switch  = DevTools on/off for the tab. While on it keeps running in the background (collects console / network)
+    //              and is re-injected after every page load. Off = fully removed.
+    //  • Row tap = opens the DevTools UI (turns DevTools on first when it is off).
     private static final String DEVTOOLS_ASSET = "devtools/eruda.js";
     private String devToolsSource; // lazily read from assets, then cached (about 500 KB)
+    private boolean devToolsSwitchGuard; // true while the switch is changed from code, so its listener ignores it
 
     private String loadDevToolsSource() {
         if (devToolsSource != null) return devToolsSource;
@@ -2414,53 +2423,92 @@ public class InAppBrowserActivity extends AppCompatActivity {
         return devToolsSource;
     }
 
-    /** Eruda keeps its own text selectable: the page-wide "no selection" CSS would otherwise block copying logs and requests. */
+    /** Sets the menu switch from code without triggering its listener. */
+    private void setDevToolsSwitch(boolean on) {
+        if (switchDevTools == null) return;
+        devToolsSwitchGuard = true;
+        try { switchDevTools.setChecked(on); } finally { devToolsSwitchGuard = false; }
+    }
+
+    /**
+     * Eruda init script. Returns "ok", "noeruda" or "err:<message>" so a failure is reported instead of being silent.
+     * Eruda keeps its own text selectable: the page-wide "no selection" CSS would otherwise block copying logs and requests.
+     * __SHOW__ is replaced by true/false (open the panel right away or leave it closed).
+     */
     private static final String DEVTOOLS_INIT_JS =
         "(function(){try{"
-        + "if(!window.eruda)return;"
+        + "if(!window.eruda)return 'noeruda';"
         + "var st=document.getElementById('_oneErudaSel');"
         + "if(!st){st=document.createElement('style');st.id='_oneErudaSel';"
         + "st.textContent='#eruda,#eruda *{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;}';"
         + "(document.head||document.documentElement).appendChild(st);}"
-        + "if(!window.__oneErudaOn){window.eruda.init({tool:['console','elements','network','resources','sources','info','snippets','settings'],defaults:{displaySize:55,transparency:0.95,theme:'Dark'}});window.__oneErudaOn=true;}"
-        + "}catch(e){}})();";
+        + "if(!window.__oneErudaOn){window.eruda.init({tool:['console','elements','network','resources','sources','info','snippets'],defaults:{displaySize:55,transparency:0.95,theme:'Dark'}});window.__oneErudaOn=true;}"
+        + "if(__SHOW__)window.eruda.show();"
+        + "return 'ok';"
+        + "}catch(e){return 'err:'+(e&&e.message);}})();";
 
-    private void injectDevTools(WebView view) {
+    private static final String DEVTOOLS_REMOVE_JS =
+        "(function(){try{if(window.eruda){window.eruda.destroy();}window.__oneErudaOn=false;"
+        + "var s=document.getElementById('_oneErudaSel');if(s)s.remove();return 'ok';}"
+        + "catch(e){return 'err:'+(e&&e.message);}})();";
+
+    private void toast(String msg) {
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    /** Loads Eruda into the page if needed, starts it, and optionally opens the panel. */
+    private void injectDevTools(WebView view, boolean showPanel) {
         if (view == null) return;
         final String src = loadDevToolsSource();
         if (src == null) {
-            android.widget.Toast.makeText(this, "Developer tools are not available in this build", android.widget.Toast.LENGTH_SHORT).show();
+            toast("Developer tools are not available in this build");
             return;
         }
+        final String init = DEVTOOLS_INIT_JS.replace("__SHOW__", showPanel ? "true" : "false");
         // Already loaded in this document (several onPageFinished per page, or toggled twice): only make sure it is initialised.
         view.evaluateJavascript("(function(){return !!window.eruda;})()", has -> {
             if (isDestroyed()) return;
-            if ("true".equals(has)) {
-                view.evaluateJavascript(DEVTOOLS_INIT_JS, null);
-            } else {
+            if (!"true".equals(has)) {
                 // evaluateJavascript is not subject to the page's Content-Security-Policy, so no <script src> is needed.
-                view.evaluateJavascript(src + "\n" + DEVTOOLS_INIT_JS, null);
+                view.evaluateJavascript(src, null);
             }
+            view.evaluateJavascript(init, res -> {
+                if (isDestroyed()) return;
+                if (!"\"ok\"".equals(res)) {
+                    toast("Developer tools failed: " + (res == null ? "no result" : res.replace("\"", "")));
+                }
+            });
         });
     }
 
     private void removeDevTools(WebView view) {
         if (view == null) return;
-        view.evaluateJavascript(
-            "(function(){try{if(window.eruda){window.eruda.destroy();}window.__oneErudaOn=false;"
-            + "var s=document.getElementById('_oneErudaSel');if(s)s.remove();}catch(e){}})();", null);
+        view.evaluateJavascript(DEVTOOLS_REMOVE_JS, null);
     }
 
-    private void toggleDevTools() {
+    /** Switch: turn DevTools on (background) or off for the active tab. */
+    private void setDevToolsEnabled(boolean on) {
         Tab t = activeTabObj();
-        if (t == null || t.webView == null) return;
-        String url = currentPageUrl();
-        if (url == null) {
-            android.widget.Toast.makeText(this, "Open a page first", android.widget.Toast.LENGTH_SHORT).show();
+        if (t == null || t.webView == null || currentPageUrl() == null) {
+            toast("Open a page first");
+            setDevToolsSwitch(t != null && t.devTools);
             return;
         }
-        t.devTools = !t.devTools;
-        if (t.devTools) injectDevTools(t.webView); else removeDevTools(t.webView);
+        t.devTools = on;
+        if (on) injectDevTools(t.webView, false); else removeDevTools(t.webView);
+        toast(on ? "Developer tools on" : "Developer tools off");
+    }
+
+    /** Row tap: show the DevTools UI, turning DevTools on for this tab first when it is off. */
+    private void openDevToolsPanel() {
+        Tab t = activeTabObj();
+        if (t == null || t.webView == null || currentPageUrl() == null) {
+            toast("Open a page first");
+            return;
+        }
+        t.devTools = true;
+        setDevToolsSwitch(true);
+        injectDevTools(t.webView, true);
     }
 
     private void toggleDesktopMode() {
