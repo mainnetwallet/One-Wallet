@@ -161,3 +161,17 @@
         #th-wrapper #phraseToKeyUI .bt-logs { padding: 4px 0 0 !important; }
         #th-wrapper #phraseToKeyUI .bt-logs .bt-loghead { height: 36px; }
         #th-wrapper #phraseToKeyUI .bt-logs .log-container { height: 130px !important; max-height: none !important; }
+
+/* Generate button: spinner while keys are being derived */
+        #th-wrapper #phraseToKeyUI #generateKeysBtn .kt-spin {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            margin-right: 8px;
+            vertical-align: -3px;
+            border: 2px solid rgba(255,255,255,0.35);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: ktSpin 0.7s linear infinite;
+        }
+        @keyframes ktSpin { to { transform: rotate(360deg); } }

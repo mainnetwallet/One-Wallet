@@ -1,5 +1,37 @@
 
+        // ── Generate keys: busy state (spinner on the button, no second tap until every wallet is done) ──
+        window._ktGenBusy = false;
+        const _KT_IDS_LOCKED = ['mnemonicInput', 'derivationPath', 'startIndex', 'numAddresses'];
+
+        function _ktSetGenBusy(busy, label) {
+            window._ktGenBusy = busy;
+            const btn = document.getElementById('generateKeysBtn');
+            if (btn) {
+                if (busy) {
+                    if (!btn.getAttribute('data-label')) btn.setAttribute('data-label', btn.textContent);
+                    btn.disabled = true;
+                    btn.style.opacity = '0.85';
+                    btn.style.cursor = 'wait';
+                    btn.innerHTML = '<span class="kt-spin" aria-hidden="true"></span><span class="kt-spin-t">' + (label || 'Generating…') + '</span>';
+                } else {
+                    btn.textContent = btn.getAttribute('data-label') || 'Generate keys';
+                    btn.removeAttribute('data-label');
+                    updatePhraseCount();
+                }
+            }
+            const clr = document.querySelector('#phraseToKeyUI .ap-clear');
+            if (clr) { clr.disabled = busy; clr.style.opacity = busy ? '0.45' : ''; }
+            _KT_IDS_LOCKED.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = busy; });
+        }
+
+        // Let the browser paint the spinner / progress between chunks of work
+        function _ktYield() {
+            return new Promise(resolve => setTimeout(resolve, 0));
+        }
+
         async function generateKeysFromPhrase() {
+            if (window._ktGenBusy) return; // already running: ignore extra taps
+            let started = false;
             try {
                 const mnemonicInput = document.getElementById('mnemonicInput').value.trim();
                 const derivationPath = document.getElementById('derivationPath').value.trim() || "m/44'/60'/0'/0/0";
@@ -21,28 +53,34 @@
                     return;
                 }
 
-                
+                started = true;
+                _ktSetGenBusy(true, 'Generating…');
+                await _ktYield(); // paint the spinner before the heavy work starts
+
                 const container = document.getElementById('generatedKeysContainer');
                 container.innerHTML = '';
 
                 const generatedKeys = [];
                 const generatedAddresses = [];
-                
-                let totalWallets = 0;
+
                 let successCount = 0;
                 let errorCount = 0;
+                const totalPlanned = phrases.length * numAddresses;
+                let doneCount = 0;
+                let lastYield = Date.now();
 
                 // Process each phrase
                 for (let phraseIndex = 0; phraseIndex < phrases.length; phraseIndex++) {
                     const mnemonic = phrases[phraseIndex];
-                    
+
                     // Validate mnemonic word count
                     const words = mnemonic.split(/\s+/);
                     const validWordCounts = [12, 15, 18, 21, 24];
-                    
+
                     if (!validWordCounts.includes(words.length)) {
                         logMessagePhraseToKey('error', `❌ Phrase #${phraseIndex + 1}: Invalid word count (${words.length}). Must be ${validWordCounts.join(', ')} words. Skipping...`);
                         errorCount++;
+                        doneCount += numAddresses;
                         continue;
                     }
 
@@ -53,9 +91,15 @@
                     } catch (error) {
                         logMessagePhraseToKey('error', `❌ Phrase #${phraseIndex + 1}: Invalid mnemonic - ${error.message}. Skipping...`);
                         errorCount++;
+                        doneCount += numAddresses;
                         continue;
                     }
 
+                    // Seed is computed once per phrase (the slow PBKDF2 step); each wallet is then a cheap child derivation
+                    let rootNode = null;
+                    try {
+                        rootNode = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, 'm');
+                    } catch (e) { rootNode = null; }
 
                     // Phrase header (compact caption line)
                     const phraseHeader = document.createElement('div');
@@ -63,20 +107,23 @@
                     phraseHeader.textContent = `Phrase #${phraseIndex + 1} · ${words.length} words · wallets #${startIndex} to #${startIndex + numAddresses - 1}`;
                     container.appendChild(phraseHeader);
 
+                    let frag = document.createDocumentFragment();
+
                     // Generate keys for this phrase
                     for (let i = 0; i < numAddresses; i++) {
                         try {
                             // Modify path for multiple addresses
                             const walletIndex = startIndex + i;
                             const modifiedPath = derivationPath.replace(/\/\d+('?)$/, `/${walletIndex}$1`);
-                            
-                            const hdNode = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, modifiedPath);
+
+                            const hdNode = (rootNode && /^m\//.test(modifiedPath))
+                                ? rootNode.derivePath(modifiedPath.slice(2))
+                                : ethers.HDNodeWallet.fromMnemonic(mnemonicObj, modifiedPath);
                             const privateKey = hdNode.privateKey;
                             const address = hdNode.address;
 
                             generatedKeys.push(privateKey);
                             generatedAddresses.push(address);
-                            totalWallets++;
                             successCount++;
 
                             // Compact row for each wallet: short address, masked key, reveal + copy icons
@@ -98,14 +145,26 @@
                                 <button type="button" class="kt-ib" onclick="ktCopy(this,'addr')" title="Copy address" aria-label="Copy address"><span class="material-icons-round">place</span></button>
                                 <button type="button" class="kt-ib" onclick="ktCopy(this,'key')" title="Copy private key" aria-label="Copy private key"><span class="material-icons-round">vpn_key</span></button>
                             `;
-                            container.appendChild(keyCard);
-                            
+                            frag.appendChild(keyCard);
 
                         } catch (error) {
                             logMessagePhraseToKey('error', `   ❌ Failed to generate wallet #${startIndex + i}: ${error.message}`);
                             errorCount++;
                         }
+
+                        doneCount++;
+                        // Every ~40 ms: flush rows, update the counter on the button and let the UI repaint
+                        if (Date.now() - lastYield > 40) {
+                            container.appendChild(frag);
+                            frag = document.createDocumentFragment();
+                            const lbl = document.querySelector('#generateKeysBtn .kt-spin-t');
+                            if (lbl) lbl.textContent = `Generating… ${doneCount}/${totalPlanned}`;
+                            safeShowElement('outputSection');
+                            await _ktYield();
+                            lastYield = Date.now();
+                        }
                     }
+                    container.appendChild(frag);
                 }
 
                 // Store for copy all functionality
@@ -114,13 +173,15 @@
 
                 // Show output section
                 safeShowElement('outputSection');
-                
+
                 if (errorCount > 0) {
                     logMessagePhraseToKey('error', `   ❌ Errors: ${errorCount}`);
                 }
 
             } catch (error) {
                 logMessagePhraseToKey('error', '❌ Error: ' + error.message);
+            } finally {
+                if (started) _ktSetGenBusy(false);
             }
         }
 
@@ -220,6 +281,7 @@
         }
 
         function clearPhraseToKey() {
+            if (window._ktGenBusy) return;
             document.getElementById('mnemonicInput').value = '';
             document.getElementById('derivationPath').value = "m/44'/60'/0'/0/0";
             document.getElementById('numAddresses').value = '1';
@@ -262,7 +324,7 @@
             // Enable / disable Generate Keys button
             const genBtn = document.getElementById('generateKeysBtn');
             if (genBtn) {
-                const hasPhrase = phrases.length >= 1;
+                const hasPhrase = phrases.length >= 1 && !window._ktGenBusy;
                 genBtn.disabled = !hasPhrase;
                 genBtn.style.opacity = hasPhrase ? '1' : '0.45';
                 genBtn.style.cursor  = hasPhrase ? 'pointer' : 'not-allowed';
