@@ -1,4 +1,34 @@
 
+        // ── Phrase box parser: only WORDS count ──
+        // Each line is one phrase. Numbers ("7."), dots, commas, brackets, dashes and any other symbol are ignored,
+        // so a pasted "7. word1 word2 ..." is read exactly like "word1 word2 ...". Words are lower-cased.
+        // Returns one entry per line that has at least one word:
+        //   { n, line, phrase, words, count, validCount, valid, reason }
+        function _ktParsePhrases(text) {
+            const out = [];
+            const lines = String(text || '').split(/\r?\n/);
+            const okCounts = [12, 15, 18, 21, 24];
+            let n = 0;
+            for (let li = 0; li < lines.length; li++) {
+                const words = (lines[li].toLowerCase().match(/\p{L}+/gu) || []);
+                if (words.length === 0) continue;
+                n++;
+                const phrase = words.join(' ');
+                const validCount = okCounts.includes(words.length);
+                let valid = false, reason = '';
+                if (!validCount) {
+                    reason = words.length + ' words';
+                } else {
+                    try {
+                        valid = (typeof ethers !== 'undefined') ? ethers.Mnemonic.isValidMnemonic(phrase) : true;
+                        if (!valid) reason = 'invalid word or checksum';
+                    } catch (e) { valid = false; reason = 'invalid'; }
+                }
+                out.push({ n: n, line: li + 1, phrase: phrase, words: words, count: words.length, validCount: validCount, valid: valid, reason: reason });
+            }
+            return out;
+        }
+
         // ── Generate keys: busy state (spinner on the button, no second tap until every wallet is done) ──
         window._ktGenBusy = false;
         const _KT_IDS_LOCKED = ['mnemonicInput', 'derivationPath', 'startIndex', 'numAddresses'];
@@ -43,10 +73,8 @@
                     return;
                 }
 
-                // Split by newlines to get multiple phrases
-                const phrases = mnemonicInput.split('\n')
-                    .map(p => p.trim())
-                    .filter(p => p.length > 0);
+                // Only words count: numbering / symbols in front of or between words are ignored
+                const phrases = _ktParsePhrases(mnemonicInput).map(x => x.phrase);
 
                 if (phrases.length === 0) {
                     logMessagePhraseToKey('error', '❌ No valid phrases found');
@@ -290,6 +318,7 @@
             document.getElementById('generatedKeysContainer').innerHTML = '';
             safeHideElement('outputSection');
             document.getElementById('phraseCountBadge').textContent = '0 phrases';
+            updatePhraseCount();
             
             window.generatedPrivateKeys = [];
             window.generatedAddresses = [];
@@ -297,34 +326,40 @@
             clearLogPhraseToKey();
         }
         
-        // Update phrase count badge
+        // Update phrase count badge: how many lines are valid phrases (12/15/18/21/24 words, valid checksum)
         function updatePhraseCount() {
-            const mnemonicInput = document.getElementById('mnemonicInput').value.trim();
-            const phrases = mnemonicInput.split('\n')
-                .map(p => p.trim())
-                .filter(p => p.length > 0);
-            
+            const parsed = _ktParsePhrases(document.getElementById('mnemonicInput').value);
+            const validN = parsed.filter(x => x.valid).length;
+            const badN = parsed.length - validN;
+
             const badge = document.getElementById('phraseCountBadge');
             if (badge) {
-                const count = phrases.length;
-                badge.textContent = `${count} phrase${count !== 1 ? 's' : ''}`;
-                
-                // Change color based on count
-                if (count === 0) {
-                    badge.style.background = '#2a2a2a';
-                    badge.style.color = '#4a9eff';
-                } else if (count === 1) {
-                    badge.style.background = '#10b98120';
-                    badge.style.color = '#10b981';
+                let txt = `${validN} valid`;
+                if (badN > 0) txt += ` · ${badN} invalid`;
+                if (parsed.length === 0) txt = '0 phrases';
+                badge.textContent = txt;
+                badge.style.color = parsed.length === 0 ? '' : (badN > 0 ? '#f59e0b' : '#10b981');
+            }
+
+            // Hint under the box: say which lines are not valid and why
+            const hint = document.getElementById('phraseHint');
+            if (hint) {
+                if (!hint.getAttribute('data-default')) hint.setAttribute('data-default', hint.textContent);
+                const bad = parsed.filter(x => !x.valid);
+                if (bad.length === 0) {
+                    hint.textContent = hint.getAttribute('data-default');
+                    hint.style.color = '';
                 } else {
-                    badge.style.background = '#f59e0b20';
-                    badge.style.color = '#f59e0b';
+                    const shown = bad.slice(0, 4).map(x => `#${x.n} (${x.reason})`).join(' · ');
+                    hint.textContent = `Not valid: ${shown}${bad.length > 4 ? ` · +${bad.length - 4} more` : ''}`;
+                    hint.style.color = '#f59e0b';
                 }
             }
-            // Enable / disable Generate Keys button
+
+            // Enable / disable Generate Keys button (needs at least one valid phrase)
             const genBtn = document.getElementById('generateKeysBtn');
             if (genBtn) {
-                const hasPhrase = phrases.length >= 1 && !window._ktGenBusy;
+                const hasPhrase = validN >= 1 && !window._ktGenBusy;
                 genBtn.disabled = !hasPhrase;
                 genBtn.style.opacity = hasPhrase ? '1' : '0.45';
                 genBtn.style.cursor  = hasPhrase ? 'pointer' : 'not-allowed';
