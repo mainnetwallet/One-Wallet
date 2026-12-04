@@ -68,7 +68,7 @@
                 const _short = item.address.slice(0, 8) + '...' + item.address.slice(-6);
                 html += `<div class="kt-rrow" data-scope="k2a" data-addr="${item.address}">
                     <span class="kt-idx">#${item.index}</span>
-                    <div class="kt-main"><div class="kt-addr" title="${item.address}">${_short}</div></div>
+                    <div class="kt-main"><div class="kt-addr" title="Tap to copy address" onclick="ktCopyText(this,'addr')">${_short}</div></div>
                     <button type="button" class="kt-ib" onclick="ktCopy(this,'addr')" title="Copy address" aria-label="Copy address"><span class="material-icons-round">content_copy</span></button>
                 </div>`;
             });
@@ -77,9 +77,15 @@
         }
         
         function copyAddress(address) {
-            navigator.clipboard.writeText(address).then(() => {
-                logKeyToAddress('success', 'Address copied!');
-            });
+            const _ok = () => logKeyToAddress('success', 'Address copied!');
+            if (window.isOneAndroid && window.OneAndroid && window.OneAndroid.copyToClipboard) {
+                window.OneAndroid.copyToClipboard(address);
+                _ok();
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(address).then(_ok).catch(() => fallbackCopyText(address, _ok));
+            } else {
+                fallbackCopyText(address, _ok);
+            }
         }
         
         function _thCopyAllAddresses() {

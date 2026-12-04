@@ -3,7 +3,8 @@
             try {
                 const mnemonicInput = document.getElementById('mnemonicInput').value.trim();
                 const derivationPath = document.getElementById('derivationPath').value.trim() || "m/44'/60'/0'/0/0";
-                const numAddresses = parseInt(document.getElementById('numAddresses').value) || 1;
+                const numAddresses = Math.min(1000, Math.max(1, parseInt(document.getElementById('numAddresses').value) || 1));
+                const startIndex = Math.max(0, parseInt((document.getElementById('startIndex') || {}).value) || 0);
 
                 if (!mnemonicInput) {
                     logMessagePhraseToKey('error', '❌ Please enter at least one mnemonic phrase');
@@ -59,14 +60,15 @@
                     // Phrase header (compact caption line)
                     const phraseHeader = document.createElement('div');
                     phraseHeader.className = 'kt-phead';
-                    phraseHeader.textContent = `Phrase #${phraseIndex + 1} · ${words.length} words · ${numAddresses} wallet${numAddresses !== 1 ? 's' : ''}`;
+                    phraseHeader.textContent = `Phrase #${phraseIndex + 1} · ${words.length} words · wallets #${startIndex} to #${startIndex + numAddresses - 1}`;
                     container.appendChild(phraseHeader);
 
                     // Generate keys for this phrase
                     for (let i = 0; i < numAddresses; i++) {
                         try {
                             // Modify path for multiple addresses
-                            const modifiedPath = derivationPath.replace(/\/\d+$/, `/${i}`);
+                            const walletIndex = startIndex + i;
+                            const modifiedPath = derivationPath.replace(/\/\d+('?)$/, `/${walletIndex}$1`);
                             
                             const hdNode = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, modifiedPath);
                             const privateKey = hdNode.privateKey;
@@ -87,10 +89,10 @@
                             keyCard.setAttribute('data-key', privateKey);
                             keyCard.setAttribute('data-key-mask', _mask);
                             keyCard.innerHTML = `
-                                <span class="kt-idx" title="${modifiedPath}">#${i + 1}</span>
+                                <span class="kt-idx" title="${modifiedPath}">#${walletIndex}</span>
                                 <div class="kt-main">
-                                    <div class="kt-addr" title="${address}">${_short}</div>
-                                    <div class="kt-key">${_mask}</div>
+                                    <div class="kt-addr" title="Tap to copy address" onclick="ktCopyText(this,'addr')">${_short}</div>
+                                    <div class="kt-key" title="Tap to copy private key" onclick="ktCopyText(this,'key')">${_mask}</div>
                                 </div>
                                 <button type="button" class="kt-ib" onclick="ktToggleKey(this)" title="Show / hide private key" aria-label="Show or hide private key"><span class="material-icons-round">visibility_off</span></button>
                                 <button type="button" class="kt-ib" onclick="ktCopy(this,'addr')" title="Copy address" aria-label="Copy address"><span class="material-icons-round">place</span></button>
@@ -100,7 +102,7 @@
                             
 
                         } catch (error) {
-                            logMessagePhraseToKey('error', `   ❌ Failed to generate wallet #${i + 1}: ${error.message}`);
+                            logMessagePhraseToKey('error', `   ❌ Failed to generate wallet #${startIndex + i}: ${error.message}`);
                             errorCount++;
                         }
                     }
@@ -129,11 +131,12 @@
                 logMessagePhraseToKey('success', `✅ ${label} copied to clipboard!`);
                 return;
             }
-            navigator.clipboard.writeText(text).then(() => {
-                logMessagePhraseToKey('success', `✅ ${label} copied to clipboard!`);
-            }).catch(err => {
-                logMessagePhraseToKey('error', '❌ Failed to copy: ' + err.message);
-            });
+            const _ok = () => logMessagePhraseToKey('success', `✅ ${label} copied to clipboard!`);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(_ok).catch(() => fallbackCopyToClipboard(text, _ok));
+            } else {
+                fallbackCopyToClipboard(text, _ok);
+            }
         }
 
         function copyAllKeys() {
@@ -162,7 +165,7 @@
             }
         }
 
-        function _thCopyAllAddresses() {
+        function _thCopyAllPhraseAddresses() {
             if (!window.generatedAddresses || window.generatedAddresses.length === 0) {
                 logMessagePhraseToKey('error', '❌ No addresses to copy');
                 return;
@@ -220,6 +223,8 @@
             document.getElementById('mnemonicInput').value = '';
             document.getElementById('derivationPath').value = "m/44'/60'/0'/0/0";
             document.getElementById('numAddresses').value = '1';
+            if (document.getElementById('startIndex')) document.getElementById('startIndex').value = '0';
+            if (typeof ktUpdateRangeHint === 'function') ktUpdateRangeHint();
             document.getElementById('generatedKeysContainer').innerHTML = '';
             safeHideElement('outputSection');
             document.getElementById('phraseCountBadge').textContent = '0 phrases';

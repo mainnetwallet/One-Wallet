@@ -28,9 +28,14 @@
                             <input type="text" id="derivationPath" placeholder="m/44'/60'/0'/0/0" value="m/44'/60'/0'/0/0" autocomplete="off" spellcheck="false">
                         </div>
                         <div class="kt-opt kt-opt-num">
-                            <label class="bt-cap" for="numAddresses">Addresses each</label>
-                            <input type="number" id="numAddresses" value="1" min="1" max="100" inputmode="numeric">
+                            <label class="bt-cap" for="startIndex">Start from #</label>
+                            <input type="number" id="startIndex" value="0" min="0" max="100000" inputmode="numeric">
                         </div>
+                        <div class="kt-opt kt-opt-num">
+                            <label class="bt-cap" for="numAddresses">Addresses each</label>
+                            <input type="number" id="numAddresses" value="1" min="1" max="1000" inputmode="numeric">
+                        </div>
+                        <div class="st-hint kt-opt-hint" id="rangeHint">Wallets #0 to #0</div>
                     </div>
                 </div>
 
@@ -50,7 +55,7 @@
                         <span class="bt-cap">Generated keys</span>
                         <span class="kt-tools">
                             <button type="button" class="bt-select" onclick="copyAllKeys()"><span class="material-icons-round">vpn_key</span>Keys</button>
-                            <button type="button" class="bt-select" onclick="_thCopyAllAddresses()"><span class="material-icons-round">place</span>Addresses</button>
+                            <button type="button" class="bt-select" onclick="_thCopyAllPhraseAddresses()"><span class="material-icons-round">place</span>Addresses</button>
                         </span>
                     </div>
                     <div id="generatedKeysContainer"></div>

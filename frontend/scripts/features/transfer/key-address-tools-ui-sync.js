@@ -39,7 +39,7 @@
     var isKey = kind === 'key';
     var text = row.getAttribute(isKey ? 'data-key' : 'data-addr');
     if (!text) return;
-    if (!isKey && row.getAttribute('data-scope') === 'k2a' && typeof copyAddress === 'function') {
+    if (!isKey && row.getAttribute('data-scope') === 'k2a' && typeof copyAddress === 'function' && typeof fallbackCopyText === 'function') {
       copyAddress(text);
     } else if (typeof copyToClipboardLog === 'function') {
       copyToClipboardLog(text, isKey ? 'Private Key' : 'Address');
@@ -52,6 +52,27 @@
     ic.textContent = 'check';
     setTimeout(function () { ic.textContent = prev; }, 1000);
   };
+
+  // Tap on the address / key text itself copies it (same path as the icon buttons)
+  window.ktCopyText = function (el, kind) {
+    var row = el && el.closest ? el.closest('.kt-rrow') : null;
+    var btn = row && row.querySelector(kind === 'key' ? '.kt-ib[aria-label="Copy private key"]' : '.kt-ib[aria-label="Copy address"]');
+    if (btn) window.ktCopy(btn, kind);
+  };
+
+  // "Wallets #a to #b" hint under the Start / Addresses inputs
+  window.ktUpdateRangeHint = function () {
+    var s = parseInt(($('startIndex') || {}).value, 10); if (!(s >= 0)) s = 0;
+    var n = parseInt(($('numAddresses') || {}).value, 10); if (!(n >= 1)) n = 1;
+    if (n > 1000) n = 1000;
+    var h = $('rangeHint');
+    if (h) h.textContent = 'Wallets #' + s + ' to #' + (s + n - 1) + ' · ' + n + ' per phrase';
+  };
+  document.addEventListener('input', function (e) {
+    var id = e.target && e.target.id;
+    if (id === 'startIndex' || id === 'numAddresses') window.ktUpdateRangeHint();
+  });
+  document.addEventListener('DOMContentLoaded', window.ktUpdateRangeHint);
 
   // Starting a generation opens the phrase logs so errors are visible without scrolling
   document.addEventListener('click', function (e) {

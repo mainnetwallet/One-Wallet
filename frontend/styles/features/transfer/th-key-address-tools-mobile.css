@@ -58,9 +58,13 @@
 /* Derivation path + addresses each side by side */
         #th-wrapper #phraseToKeyUI .kt-opts {
             display: grid;
-            grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             gap: 8px;
         }
+        #th-wrapper #phraseToKeyUI .kt-opt-path,
+        #th-wrapper #phraseToKeyUI .kt-opt-hint { grid-column: 1 / -1; }
+        #th-wrapper #phraseToKeyUI .kt-addr,
+        #th-wrapper #phraseToKeyUI .kt-key { cursor: pointer; -webkit-tap-highlight-color: rgba(125,184,255,0.18); }
         #th-wrapper #phraseToKeyUI .kt-opt { min-width: 0; }
         #th-wrapper #phraseToKeyUI .kt-opt .bt-cap { display: block; margin-bottom: 4px; }
 
