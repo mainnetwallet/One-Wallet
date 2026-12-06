@@ -46,12 +46,22 @@
       : { num: 'linear-gradient(135deg,#6366f1,#8b5cf6)', glow: 'rgba(99,102,241,0.12)', accent: '#818cf8' };
   }
 
+  // Private key -> address. `new ethers.Wallet(...)` is an elliptic-curve multiplication (several ms on a phone) and every
+  // drawer redraw asks for the address of every visible wallet, so results are kept in memory (never stored) and
+  // a wallet is derived once per app run. Only successful lookups are kept, so a key fixed later is picked up.
+  var _addrMemo = new Map();
   function addressOf(pk) {
+    var raw = String(pk || '');
+    var hit = _addrMemo.get(raw);
+    if (hit) return hit;
+    var out = '';
     try {
-      var t = String(pk || '').trim();
-      if (global.ethers && ethers.isAddress && ethers.isAddress(t)) return ethers.getAddress(t);
-      return new ethers.Wallet(t.indexOf('0x') === 0 ? t : '0x' + t).address;
-    } catch (_) { return ''; }
+      var t = raw.trim();
+      if (global.ethers && ethers.isAddress && ethers.isAddress(t)) out = ethers.getAddress(t);
+      else out = new ethers.Wallet(t.indexOf('0x') === 0 ? t : '0x' + t).address;
+    } catch (_) { out = ''; }
+    if (out) _addrMemo.set(raw, out);
+    return out;
   }
 
   function short(addr, head, tail) {
@@ -300,6 +310,7 @@
       var total = keys.length;
       var clr = colorFor(gi);
       var open = !!(o.isOpen && o.isOpen(gi));
+      var gtoks = wuv ? wuv.tokensFor(g) : null;      // once per group, not once per wallet row (it reads localStorage)
 
       var selCount = 0;
       for (var k = 0; k < total; k++) { if (o.isKeySel && o.isKeySel(gi, k)) selCount++; }
@@ -316,7 +327,7 @@
         + '<span class="wdu-num">' + (g.emoji ? esc(g.emoji) : '<i class="material-icons-round">account_balance_wallet</i>') + '</span>'
         + '<span class="wdu-gtxt"><span class="wdu-gname">' + esc(g.name || ('Group ' + (gi + 1))) + '</span>'
         + '<span class="wdu-gsub">' + esc(sub) + '</span></span>'
-        + (wuv ? valueSpan('wdu-gval', 'data-gv="' + gi + '"', wuv.groupCell(g)) : '')
+        + (wuv ? valueSpan('wdu-gval', 'data-gv="' + gi + '"', wuv.groupCell(g, gtoks)) : '')
         + (multi ? '<span class="wdu-hit" data-act="group" data-gi="' + gi + '" role="checkbox" aria-label="Select all wallets in group">' + checkbox(state) + '</span>' : '')
         + '<span class="wdu-cv"><i class="material-icons-round wdu-chev">expand_more</i></span>'
         + '</div>';
@@ -339,7 +350,7 @@
             + '<i class="material-icons-round wdu-kn">vpn_key</i>'
             + '<span class="wdu-ktxt"><span class="wdu-ktitle">' + esc(info.title) + '</span>'
             + '<span class="wdu-ksub">' + esc(info.sub) + '</span></span>'
-            + (wuv ? valueSpan('wdu-kval', 'data-kv="' + gi + ':' + ki + '"', wuv.keyCell(g, pk)) : '')
+            + (wuv ? valueSpan('wdu-kval', 'data-kv="' + gi + ':' + ki + '"', wuv.keyCell(g, pk, gtoks)) : '')
             + (o.keyAction ? '<span class="wdu-kx" data-act="keyx" data-gi="' + gi + '" data-ki="' + ki + '" aria-label="' + esc(o.keyAction.label || 'Action') + '"><i class="material-icons-round">' + esc(o.keyAction.icon) + '</i></span>' : '')
             + (multi ? checkbox(sel ? 1 : 0, true) : radio(sel))
             + '</div>';

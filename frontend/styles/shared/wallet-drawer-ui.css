@@ -84,6 +84,9 @@
   border-radius: 10px; border: 1px solid var(--border-subtle); background: var(--bg-glass); cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background .15s, border-color .15s;
 }
+/* With hundreds of wallets in one group, rows outside the scroll window are not laid out or painted
+   (the browser keeps the last measured height, 42px until a row has been seen). Ignored where unsupported. */
+.wdu-key { content-visibility: auto; contain-intrinsic-size: auto 42px; }
 .wdu-key:active { opacity: .75; }
 .wdu-key.wdu-sel { background: var(--wdu-bg, rgba(99,102,241,.1)); border-color: var(--wdu-ac, var(--accent-primary)); }
 .wdu-kn { font-size: 15px; color: var(--text-muted); flex-shrink: 0; }
