@@ -260,8 +260,18 @@ window.addEventListener('load', () => {
 
       // Do NOT force price cache stale — restored cache gives instant prices
       // silentPriceRefresh will auto-refresh when TTL expires (15s)
-      if (typeof silentPriceRefresh === 'function') {
-        silentPriceRefresh().catch(function() {});
+      // With app lock ON, oneLock._afterRestore already runs loadTokens() after unlock,
+      // so only the no-lock path needs its own balance fetch here (avoids a double RPC round).
+      // loadTokens() updates the restored cards in place (no flicker) and an RPC failure keeps
+      // the cached balance, so this is safe on every open.
+      var _openPrice = (typeof silentPriceRefresh === 'function')
+        ? silentPriceRefresh().catch(function() {})
+        : Promise.resolve();
+      if (!_lockEnabled) {
+        _openPrice.then(function() {
+          if (window.currentPage !== 'home') return;
+          if (typeof loadTokens === 'function') loadTokens();
+        });
       }
     }, 200);
   });
