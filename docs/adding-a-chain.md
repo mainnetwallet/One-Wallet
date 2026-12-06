@@ -6,12 +6,20 @@
 > `docs/architecture.md` first; their rules (load order, `html-src/` only, no secrets, CHANGELOG) always apply.
 >
 > Credentials: the owner pastes a GitHub token in chat. Clone with it, then immediately
-> `git remote set-url origin https://github.com/mainnetwallet/one-wallet.git`. Never write the token to a file,
-> log, commit or `.git/config`. Work on a branch `feat/chain-<name>`; never force-push `main`.
-> Remind the owner at the end to rotate the token they pasted.
+> `git remote set-url origin https://github.com/mainnetwallet/One-Wallet.git` (the repo was renamed from
+> `one-wallet`; the old URL redirects). Never write the token to a file, log, commit or `.git/config`; push through a
+> one-off URL and scrub the token from any output you print. Remind the owner at the end to rotate the token.
+>
+> Git flow: commit and push **each finished piece right away** (never keep work only in the sandbox: it resets
+> between chats). Default = push a branch `feat/chain-<name>` and give the PR link
+> (`https://github.com/mainnetwallet/One-Wallet/pull/new/<branch>`); push straight to `main` only when the owner says
+> so. Never force-push `main`. Always end with the continue-prompt from section 6 so another chat can resume.
 
 Contents: 1 Product rules · 2 Which kind of chain · 3 Facts to collect · 4 EVM chain checklist ·
-5 New chain family (non-EVM) · 6 Verify and ship · 7 Amendments to the Solana brief
+5 New chain family (non-EVM) · 6 Verify, ship, hand off · 7 Amendments to the Solana brief
+
+Helper: `python3 tools/chain_probe.py <chainId> [--sweep]` shows which per-chain tables already contain a chain id
+(see 4.0). Run it before and after your edits.
 
 ---
 
@@ -60,6 +68,13 @@ selection in every family store that has it. Home/All Networks asks every regist
 | Anything else (Solana, TON, Sui, Aptos, Bitcoin, Tron, Cosmos, Starknet, ...) | **New family** | section 5 |
 | Already-supported family, new chain (e.g. another Solana cluster) | extend that family's adapter | its own doc (`docs/solana.md`) |
 
+Ambiguous or short names ("Mantle", "Sonic", "Polygon zkEVM", "Unichain"): add the **mainnet** of the chain's
+*current* official name, with the canonical `chainId` from the chain's docs cross-checked with chainlist.org /
+ethereum-lists. No testnets unless the owner says so. Do not pick a lookalike (e.g. a fork or a renamed chain with a
+different id). A chain the owner only wants to *use* (not ship as first-class) can already be imported at runtime
+through the custom-chain / chainlist import (`features/wallet/app-main/chainlist-rpc-import.js`); built-in chains are
+for first-class support (default tokens, logos, swap, bridge).
+
 If unsure, check the chain's docs for "EVM compatible". Chains that are EVM-compatible but unusual (no EIP-1559,
 non-18-decimals native token, custom gas token, different `chainId` type) are still section 4 — note the exception
 in the commit message and keep the generic code paths working.
@@ -81,7 +96,13 @@ If a fact cannot be verified, use the default and say so in the commit message.
 | Default tokens (USDC, USDT, wrapped native): address + decimals, verified on explorer | `token-manager-defaults.js` | native token only |
 | Swap support: which aggregators/DEXes serve this chain (1inch, Kyber, OpenOcean, Dodo, Portals, Fly, OKX, Uniswap-v2/v3 routers) | swap + Base-swap-bot maps | skip aggregators that do not list it |
 | Bridge support: LI.FI / Rubic / Rango / Socket chain key, bridge token list | bridge | skip bridge if not listed |
-| EIP-1559 yes/no, EIP-7702 yes/no | gas engine, delegation | 1559 = yes, 7702 = no |
+| EIP-1559 yes/no, EIP-7702 yes/no | delegation (the gas engine detects 1559 live, no table) | 7702 = no |
+| Block time / finality, public-RPC rate limits | polling intervals, "pending" timing | assume defaults |
+
+Verification rules (when the sandbox has network access; otherwise use the default and say so): every RPC must answer
+`eth_chainId` with the expected id and `eth_blockNumber` with a recent block; keep only RPCs that need no API key and
+are HTTPS; token contract addresses must be checksummed (`ethers.getAddress`) and confirmed on the explorer, with
+`decimals` read from the contract, never guessed; never invent a CoinGecko id (`cgId`) — look it up or omit it.
 
 ---
 
@@ -89,6 +110,49 @@ If a fact cannot be verified, use the default and say so in the commit message.
 
 Do the **Required** block for every EVM chain. Do **Feature** blocks only for features the chain really supports
 (facts from section 3). Paths are under `frontend/scripts/` unless stated.
+
+### 4.0 Start with the probe and copy existing shapes
+
+```bash
+python3 tools/chain_probe.py 534352 --sweep   # reference picture: a fully supported chain
+python3 tools/chain_probe.py <your chainId>   # your chain: every REQUIRED line is MISSING before you start
+```
+
+Copy the shape of a neighbouring entry in each file (keep the file's own style). Shapes at commit `341b911`
+(`Foo` = placeholder chain, id `12345`, native `ETH`):
+
+```js
+// #1 chain-config-and-rpc-fallback.js  (short id like 'scroll'; builtIn:true)
+{ id: 'foo', chainId: 12345, emoji: '🟦', name: 'Foo', nativeSym: 'ETH', color: '#1d4ed8', builtIn: true,
+  logoURI: 'https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/foo/info/logo.png',
+  rpcs: ['https://rpc.foo.example','https://foo.drpc.org'] },
+// #2 page-home.html inline pill:   {chainId:12345, emoji:'🟦',name:'FOO', color:'#1d4ed8'},
+// #3 send-state-and-chain-config.js:  12345: ['https://rpc.foo.example', ...],   and   12345: 'https://fooscan.io/tx/',
+// #5 token-manager-defaults.js (native first, then stables; ids are '<slug>-native', '<slug>-usdc', ...)
+{ id: 'foo-native', chainId: 12345, name: 'Ether', sub: 'ETH', icon: 'Ξ', color: '#1d4ed8', badge: '#1d4ed8',
+  contract: '', decimals: 18, cgId: 'ethereum', cbPair: 'ETH-USD', isDefault: true, isNative: true },
+{ id: 'foo-usdc', chainId: 12345, name: 'USD Coin', sub: 'USDC', icon: '$', color: '#10b981', badge: '#10b981',
+  contract: '0x…checksummed…', decimals: 6, cgId: 'usd-coin', cbPair: 'USDC-USD', isDefault: true },
+// #7 explorer maps are  { 12345: 'https://fooscan.io/tx/' }  (note: rpc-manager.js uses the explorer *base*, no /tx/)
+// #10 InAppBrowserActivity.java:  m.put("0x3039", "foo");   // lower-case hex of 12345
+```
+
+Gotchas found while verifying this list:
+
+- **Duplicate chain**: `getAllChains()` is `[...BUILTIN_CHAINS, ...loadCustomChains()]` with **no de-duplication**. A user
+  who already added the same `chainId` as a custom chain would see it twice (and per-chain state could clash).
+  When you add a built-in chain, make `getAllChains()` drop custom entries whose `chainId` is already built in
+  (built-in wins) — in the same commit — and state it in the commit message.
+- Id naming differs per feature on purpose: `BUILTIN_CHAINS` uses short ids (`eth`, `arb`, `matic`, `avax`),
+  `_nxsw_NETWORKS` (swap) uses long ids (`ethereum`, `arbitrum`, `polygon`, `avalanche`), bridge uses numeric ids plus
+  provider slugs. Follow each file's convention; never "unify" them.
+- Persisted state keyed by chain id: `one_active_chain` (global), `one_chain_wallet_<address>` (per wallet),
+  `one_custom_chains_<groupId>`, token cache `one_token_cache`. Adding a chain does not need a migration; removing or
+  renumbering one does.
+- `app/src/main/res/xml/network_security_config.xml` lists domains for documentation only (HTTPS is already enforced
+  everywhere); add the chain's new RPC/explorer/aggregator domains to the matching comment group for consistency, it
+  is not required for the chain to work.
+- Home "All Networks" loops over every chain: each added chain adds RPC calls to every refresh. Prefer 2+ healthy RPCs.
 
 ### 4.1 Required — the chain appears and a plain wallet works
 
@@ -118,7 +182,8 @@ Do the **Required** block for every EVM chain. Do **Feature** blocks only for fe
 
 ### 4.3 Do not trust this list blindly — re-probe
 
-The code base grows. After editing, find places this file does not know about:
+The code base grows. After editing, run `python3 tools/chain_probe.py <chainId> --sweep` (the `OTHER FILES` list shows
+files the probe does not know about), then also search by hand:
 
 ```bash
 # numeric chainId of the newest similar chain, then your own chain, across everything except vendor/CHANGELOG
@@ -140,6 +205,25 @@ miss (fix it). Do not add the chain to `getAllChains()` consumers by hand — #1
 ---
 
 ## 5. New chain family (non-EVM)
+
+Collect these facts first (look them up; the owner gives only the chain name). If a fact cannot be verified, take the
+default and state it.
+
+| Fact | Why | Default |
+|---|---|---|
+| Curve + derivation path from a BIP-39 phrase (SLIP-0010 ed25519, secp256k1 BIP-44, ...) and published test vectors | rule 2: phrase import must add the family | the wallet ecosystem's most common path (Phantom/Tonkeeper/Sui Wallet style) |
+| Address format, checksum, validation rule; secret-key export formats | rule 3, address inputs, QR | the official SDK's rules |
+| RPC protocol (JSON-RPC, REST, gRPC-web), ≥ 2 public HTTPS endpoints, rate limits | balances, send | pick keyless endpoints |
+| Fee model, tx format, signing scheme, confirmation/finality, min-balance/rent rules | send flow, "max" button | follow the chain's docs |
+| Token standard(s), metadata + price sources (CoinGecko id, DexScreener slug, official lists) | home cards, prices | native token only |
+| Explorer URLs (tx, address), logo | history, success screens | official explorer |
+| Swap aggregator and bridge support (Jupiter-style, LI.FI chain key) | swap/bridge hooks | skip the feature |
+| dApp standard (Wallet Standard, injected provider spec) and WalletConnect namespace + CAIP-2 id | dApp browser, WC | skip, note as follow-up |
+| QR / payment-URI scheme (e.g. `solana:` Pay) | `features/scan/qr-classify.js` | bare address only |
+| Library needed (exact version, license, size) | vendoring rules below | none: hand-build |
+
+Also: the per-wallet chain memory (`_chainKeyForWallet`) derives an EVM address from the key, so it is EVM-only. A new
+family needs its own persisted selection (`one_<family>_selected_v1`) and must not write into the EVM keys.
 
 The EVM stack is hard-wired (`ethers.Wallet`, `0x` regexes, numeric `chainId`, `JsonRpcProvider`). A new family is a
 **parallel plug-in**, never pushed through EVM code paths. The complete worked blueprint is
@@ -182,7 +266,7 @@ Home + Receive → Send → Swap → Bridge → dApp → WalletConnect → docs/
 
 ---
 
-## 6. Verify and ship
+## 6. Verify, ship, hand off
 
 Run before every commit (all must pass):
 
@@ -195,10 +279,22 @@ node tools/<family>-selftest.js        # when a family has one
 
 - Add one `CHANGELOG.md` entry under `## [Unreleased]` → `### Added` (bold title + one long explanatory sentence).
 - Commit style: `feat(<chain>): …` / `fix(<chain>): …`. Describe wallet-logic / key-handling changes explicitly.
+- EVM chain: `python3 tools/chain_probe.py <chainId>` must end with `0 REQUIRED file(s) missing`.
 - The sandbox usually cannot reach the chain's RPC/aggregators: verify with mocks/fixtures and list in the final message
   which flows need an on-device test.
-- Final message: what was added, which feature blocks were skipped and why, assumptions, on-device test list, token
-  rotation reminder.
+- On-device test list to hand the owner for an EVM chain: pill shows the chain; All Networks includes it; native +
+  default tokens show balances and prices; Send a small amount and open the history explorer link; Receive;
+  a dApp can `wallet_switchEthereumChain` to it and shows the right logo; Swap/Bridge list it (only if you added them);
+  a phrase-imported and a key-imported wallet both see it; an already-installed app with the chain added as a custom
+  chain shows it once.
+- Final message: what was added, which feature blocks were skipped and why, assumptions, on-device test list, branch /
+  PR link, token rotation reminder, and the continue-prompt below.
+
+### Continue-prompt (paste at the end of your final message)
+
+> Repo `mainnetwallet/One-Wallet`, branch `<branch>` (last commit `<sha>`). Read `docs/adding-a-chain.md` and
+> continue adding **<chain>**. Done so far: <list>. Remaining: <list>. Do not ask questions; follow the guide.
+> Token: `<owner pastes a fresh token>`.
 
 ---
 

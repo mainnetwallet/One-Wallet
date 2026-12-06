@@ -36,7 +36,7 @@ one-wallet/
 │   │                         # features/{wallet/tokens,swap,send,transfer,exchange,bridge/{pickers,history,routes,providers,execute},web3}
 │   └── vendor/               # ethers, qrcode, jsQR, lightweight-charts
 ├── html-src/                 # SOURCE of the page: index.src.html (shell + load order) + partials/
-├── tools/                    # build_html.py (html-src -> frontend/index.html) · check_assets.py
+├── tools/                    # build_html.py (html-src -> frontend/index.html) · check_assets.py · chain_probe.py (per-chain table probe)
 ├── docs/                     # architecture.md · build.md · release.md
 └── .github/workflows/        # build.yml (CI build + signed release APK)
 ```
