@@ -378,6 +378,7 @@
     attach: attach,
     refresh: refresh,
     paint: paint,
-    tokensFor: tokensFor
+    tokensFor: tokensFor,
+    busy: function () { return !!running || !!pendingGroups; }
   };
 })(window);
