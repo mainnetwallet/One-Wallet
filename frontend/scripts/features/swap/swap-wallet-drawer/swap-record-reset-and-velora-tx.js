@@ -207,12 +207,21 @@ function _swRecordAndReset(fromAmt, toAmt, dex, success) {
             var _pd = _globalPriceCache[_tk.cgId];
             if (_pd && _pd.usd) _pr = _pd.usd;
           }
+          if (_pr > 0) info.card.dataset.usdValue = (newBal * _pr).toFixed(6);   // portfolio total reads this
           if (_pr > 0 && usdEl.dataset.toggled !== '1') { _smoothSet(usdEl, _formatCurrencyDisplay(newBal * _pr)); }
         } catch(_) {}
       }
     };
     _flashCard(_fInfo, _fromTok && _fromTok.sym, _fNewBal);
     _flashCard(_tInfo, _toTok   && _toTok.sym,   _tNewBal);
+
+    // ── 4. Portfolio total, caches, drawer values + real balance re-read from the chain (balance-sync.js) ──
+    // The optimistic numbers above use the quoted amounts and ignore gas; the chain read corrects both.
+    if (typeof oneBalanceChanged === 'function') {
+      var _swAddr = '';
+      try { if (SW.walletPK) _swAddr = new ethers.Wallet(SW.walletPK.startsWith('0x') ? SW.walletPK : '0x' + SW.walletPK).address; } catch(_) {}
+      oneBalanceChanged({ addrs: _swAddr ? [_swAddr] : [] });
+    }
 
   } catch(_swBalErr) { /* silent fail */ }
 }

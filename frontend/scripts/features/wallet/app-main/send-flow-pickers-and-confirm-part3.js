@@ -575,6 +575,8 @@ async function executeSend() {
     
 
     // ── Update home _balanceCache after send ──
+    // Sender −amount, recipient +amount when it is one of my own wallets, then Home card + portfolio total,
+    // then oneBalanceChanged() (balance-sync.js) saves the caches, resets the drawer values and re-reads the chain.
     try {
       const _rawPkForCache = document.getElementById('send-pk')?.value?.trim() || '';
       const _fullPkForCache = _rawPkForCache.startsWith('0x') ? _rawPkForCache : '0x' + _rawPkForCache;
@@ -586,42 +588,83 @@ async function executeSend() {
       const sentAmt = parseFloat(amt) || 0;
       const nativeTokPost = loadSavedTokens().find(t => (t.chainId || 8453) === sendSelectedChainId && t.isNative);
       const nativeIdPost  = nativeTokPost ? nativeTokPost.id : 'eth';
-      const nativeCacheKey = nativeIdPost + ':' + sendSelectedChainId + ':' + walletSuffix;
       const isNativeSend = tok.native;
+      const tokenId = isNativeSend ? nativeIdPost : tok.id;
+      const senderAddrLc = (_sndFromAddr || '').toLowerCase();
+      const toLc = (to || '').toLowerCase();
 
-      if (window._balanceCache) {
-        if (isNativeSend && window._balanceCache[nativeCacheKey] !== undefined) {
-          window._balanceCache[nativeCacheKey] = String(Math.max(0, parseFloat(window._balanceCache[nativeCacheKey]) - sentAmt));
-          window._balanceCacheTime[nativeCacheKey] = Date.now();
-        } else if (!isNativeSend && tok.id) {
-          const erc20CacheKey = tok.id + ':' + sendSelectedChainId + ':' + walletSuffix;
-          if (window._balanceCache[erc20CacheKey] !== undefined) {
-            window._balanceCache[erc20CacheKey] = String(Math.max(0, parseFloat(window._balanceCache[erc20CacheKey]) - sentAmt));
-            window._balanceCacheTime[erc20CacheKey] = Date.now();
-          }
+      // Add `delta` to the cached balance of the wallet whose key ends in one of `suffixes`.
+      // Returns the new balance, or undefined when that wallet has no cached balance for this token.
+      const _bcDelta = function(suffixes, delta) {
+        if (!window._balanceCache || !tokenId) return undefined;
+        if (!window._balanceCacheTime) window._balanceCacheTime = {};
+        for (const sfx of suffixes) {
+          if (!sfx) continue;
+          const k = tokenId + ':' + sendSelectedChainId + ':' + sfx;
+          if (window._balanceCache[k] === undefined) continue;
+          const nb = Math.max(0, (parseFloat(window._balanceCache[k]) || 0) + delta);
+          window._balanceCache[k] = nb;
+          window._balanceCacheTime[k] = Date.now();
+          return nb;
         }
-        // ── Reflect deducted balance instantly in bridge section ──
-        if (typeof window._brSyncBalances === 'function') {
-          clearTimeout(window._brSyncDebounce);
-          window._brSyncDebounce = setTimeout(window._brSyncBalances, 0);
-        }
+        return undefined;
+      };
+
+      // Sender
+      const senderNewBal = sentAmt > 0 ? _bcDelta([walletSuffix], -sentAmt) : undefined;
+
+      // Recipient is one of my own wallets (another wallet, not a send to itself)
+      if (sentAmt > 0 && toLc && toLc !== senderAddrLc && typeof WDU !== 'undefined' && typeof loadWalletGroups === 'function') {
+        try {
+          loadWalletGroups().forEach(function(g) {
+            (g.keys || []).forEach(function(pk) {
+              if ((WDU.addressOf(pk) || '').toLowerCase() === toLc) {
+                _bcDelta([pk.slice(-8), pk.slice(-8).toLowerCase()], sentAmt);
+              }
+            });
+          });
+        } catch (_re) {}
       }
+
+      // Reflect the new balance in the bridge section
+      if (typeof window._brSyncBalances === 'function') {
+        clearTimeout(window._brSyncDebounce);
+        window._brSyncDebounce = setTimeout(window._brSyncBalances, 0);
+      }
+
+      // Home card — only when the Home wallet is the one that sent (the cards show the Home wallet)
       try {
-        const tokenId = isNativeSend ? nativeIdPost : tok.id;
-        const homeCard = document.getElementById('tc-' + tokenId) || document.querySelector('[data-token-id="' + tokenId + '"]');
-        if (homeCard) {
+        const homeIsSender = typeof homeActiveKey !== 'undefined' && homeActiveKey &&
+          homeActiveKey.slice(-8).toLowerCase() === walletSuffix;
+        const homeCard = homeIsSender ? document.getElementById('token-card-' + tokenId) : null;
+        if (homeCard && senderNewBal !== undefined) {
           const balEl = homeCard.querySelector('.token-amount');
-          const cacheKey2 = tokenId + ':' + sendSelectedChainId + ':' + walletSuffix;
-          const newBalNum = parseFloat(window._balanceCache ? (window._balanceCache[cacheKey2] || '0') : '0');
+          const usdEl = homeCard.querySelector('.token-usd');
+          const oldBal = balEl ? parseFloat((balEl.textContent || '').replace(/,/g, '')) : NaN;
+          const oldUsd = parseFloat(homeCard.dataset.usdValue || '0') || 0;
+          const unitPrice = (oldBal > 0 && oldUsd > 0) ? oldUsd / oldBal : 0;
+          const _set = function(el, txt) {
+            if (!el || el.textContent === txt) return;
+            if (typeof _smoothSet === 'function') _smoothSet(el, txt); else el.textContent = txt;
+          };
           if (balEl) {
-            balEl.classList.add('updating');
-            setTimeout(() => {
-              balEl.textContent = newBalNum < 0.0001 && newBalNum > 0 ? newBalNum.toExponential(3) : newBalNum.toFixed(newBalNum >= 100 ? 2 : 4);
-              balEl.classList.remove('updating');
-            }, 300);
+            _set(balEl, senderNewBal < 0.0001
+              ? (senderNewBal > 0 ? senderNewBal.toExponential(3) : '0')
+              : senderNewBal.toLocaleString('en-US', { maximumFractionDigits: 4 }));
+          }
+          if (unitPrice > 0) {
+            const newUsd = senderNewBal * unitPrice;
+            homeCard.dataset.usdValue = newUsd > 0 ? newUsd.toFixed(6) : '0';
+            if (usdEl && usdEl.dataset.toggled !== '1') {
+              _set(usdEl, newUsd > 0 && typeof _formatCurrencyDisplay === 'function' ? _formatCurrencyDisplay(newUsd) : '');
+              usdEl.classList.toggle('has-balance', newUsd > 0);
+            }
           }
         }
       } catch(_hce) {}
+
+      // Portfolio total, caches, drawer values, real balance re-read from the chain
+      if (typeof oneBalanceChanged === 'function') oneBalanceChanged({ addrs: [_sndFromAddr, to] });
     } catch(_bce) {}
 
     saveTxToHistory({

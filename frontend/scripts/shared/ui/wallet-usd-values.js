@@ -13,6 +13,8 @@
 //   - Results are kept in memory and in localStorage (`one_wuv_bal_v1`, public addresses only, non-zero balances
 //     only), so the drawer shows the last known values at once and refreshes them in the background.
 //   - A wallet is read again only when its last read is older than TTL_MS.
+//   - WUV.invalidate(addrs) forgets when those wallets were last read, so the next drawer open reads them again
+//     at once (balance-sync.js calls it after a send / swap / bridge).
 (function (global) {
   'use strict';
 
@@ -363,6 +365,16 @@
     return running;
   }
 
+  // A balance changed outside the drawer (send / swap / bridge): make the next refresh re-read these wallets
+  // even if they were read less than TTL_MS ago. No addresses = every wallet.
+  function invalidate(addrs) {
+    if (addrs && addrs.length) {
+      addrs.forEach(function (a) { if (a) delete seenAt[String(a).toLowerCase()]; });
+    } else {
+      seenAt = {};
+    }
+  }
+
   // Called by WDU.renderList after it drew a list: fills the cells and starts the background refresh.
   function attach(container, firstGroupIdx) {
     if (!container) return;
@@ -377,6 +389,7 @@
     groupCell: groupCell,
     attach: attach,
     refresh: refresh,
+    invalidate: invalidate,
     paint: paint,
     tokensFor: tokensFor,
     busy: function () { return !!running || !!pendingGroups; }
