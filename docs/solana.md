@@ -1,6 +1,6 @@
 # Solana support
 
-Status: **P0 (foundations) done; P1 (wallets) logic layer done, screens not yet. There is no Solana screen yet.** The plan and decisions are in
+Status: **P0 (foundations) done; P1 (wallets) logic and screens done (not yet run on a device). Home, send, swap, bridge, dApp and WalletConnect are not built yet.** The plan and decisions are in
 [solana-integration-report.md](solana-integration-report.md); rules that override it are in
 [adding-a-chain.md](adding-a-chain.md) section 7.
 
@@ -25,11 +25,18 @@ client are small in-repo scripts. To update it, repeat the `npm pack`, copy the 
 | `features/solana/sol-rpc.js` | JSON-RPC client: endpoint rotation, throttling, custom RPCs, deterministic errors fail fast |
 | `features/solana/sol-store.js` | encrypted wallet store `one_sol_groups_v1` (ciphertext `ncx4:` only), selection, lock hooks |
 | `features/solana/sol-wallets.js` | `SOL.wallets`: wallet management logic without DOM (P1): phrase / secret-key parsing, import and create builders, `saveLinked` (Solana + EVM as one action, rolled back if either write fails), `autoDeriveExisting` after unlock, `unionGroups` for the group picker, `removeLinked` |
+| `features/solana/sol-wallets-ui.js` | wallet screens (P1): family selector on the key tab (EVM / Solana), Solana path on the phrase tab, linked phrase / Create saves, Solana-only group list and detail (rename, delete, copy, export secret key / phrase to the clipboard after a confirm sheet), Receive sheet with a QR of the bare address, `+ SOL` chip on linked groups. Markup in `html-src/partials/solana/sol-wallet-overlays.html` and the import / key-input / create / group-detail partials, styles in `styles/features/solana/sol-wallets.css` |
 | `features/solana/sol-family.js` | registers Solana in `ChainFamilies` unless switched off |
 
 P1 notes: EVM groups imported from a phrase never stored the phrase (only the derived keys), so only EVM groups that kept per-wallet
 phrases (groups made with Create) gain Solana wallets automatically; for a phrase-imported group the user imports the phrase
 again and the Solana side is linked by group. Deleting a group in the picker also deletes its linked Solana group.
+
+P1 screens: a key is saved for the family the user picks; a phrase (import or Create) saves the EVM group and a linked Solana group
+as one action (Solana first, then EVM; either failing rolls back both). A phrase import larger than 200 indexes per phrase, 50 phrases
+or 2000 Solana wallets saves the EVM side only and says so. There is no re-auth prompt before export because the EVM export has none
+in this app: the gate is the unlocked app plus an in-page confirm sheet; secrets are copied, never shown. There is no wipe / forget-all
+path in the app today, so none was hooked; if one is added it must call `SOL.store.wipe()`.
 
 Hooks in existing files: the three EVM provider helpers refuse family chain ids; the storage guard knows Solana key
 shapes and only lets `ncx4:` ciphertext into `one_sol_groups_v1`; `lock-security.js` and the app-open path load,
@@ -53,6 +60,6 @@ their own buffer (`sol-base58.js` does; the selftest has a regression for it).
 
 ## Not done yet (from the brief, section 10)
 
-P1 wallet import / create / list screens and auto-derive for existing phrase groups; P2 home and balances; P3 send;
+P1 Solana wallet picker integration beyond the group list (chain pill, "not in this wallet" hints, selection UI) belongs with P2 home; P2 home and balances; P3 send;
 P4 swap (Jupiter); P5 bridge (LI.FI); P6 dApp browser; P7 WalletConnect; P8 polish. Nothing in P0 was tested against a
 real Solana RPC node or on a device (the build sandbox cannot reach them).

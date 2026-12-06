@@ -37,11 +37,20 @@ function wgSaveCreatedGroup() {
     .filter(w => isValidPrivateKey(w.privateKey))
     .map(w => w.mnemonic || '');
 
+  // Create = every family: the Solana wallets (same phrases) are saved together with the EVM group, or neither is
+  const _finishCreate = function () {
+    _wgCreatedWallets = [];
+    document.getElementById('wg-create-overlay')?.classList.remove('open');
+    haptic();
+  };
+  try {
+    if (!wgEditingId && window.SOL && SOL.ui && typeof SOL.ui.createdLinkedSave === 'function' &&
+        SOL.ui.createdLinkedSave(name, mnemonics, function () { return _doSaveWalletGroup(name, validKeys, 'created', mnemonics); }, _finishCreate)) return;
+  } catch (_) {}
+
   const saved = _doSaveWalletGroup(name, validKeys, 'created', mnemonics);
   if (!saved) return; // duplicate name or other error — keep overlay open
-  _wgCreatedWallets = [];
-  document.getElementById('wg-create-overlay')?.classList.remove('open');
-  haptic();
+  _finishCreate();
 }
 
 // ── Step-2: Open/Close Key Input UI ──
@@ -76,6 +85,7 @@ function openWgKeyInputUI() {
   if (toEl) toEl.value = '0';
   const _wgSB1 = document.getElementById('wg-save-btn');
   if (_wgSB1) { _wgSB1.style.opacity = '0.5'; _wgSB1.style.pointerEvents = 'none'; }
+  try { if (window.SOL && SOL.ui && SOL.ui.onImportOpen) SOL.ui.onImportOpen(); } catch (_) {}
   _wgRenderKeyPreview();
   _wgUpdateSaveBtn();
   document.getElementById('wg-keyinput-overlay')?.classList.add('open');
@@ -133,6 +143,7 @@ function _wgAnalyzeKeys() {
 
 // Summary dots + a short preview (first 3 wallets, first invalid line) under the key box
 function _wgRenderKeyPreview() {
+  if (window.SOL && SOL.ui && SOL.ui.keyFamilyIsSol && SOL.ui.keyFamilyIsSol()) { SOL.ui.renderKeyPreview(); return; }
   const sumEl = document.getElementById('wg-key-summary');
   const wrap  = document.getElementById('wg-key-preview-wrap');
   const box   = document.getElementById('wg-key-preview');
@@ -224,7 +235,7 @@ function _wgUpdateSaveBtn() {
   let canSave = false;
   let count = 0;
   if (_wgActiveTab === 'pk') {
-    count = _wgAnalyzeKeys().unique.length;
+    count = (window.SOL && SOL.ui && SOL.ui.keyFamilyIsSol && SOL.ui.keyFamilyIsSol()) ? SOL.ui.keyCount() : _wgAnalyzeKeys().unique.length;
     canSave = count > 0 && nameVal.length > 0;
   } else {
     count = _wgDerivedKeys.length;
@@ -402,6 +413,9 @@ function saveWalletGroup() {
 
   let validKeys = [];
 
+  // Key import for the Solana family (the key tab's family selector): Solana store only
+  if (_wgActiveTab === 'pk' && window.SOL && SOL.ui && SOL.ui.keyFamilyIsSol && SOL.ui.keyFamilyIsSol()) { SOL.ui.saveKeys(name); return; }
+
   if (_wgActiveTab === 'pk') {
     const ta = document.getElementById('wg-key-textarea');
     const raw = (ta?.value || '');
@@ -426,6 +440,12 @@ function saveWalletGroup() {
   }
 
   if (validKeys.length === 0) return;
+
+  // Phrase import = every family: Solana wallets from the same phrases, saved together with the EVM group
+  try {
+    if (_wgActiveTab !== 'pk' && !wgEditingId && window.SOL && SOL.ui && typeof SOL.ui.phraseLinkedSave === 'function' &&
+        SOL.ui.phraseLinkedSave(name, function () { return _doSaveWalletGroup(name, validKeys); })) return;
+  } catch (_) {}
 
   _doSaveWalletGroup(name, validKeys);
 }
@@ -513,7 +533,7 @@ function _doSaveWalletGroup(name, validKeys, source, mnemonics) {
   if (typeof _wgRefreshModalGroupList === 'function') _wgRefreshModalGroupList();
   if (source !== 'created') showToast(name + ' saved (' + validKeys.length + ' key' + (validKeys.length !== 1 ? 's' : '') + ')', 'check_circle');
   haptic();
-  return true;
+  return newGroup.id; // truthy like before; the Solana linked save needs the id
 }
 
 function removeWalletGroup(id) {

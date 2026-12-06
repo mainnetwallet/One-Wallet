@@ -21,6 +21,7 @@ async function openWgDetailUI(groupId) {
   overlay.classList.add('open');
   overlay.dataset.groupId = groupId;
   haptic && haptic();
+  try { if (window.SOL && SOL.ui && SOL.ui.onEvmDetailOpened) SOL.ui.onEvmDetailOpened(groupId); } catch (_) {}
 
   // Derive addresses in chunks to avoid UI freeze
   const CHUNK = 10;
