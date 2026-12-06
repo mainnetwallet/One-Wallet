@@ -594,6 +594,192 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       const uiSrc = rd('scripts/features/solana/sol-wallets-ui.js'); eq((uiSrc.match(/reveal(Secret|Phrase)\(/g) || []).length, 2, 'secrets leave the store in exactly one place (export)'); }
     await S.wipe(); OneCrypto.setSecret('one:master:test-A'); delete global.document; }
 
+  // ══ P2 Home: tokens, prices, Home list (sol-tokens.js / sol-prices.js / sol-home.js, mini DOM, mocked RPC + prices) ══
+  { const S2 = SOL.store;
+    OneCrypto.setSecret('one:master:test-H'); await S2.wipe(); eq(await S2.loadAsync(), true);
+    for (const f of ['sol-tokens.js', 'sol-prices.js']) load('scripts/features/solana/' + f);
+    const T = SOL.tokens, P = SOL.prices, tokens = (...a) => a;
+    const randAddr = () => new solanaWeb3.Keypair().publicKey.toBase58();
+    const acct = (mint, amount, decimals, state) => ({ account: { data: { parsed: { info: { mint, state: state || 'initialized', tokenAmount: { amount, decimals, uiAmountString: '' } } } } } });
+
+    // ── tokens: normalise, sum per mint, skip malformed, rows ──
+    const USDC = SOL.MINTS.usdc, UNK = randAddr(), BAD = 'not-an-address';
+    { const by = T.normalizeAccounts([acct(USDC, '1500000', 6), acct(USDC, '500000', 6), acct(UNK, '7', 0, 'frozen'), acct(BAD, '1', 0), acct(USDC, '12x', 6), acct(USDC, '1', 99), null, {}], SOL.PROGRAMS.token);
+      eq(Object.keys(by).sort(), [USDC, UNK].sort()); eq(by[USDC].amountRaw, 2000000n); eq(by[USDC].accounts, 2); eq(by[UNK].frozen, true);
+      const t22 = T.normalizeAccounts([acct(UNK, '3', 0)], SOL.PROGRAMS.token2022, by); eq(t22[UNK].amountRaw, 10n); eq(t22[UNK].accounts, 2);
+      const rows = T.buildRows(by); const rUsdc = rows.find(r => r.mint === USDC), rUnk = rows.find(r => r.mint === UNK);
+      eq([rUsdc.ui, rUsdc.decimals, rUsdc.symbol, rUsdc.isDefault], ['2', 6, 'USDC', true]); eq([rUnk.unknown, rUnk.ui], [true, '10']);
+      for (const d of T.DEFAULTS) assert.ok(rows.some(r => r.mint === d.mint), 'default token always listed: ' + d.symbol);
+      eq(rows.find(r => r.symbol === 'JUP').amountRaw, 0n);
+      assert.ok(!T.buildRows(T.normalizeAccounts([acct(randAddr(), '0', 6)], SOL.PROGRAMS.token)).some(r => r.unknown), 'empty account of an unknown token is not listed'); }
+    eq(T.cleanText('<img src=x onerror=1>Ev\u202Eil\u200b\n  name', 20), 'img src=x onerror=1E'); assert.ok(!/[<>]/.test(T.cleanText('<b>x</b>')));
+
+    // ── tokens: fetchAccounts partial / failure ──
+    { const rpc = SOL.rpc, orig = rpc.getTokenAccountsByOwner;
+      rpc.getTokenAccountsByOwner = async (o, p) => { if (p === SOL.PROGRAMS.token2022) throw new Error('boom'); return [acct(USDC, '5', 6)]; };
+      const r = await T.fetchAccounts(A0); eq(r.partial, true); eq(r.byMint[USDC].amountRaw, 5n);
+      rpc.getTokenAccountsByOwner = async () => { throw new Error('down'); }; await rejects(T.fetchAccounts(A0), undefined, 'both programs failing rejects');
+      rpc.getTokenAccountsByOwner = orig; }
+
+    // ── tokens: add / remove by mint (account checked on chain) ──
+    { const rpc = SOL.rpc, orig = rpc.getAccountInfo, M1 = randAddr(), M2 = randAddr();
+      let seen = null;
+      rpc.getAccountInfo = async (a, o) => { seen = [a, o]; if (a === M1) return { owner: SOL.PROGRAMS.token2022, data: { parsed: { type: 'mint', info: { decimals: 9 } } } }; if (a === M2) return { owner: SOL.PROGRAMS.system, data: { parsed: { type: 'mint', info: { decimals: 9 } } } }; return null; };
+      await rejects(T.addMint('nope'), 'INVALID'); await rejects(T.addMint(SOL.MINTS.wsol), 'INVALID'); await rejects(T.addMint(USDC), 'INVALID', 'default token'); await rejects(T.addMint(M2), 'NOT_A_MINT'); await rejects(T.addMint(randAddr()), 'NOT_A_MINT', 'unknown account');
+      eq(await T.addMint(' ' + M1 + ' '), { mint: M1, program: SOL.PROGRAMS.token2022, decimals: 9 }); eq(seen[1], { encoding: 'jsonParsed' });
+      eq(T.userMints().length, 1); assert.ok(T.isUserMint(M1)); eq((await T.addMint(M1)).mint, M1); eq(T.userMints().length, 1, 'adding twice keeps one');
+      const row = T.buildRows(Object.create(null)).find(r => r.mint === M1); eq([row.isUser, row.decimals, row.ui], [true, 9, '0']);
+      backing[T.USER_KEY] = JSON.stringify([{ mint: M1, program: SOL.PROGRAMS.token2022, decimals: 9 }, { mint: 'x', program: SOL.PROGRAMS.token, decimals: 1 }, { mint: M2, program: 'evil', decimals: 1 }, { mint: randAddr(), program: SOL.PROGRAMS.token, decimals: 99 }]);
+      eq(T.userMints().length, 1, 'corrupt entries dropped'); eq(T.removeMint(M1), true); eq(T.removeMint(M1), false); eq(T.userMints(), []);
+      rpc.getAccountInfo = orig; }
+
+    // ── prices: parsers, sources, validation, stale snapshot ──
+    { const W = SOL.MINTS.wsol, Q = randAddr();
+      eq(JSON.parse(JSON.stringify(P.parseJupiter({ [W]: { usdPrice: 150.5, priceChange24h: 2 }, [USDC]: { usdPrice: 'x' }, [Q]: { usdPrice: -1 } }, [W, USDC, Q]))), { [W]: { usd: 150.5, change24h: 2, src: 'jupiter' } });
+      for (const bad of [0, -3, NaN, Infinity, 1e12, null, '0']) eq(Object.keys(P.parseJupiter({ [W]: { usdPrice: bad } }, [W])), [], 'price ' + bad + ' rejected');
+      const dex = P.parseDex([{ baseToken: { address: Q, name: 'Small', symbol: 'S' }, priceUsd: '1', priceChange: { h24: 1 }, liquidity: { usd: 10 } }, { baseToken: { address: Q, name: 'Big <b>', symbol: 'BIG' }, priceUsd: '2', priceChange: { h24: -4 }, liquidity: { usd: 9000 } },
+        { baseToken: { address: randAddr() }, priceUsd: '5' }, { baseToken: { address: W, name: 'quote only?' }, quoteToken: { address: Q }, priceUsd: '0' }], [Q, W]);
+      eq([dex[Q].usd, dex[Q].change24h, dex[Q].symbol, dex[Q].name], [2, -4, 'BIG', 'Big b']); eq(Object.keys(dex), [Q], 'unrequested mint / zero price ignored');
+      eq(P.parseGecko({ solana: { usd: 140, usd_24h_change: 1.5 } }), { usd: 140, change24h: 1.5, src: 'coingecko' }); eq(P.parseGecko({}), null);
+      let clock = 1000000; const urls = [];
+      P.configure({ now: () => clock, fetchJson: async url => { urls.push(url);
+        if (url.startsWith(P.cfg || 'https://lite-api.jup.ag/')) return { [W]: { usdPrice: 150, priceChange24h: 2.5 }, [USDC]: { usdPrice: 1.0001, priceChange24h: -0.01 } };
+        if (url.startsWith('https://api.dexscreener.com/')) return [{ baseToken: { address: Q, name: 'Quux', symbol: 'QX' }, priceUsd: '0.25', priceChange: { h24: 0 }, liquidity: { usd: 500 } }];
+        throw new Error('unexpected ' + url); } });
+      P._reset(); const r1 = await P.get([USDC, Q]); eq([r1.map[W].usd, r1.map[USDC].usd, r1.map[Q].usd, r1.map[Q].symbol, r1.stale], [150, 1.0001, 0.25, 'QX', false]);
+      const n1 = urls.length; await P.get([USDC, Q]); eq(urls.length, n1, 'fresh cache: no network'); assert.ok(JSON.parse(backing.one_sol_prices_v1).p[W].usd === 150, 'snapshot saved');
+      clock += P.TTL_MS + 1;
+      P.configure({ fetchJson: async () => { throw new Error('offline'); } });
+      const r2 = await P.get([USDC, Q]); eq([r2.stale, r2.failed, r2.map[W].usd], [true, true, 150], 'all sources down: old snapshot, flagged stale, nothing invented');
+      P._reset(); const c = P.cached(); eq([c.stale, c.map[W].usd], [true, 150], 'cached() reads the snapshot after a restart');
+      const geckoOnly = []; P.configure({ fetchJson: async url => { geckoOnly.push(url); if (url.includes('coingecko')) return { solana: { usd: 133, usd_24h_change: -1 } }; throw new Error('x'); } });
+      P._reset(); delete backing.one_sol_prices_v1; const r3 = await P.get([]); eq([r3.map[W].usd, r3.map[W].src], [133, 'coingecko']);
+      P.configure({ fetchJson: async () => { throw new Error('offline'); } }); P._reset(); delete backing.one_sol_prices_v1; const r4 = await P.get([USDC]); eq([Object.keys(r4.map).length, r4.failed], [0, true], 'nothing known, nothing shown'); }
+
+    // ── Home: mini DOM ──
+    const htmlSets = [], bodyTexts = [];
+    class N { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this._on = {}; this.title = ''; this.value = ''; }
+      get firstChild() { return this.children[0] || null; }
+      get previousSibling() { if (!this.parentNode) return null; const a = this.parentNode.children, i = a.indexOf(this); return i > 0 ? a[i - 1] : null; }
+      get nextSibling() { if (!this.parentNode) return null; const a = this.parentNode.children, i = a.indexOf(this); return a[i + 1] || null; }
+      get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+      set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
+      get innerHTML() { return ''; }
+      set innerHTML(v) { if (String(v) !== '') htmlSets.push(String(v)); this.children.forEach(c => { c.parentNode = null; }); this.children = []; this._text = ''; }
+      appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
+      insertBefore(c, ref) { if (c.parentNode) c.remove(); c.parentNode = this; const i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); return c; }
+      remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
+      get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
+      setAttribute() {} addEventListener(ev, fn) { (this._on[ev] = this._on[ev] || []).push(fn); }
+      _is(sel) { return sel[0] === '.' ? this.className.split(/\s+/).includes(sel.slice(1)) : sel[0] === '#' ? this.id === sel.slice(1) : false; }
+      querySelectorAll(sel) { const out = []; const walk = n => n.children.forEach(c => { if (c._is(sel)) out.push(c); walk(c); }); walk(this); return out; }
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; } }
+    global.Image = class extends N { constructor() { super('img'); } };
+    const body = new N('body'), mkStatic = id => { const n = new N('div'); n.id = id; body.appendChild(n); return n; };
+    const list = mkStatic('token-list'), ovPick = mkStatic('sol-wpick-overlay'), pickList = mkStatic('sol-wpick-list'), pickFilter = mkStatic('sol-wpick-filter'), ovTm = mkStatic('sol-tm-overlay'), tmInput = mkStatic('sol-tm-input'), tmMsg = mkStatic('sol-tm-msg'), tmList = mkStatic('sol-tm-list');
+    const byId = (n, id) => { if (n.id === id) return n; for (const c of n.children) { const r = byId(c, id); if (r) return r; } return null; };
+    global.document = { getElementById: id => byId(body, id), createElement: t => new N(t), addEventListener() {}, readyState: 'complete' };
+    vm.runInThisContext('var activeHomeChainId = ' + SOL.CHAIN_ID + '; var _portfolioTotalUsd = 0; var _portfolioLastDisplayed = "x"; var _loadTokensSession = 5; var _totals = []; function updatePortfolioTotal() { _totals.push(_portfolioTotalUsd); }');
+    const toasts2 = []; global.showToast = m => { toasts2.push(String(m)); }; global.haptic = () => {};
+    const copied2 = []; Object.defineProperty(global, 'navigator', { value: { clipboard: { writeText: t => { copied2.push(t); return Promise.resolve(); } } }, configurable: true, writable: true });
+    let recv = null; SOL.ui = SOL.ui || {}; SOL.ui.openReceive = (a, n) => { recv = [a, n]; }; let sheetAnswer = { ok: true }; SOL.ui.sheet = async () => sheetAnswer;
+    load('scripts/features/solana/sol-home.js'); const H = SOL.home; assert.ok(H && H.load);
+    const settle2 = () => new Promise(r => setTimeout(r, 30));
+
+    // no wallet yet: empty state, total 0, nothing else painted
+    eq(H.isActive(), true); await H.load(5); assert.ok(list.querySelector('.sol-home-empty')); assert.ok(/No Solana wallet yet/.test(list.textContent)); eq(_totals[_totals.length - 1], 0); eq(list.querySelectorAll('.token-card').length, 0);
+
+    const g = await S2.addGroup(spec('SolHome')); const addrs = S2.getGroup(g.id).wallets.map(w => w.address);
+    const rpc = SOL.rpc, orig = { b: rpc.getBalance, t: rpc.getTokenAccountsByOwner }; let rpcCalls = 0;
+    const SCAM = randAddr();
+    const lam = { [addrs[0]]: 2500000000n, [addrs[1]]: 1000000000n, [addrs[2]]: 0n };
+    rpc.getBalance = async a => { rpcCalls++; await new Promise(r => setTimeout(r, a === addrs[0] ? 40 : 1)); return lam[a]; };
+    rpc.getTokenAccountsByOwner = async (a, p) => { rpcCalls++; if (p !== SOL.PROGRAMS.token) return []; return a === addrs[0] ? [acct(USDC, '1500000', 6), acct(USDC, '500000', 6), acct(SCAM, '100', 0)] : []; };
+    let dexAnswer = [];
+    P.configure({ now: null, fetchJson: async url => url.startsWith('https://lite-api.jup.ag/') ? { [SOL.MINTS.wsol]: { usdPrice: 150, priceChange24h: 2.5 }, [USDC]: { usdPrice: 1.0001, priceChange24h: -0.01 } } : dexAnswer }); P._reset(); delete backing.one_sol_prices_v1;
+
+    // first paint: selection defaults to the first wallet, SOL + USDC with USD values, spam hidden, total set
+    await H.load(5);
+    { const sel = S2.getSelected(); eq(sel.address, addrs[0]);
+      const head = list.firstChild; assert.ok(head.className.includes('sol-home-head')); eq(head.querySelector('.sol-hh-name').textContent, 'SolHome · first'); eq(head.querySelector('.sol-hh-addr').textContent, addrs[0].slice(0, 5) + '…' + addrs[0].slice(-5));
+      const cards = list.querySelectorAll('.token-card'); eq(cards[0].id, 'token-card-sol-native'); eq(cards[1].id, 'token-card-sol-' + USDC);
+      eq(cards.map(c => c.id).sort(), ['native', USDC, ...T.DEFAULTS.filter(d => d.mint !== USDC).map(d => d.mint)].map(k => 'token-card-sol-' + k).sort(), 'SOL + defaults, no spam');
+      eq([cards[0].querySelector('.token-amount').textContent, cards[0].querySelector('.token-usd').textContent, cards[0].querySelector('.tlp-price').textContent, cards[0].querySelector('.tlp-change').textContent], ['2.5', '$375.00', '$150.00', '+2.50%']);
+      eq([cards[1].querySelector('.token-amount').textContent, cards[1].querySelector('.token-usd').textContent], ['2', '$2.00']);
+      eq(cards[2].querySelector('.token-amount').textContent, '0'); eq(cards[2].querySelector('.token-usd').textContent, '');
+      assert.ok(cards.every(c => c.dataset.sol === '1' && /^\d/.test(c.dataset.usdValue)));
+      eq(Math.round(_totals[_totals.length - 1] * 10000) / 10000, 377.0002); eq(list.dataset.solFamily, '1'); eq(list.dataset.nxWallet, 'sol:' + addrs[0].slice(-8));
+      assert.ok(/1 unrecognised token hidden/.test(list.querySelector('.sol-home-note').textContent)); eq(list.lastChild_ || list.children[list.children.length - 1], list.querySelector('.sol-home-note'), 'note stays last'); }
+    // same data again: nodes are reused, not rebuilt
+    { const before = list.querySelectorAll('.token-card'); await H.load(5); const after = list.querySelectorAll('.token-card'); assert.ok(before.every((c, i) => after[i] === c), 'cards updated in place'); }
+    // an unknown token with a known price is shown; its name is untrusted text and carries no markup
+    dexAnswer = [{ baseToken: { address: SCAM, name: '<img src=x onerror=alert(1)>Evil', symbol: '<b>X</b>' }, priceUsd: '0.5', priceChange: { h24: 0 }, liquidity: { usd: 1000 } }]; P._reset();
+    await H.load(5);
+    { const c = list.querySelector('#token-card-sol-' + SCAM); assert.ok(c, 'priced unknown token shown'); eq(c.querySelector('.token-usd').textContent, '$50.00'); assert.ok(!/[<>]/.test(list.textContent), 'no markup characters in any text'); assert.ok(!list.querySelector('.sol-home-note')); }
+    eq(htmlSets, [], 'no card / note / row was ever written with innerHTML');
+    dexAnswer = []; P._reset();
+    // tapping the icon copies the mint (native: the wallet address)
+    { list.querySelector('#token-card-sol-' + USDC).querySelector('.token-icon').onclick({ stopPropagation() {} }); list.querySelector('#token-card-sol-native').querySelector('.token-icon').onclick({ stopPropagation() {} }); await settle2(); eq(copied2, [USDC, addrs[0]]); assert.ok(/Token address copied/.test(toasts2[toasts2.length - 2])); }
+    // head: copy + receive buttons
+    { const head = list.firstChild; head.children[2].onclick({ stopPropagation() {} }); await settle2(); eq(copied2[2], addrs[0]); head.children[3].onclick({ stopPropagation() {} }); eq(recv, [addrs[0], 'SolHome · first']); }
+    // RPC down: saved balances stay, with a retry note; nothing is blanked
+    { rpc.getBalance = async () => { throw new Error('down'); }; rpc.getTokenAccountsByOwner = async () => { throw new Error('down'); };
+      await H.load(5); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '2.5'); assert.ok(/saved balances/.test(list.querySelector('.sol-home-note').textContent)); }
+    // one token program failing: balances kept, "some tokens may be missing", cache not overwritten by the partial list
+    { rpc.getBalance = async () => 3000000000n; rpc.getTokenAccountsByOwner = async (a, p) => { if (p === SOL.PROGRAMS.token2022) throw new Error('x'); return [acct(USDC, '1000000', 6)]; };
+      const cacheBefore = backing.one_sol_home_cache_v1; await H.load(5); assert.ok(/may be missing/.test(list.querySelector('.sol-home-note').textContent)); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '3'); eq(backing.one_sol_home_cache_v1, cacheBefore, 'partial result not cached'); }
+    // fresh wallet with no cache and RPC down: error note, not an invented balance
+    { await S2.setSelected(g.id, 2); localStorage.removeItem('one_sol_home_cache_v1'); rpc.getBalance = async () => { throw new Error('down'); }; rpc.getTokenAccountsByOwner = async () => { throw new Error('down'); };
+      await H.load(5); assert.ok(/Couldn.t load Solana balances/.test(list.querySelector('.sol-home-note').textContent)); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '—'); }
+    // restore real mocks; two overlapping loads for two wallets: the newer one wins
+    rpc.getBalance = async a => { await new Promise(r => setTimeout(r, a === addrs[0] ? 60 : 1)); return lam[a]; }; rpc.getTokenAccountsByOwner = async () => [];
+    { S2.setSelected(g.id, 0); const slow = H.load(5); await new Promise(r => setTimeout(r, 5)); S2.setSelected(g.id, 1); const fast = H.load(5); await Promise.all([slow, fast]);
+      eq(list.firstChild.querySelector('.sol-hh-addr').textContent, addrs[1].slice(0, 5) + '…' + addrs[1].slice(-5)); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'stale load did not repaint'); }
+    // a stale EVM session id aborts the paint: the saved balance stays, the freshly fetched one is dropped
+    { vm.runInThisContext('_loadTokensSession = 99'); S2.setSelected(g.id, 1); rpc.getBalance = async () => 9000000000n; await H.load(5);
+      eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'cache paints, fetched data of a stale session is dropped'); vm.runInThisContext('_loadTokensSession = 5');
+      await H.load(5); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '9', 'current session paints the fetched balance'); rpc.getBalance = async a => lam[a]; }
+    // inactive chain: refresh does nothing
+    { vm.runInThisContext('activeHomeChainId = 1'); const n = rpcCalls; await H.refresh(true); eq(rpcCalls, n); eq(H.isActive(), false); vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID); }
+
+    // wallet picker
+    { H.openPicker(); assert.ok(ovPick.classList.contains('open')); eq(pickList.children.length, 4, 'group title + 3 wallets'); assert.ok(pickList.children[0].textContent.includes('SolHome'));
+      eq(pickList.querySelectorAll('.sol-wp-row').filter(r => r.className.includes(' on')).length, 1);
+      H.setPickFilter(addrs[2].slice(0, 8)); eq(pickList.querySelectorAll('.sol-wp-row').length, 1); H.setPickFilter('zzzzzz'); assert.ok(/No wallet matches/.test(pickList.textContent)); H.setPickFilter('');
+      pickList.querySelectorAll('.sol-wp-row')[2].onclick(); eq(S2.getSelected().address, addrs[2]); assert.ok(!ovPick.classList.contains('open')); H.closePicker(); }
+
+    // token manager: add by mint (checked on chain), error messages, remove, count
+    { const orig2 = rpc.getAccountInfo, NEW = randAddr(); rpc.getAccountInfo = async a => a === NEW ? { owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 6 } } } } : null;
+      H.openManage(); assert.ok(ovTm.classList.contains('open')); assert.ok(/No added tokens/.test(tmList.textContent)); eq(H.tokenCount(), 5);
+      tmInput.value = ''; await H.addFromInput(); eq(tmMsg.textContent, 'Paste a token mint address');
+      tmInput.value = 'garbage'; await H.addFromInput(); eq(tmMsg.textContent, 'Not a valid Solana address'); eq(tmMsg.style.color, 'var(--accent-red)');
+      tmInput.value = randAddr(); await H.addFromInput(); eq(tmMsg.textContent, 'This address is not a token mint');
+      tmInput.value = NEW; await H.addFromInput(); eq(tmMsg.textContent, 'Token added'); eq(tmInput.value, ''); eq(tmList.querySelectorAll('.sol-wp-row').length, 1); eq(H.tokenCount(), 6);
+      tmList.querySelectorAll('.sol-wp-row')[0].children[1].onclick(); eq(T.userMints(), []); assert.ok(/No added tokens/.test(tmList.textContent)); H.closeManage(); assert.ok(!ovTm.classList.contains('open'));
+      // a user-added token can be removed from the list with a confirm; defaults cannot
+      await T.addMint(NEW); await H.load(5); const cardEl = list.querySelector('#token-card-sol-' + NEW); assert.ok(cardEl, 'added token listed'); cardEl._on.contextmenu[0]({ preventDefault() {} }); await settle2(); eq(T.userMints(), [], 'confirmed removal');
+      list.querySelector('#token-card-sol-' + USDC)._on.contextmenu[0]({ preventDefault() {} }); await settle2(); assert.ok(/can.t be removed/.test(toasts2[toasts2.length - 1])); rpc.getAccountInfo = orig2; }
+
+    // wallets removed: back to the empty state
+    await S2.wipe(); await H.load(5); assert.ok(list.querySelector('.sol-home-empty')); eq(list.querySelectorAll('.token-card').length, 0);
+    rpc.getBalance = orig.b; rpc.getTokenAccountsByOwner = orig.t; P.configure({ fetchJson: null, now: null });
+
+    // wiring: hooks in the EVM files, one reference each in the index, markup-free rendering
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), A = 'scripts/features/wallet/app-main/', idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8');
+      const part3 = rd(A + 'price-cache-rpc-fallback-and-token-loading-part3.js'); assert.ok(part3.indexOf('SOL.home.load(_mySession)') > 0 && part3.indexOf('SOL.home.load(_mySession)') < part3.indexOf('NO WALLET GUARD'), 'Solana branch runs before the EVM wallet guard');
+      assert.ok(/dataset\.solFamily === '1'/.test(part3), 'leaving Solana wipes its cards');
+      const bar = rd(A + 'home-chain-bar-and-boot.js'); assert.ok(bar.includes('SOL.CHAIN_ID && !SOL.family') && bar.includes('? SOL.CHAIN'), 'setActiveChain knows Solana');
+      const pick = rd(A + 'home-chain-picker-and-custom-chain.js'); assert.ok(pick.includes('SOL.CHAIN') && pick.includes('SOL.home.tokenCount()') && pick.includes("chain.family === 'svm'"));
+      assert.ok(rd(A + 'portfolio-total-and-token-refresh-part1.js').includes('SOL.home.refresh(false)')); assert.ok(rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'));
+      assert.ok(rd(A + 'token-chain-picker-and-send-selected-box-part2.js').includes('SOL.home.isActive()'), 'Send is guarded until P3');
+      const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && guard.includes('SOL.home.openManage()'));
+      assert.ok(rd('scripts/features/wallet/tokens/token-cache-storage.js').includes('!c.dataset.sol'), 'Solana cards are never snapshotted as EVM cards');
+      assert.ok(rd('scripts/features/wallet/tokens/token-list-restore.js').includes('SOL.CHAIN_ID') && rd('scripts/features/wallet/tokens/early-token-render.js').includes('1151111081099710'), 'EVM cache never paints over the Solana list');
+      for (const re of [/sol-tokens\.js/g, /sol-prices\.js/g, /sol-home\.js/g, /styles\/features\/solana\/sol-home\.css/g, /partials\/solana\/sol-home-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
+      for (const f of ['sol-home.js', 'sol-tokens.js', 'sol-prices.js']) for (const m of rd('scripts/features/solana/' + f).matchAll(/innerHTML\s*=\s*([^;]+);/g)) eq(m[1].trim(), "''", f + ' only clears with innerHTML');
+      assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(rd('scripts/features/solana/sol-home.js')), 'Home never calls a secret-reading API'); }
+    delete global.document; delete global.Image; OneCrypto.setSecret('one:master:test-A'); }
+
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');

@@ -380,4 +380,5 @@
   SOL.ui.renameGroup = renameGroup; SOL.ui.deleteGroup = deleteGroup;
   SOL.ui.openReceive = openReceive; SOL.ui.closeReceive = closeReceive; SOL.ui.copyReceive = copyReceive;
   SOL.ui.sheetOk = sheetOk; SOL.ui.sheetCancel = sheetCancel;
+  SOL.ui.sheet = sheet;
 })();

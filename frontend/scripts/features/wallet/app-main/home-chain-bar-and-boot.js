@@ -34,6 +34,8 @@ function _swSyncChainBar(chainId, chain) {
 }
 
 function setActiveChain(chainId) {
+  // Solana is a chain family, not an EVM chain: with the family switched off a saved Solana pill falls back to All networks
+  if (chainId !== null && window.SOL && Number(chainId) === SOL.CHAIN_ID && !SOL.family) chainId = null;
   const _prevChainId = activeHomeChainId;
   activeHomeChainId = chainId;
   try { localStorage.setItem(HCP_ACTIVE_KEY, chainId === null ? 'null' : String(chainId)); } catch {}
@@ -48,7 +50,9 @@ function setActiveChain(chainId) {
   }
 
   // Update button
-  const chain = getAllChains().find(c => c.chainId === chainId) || BUILTIN_CHAINS[0];
+  const chain = (window.SOL && SOL.family && chainId === SOL.CHAIN_ID)
+    ? SOL.CHAIN
+    : (getAllChains().find(c => c.chainId === chainId) || BUILTIN_CHAINS[0]);
   const emojiEl = document.getElementById('home-chain-emoji');
   if (emojiEl) {
     if (chain.logoURI) {

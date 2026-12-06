@@ -5,6 +5,8 @@
 
   function _earlyLoad() {
     try {
+      // Solana pill saved as the active chain: do not paint EVM cards at boot
+      try { if (localStorage.getItem('one_active_chain') === '1151111081099710') return null; } catch(e) {}
       // ── GUARD: No wallet selected → never show cached tokens ──
       var wk = null;
       try { wk = _oneGetSelectedKey(); } catch(e) {}

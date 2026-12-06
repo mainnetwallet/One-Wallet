@@ -1,0 +1,25 @@
+<!-- ══════ SOLANA HOME: wallet picker + token manager (add a token by its mint address) ══════ -->
+<div class="send-overlay sol-ov sol-sheet-ov" id="sol-wpick-overlay" style="z-index:830;" onclick="if(event.target===this)SOL.home.closePicker()">
+  <div class="sol-sheet" data-no-swipe="1" style="max-height:78vh;">
+    <div class="sol-sheet-title">Solana wallet</div>
+    <input type="text" id="sol-wpick-filter" class="send-input" placeholder="Search name or address" autocomplete="off" spellcheck="false" oninput="SOL.home.setPickFilter(this.value)" />
+    <div id="sol-wpick-list" class="sol-wp-list"></div>
+    <div class="sol-sheet-btns">
+      <button type="button" class="sol-act" onclick="SOL.home.closePicker()">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="send-overlay sol-ov sol-sheet-ov" id="sol-tm-overlay" style="z-index:830;" onclick="if(event.target===this)SOL.home.closeManage()">
+  <div class="sol-sheet" data-no-swipe="1" style="max-height:78vh;">
+    <div class="sol-sheet-title">Solana tokens</div>
+    <div class="sol-sheet-text">Add a token by its mint address. Tokens you hold that are not on the list and have no known price stay hidden.</div>
+    <input type="text" id="sol-tm-input" class="send-input" placeholder="Token mint address" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter')SOL.home.addFromInput()" />
+    <div id="sol-tm-msg" class="sol-sheet-text"></div>
+    <div id="sol-tm-list" class="sol-wp-list"></div>
+    <div class="sol-sheet-btns">
+      <button type="button" class="sol-act" onclick="SOL.home.closeManage()">Close</button>
+      <button type="button" class="sol-act primary" onclick="SOL.home.addFromInput()">Add token</button>
+    </div>
+  </div>
+</div>

@@ -5,6 +5,8 @@ __NX._restoreTokenList = _restoreTokenList;
   function _restoreTokenList(list) {
     var tokenListEl = document.getElementById('token-list');
     if (!tokenListEl || !list || !list.length) return false;
+    // Solana pill: the EVM cache must never paint EVM cards over the Solana list
+    try { if (window.SOL && typeof activeHomeChainId !== 'undefined' && Number(activeHomeChainId) === SOL.CHAIN_ID) return false; } catch (_) {}
     // ── Anti-flicker: app open calls this several times (homePopulateWallets, homeOnWalletChange,
     // switchPage hook ...). If this wallet's cards are already on screen they are at least as fresh
     // as the snapshot, so don't wipe + rebuild them (that re-created every card and logo each time).

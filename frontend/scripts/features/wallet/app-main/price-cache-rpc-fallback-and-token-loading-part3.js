@@ -6,6 +6,13 @@ async function _loadTokensImpl() {
 
   const list = document.getElementById('token-list');
 
+  // ── Solana family: its own renderer (docs/solana.md); leaving Solana wipes its cards before the EVM path runs ──
+  if (window.SOL && SOL.home && SOL.family && activeHomeChainId === SOL.CHAIN_ID) return SOL.home.load(_mySession);
+  if (list && list.dataset.solFamily === '1') {
+    list.innerHTML = ''; delete list.dataset.solFamily; delete list.dataset.nxWallet;
+    try { _portfolioTotalUsd = 0; _portfolioLastDisplayed = null; } catch (_solE) {}
+  }
+
   // ── NO WALLET GUARD: if no wallet is selected, clear balance and show empty state ──
   const _currentWalletKey = (function() {
     try { return _oneGetSelectedKey(); } catch { return null; }

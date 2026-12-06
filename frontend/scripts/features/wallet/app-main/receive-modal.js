@@ -5,6 +5,7 @@
 let _receiveQRInstance = null;
 
 function openReceiveModal() {
+  if (window.SOL && SOL.home && SOL.home.isActive()) { SOL.home.openReceive(); return; }
   const groups = loadWalletGroups();
   const noWallet = document.getElementById('receive-no-wallet');
   const section  = document.getElementById('receive-wallet-section');
