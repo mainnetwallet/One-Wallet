@@ -53,6 +53,25 @@
         const originalGetItem = Storage.prototype.getItem;
         
         Storage.prototype.setItem = function(key, value) {
+            // Solana wallet store: only 'ncx4:' ciphertext may ever be written (keys[] and mnemonics[])
+            if (key === 'one_sol_groups_v1') {
+                let solOk = false;
+                try {
+                    const solArr = JSON.parse(String(value));
+                    solOk = Array.isArray(solArr) && solArr.every(function (g) {
+                        return g && typeof g === 'object' &&
+                            (!Array.isArray(g.keys) || g.keys.every(function (k) { return typeof k === 'string' && k.startsWith('ncx4:'); })) &&
+                            (!Array.isArray(g.mnemonics) || g.mnemonics.every(function (m) { return m === '' || (typeof m === 'string' && m.startsWith('ncx4:')); }));
+                    });
+                } catch (e) { solOk = false; }
+                if (!solOk) {
+                    console.warn('🚫 Blocked storage of unencrypted Solana wallet data');
+                    return;
+                }
+                originalSetItem.apply(this, arguments);
+                return;
+            }
+
             // All one_ app-state keys are allowed through — they store JSON, not bare keys
             if (typeof key === 'string' && key.startsWith('one_')) {
                 originalSetItem.apply(this, arguments);
@@ -82,7 +101,9 @@
 
             // For any other key: block bare private keys or bare mnemonics only
             const strVal = String(value).trim();
-            const looksLikePrivateKey = /^(0x)?[a-f0-9]{64}$/i.test(strVal);
+            const looksLikePrivateKey = /^(0x)?[a-f0-9]{64}$/i.test(strVal)
+                || /^[1-9A-HJ-NP-Za-km-z]{86,90}$/.test(strVal)                     // base58 Solana secret key (64 bytes)
+                || /^\[\s*(\d{1,3}\s*,\s*){63}\d{1,3}\s*\]$/.test(strVal);           // Solana CLI id.json byte array
             const looksLikeMnemonic   = /^(\w+\s+){11,23}\w+$/.test(strVal);
             if (looksLikePrivateKey || looksLikeMnemonic) {
                 console.warn('🚫 Blocked storage of sensitive data:', key);
@@ -124,7 +145,9 @@
                     // Only remove if the value is a bare private key or mnemonic
                     const value = originalGetItem.call(localStorage, key);
                     const strVal = String(value || '').trim();
-                    const isBareKey  = /^(0x)?[a-f0-9]{64}$/i.test(strVal);
+                    const isBareKey  = /^(0x)?[a-f0-9]{64}$/i.test(strVal)
+                        || /^[1-9A-HJ-NP-Za-km-z]{86,90}$/.test(strVal)
+                        || /^\[\s*(\d{1,3}\s*,\s*){63}\d{1,3}\s*\]$/.test(strVal);
                     const isMnemonic = /^(\w+\s+){11,23}\w+$/.test(strVal);
                     if (isBareKey || isMnemonic) {
                         console.warn('🗑️ Cleared sensitive field from storage:', key);

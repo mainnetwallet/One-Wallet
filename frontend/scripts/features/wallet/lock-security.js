@@ -136,7 +136,21 @@ window.oneLock = (function() {
 
   // ── Re-encrypt all wallet groups with the current _unlockSecret ──
   // Must be called AFTER OneCrypto.setSecret() whenever the lock secret changes.
+  // Solana family (features/solana): its own encrypted store follows the same unlock / lock / secret-change
+  // moments. All three are no-ops when the family is absent or switched off, never block, never throw, and
+  // never touch the EVM flow around them.
+  function _solLoad(){
+    try { if(window.SOL && SOL.store && typeof SOL.store.loadAsync==='function') SOL.store.loadAsync().catch(function(){}); } catch(_){}
+  }
+  function _solReEncrypt(){
+    try { if(window.SOL && SOL.store && typeof SOL.store.reencryptAsync==='function') SOL.store.reencryptAsync().catch(function(){}); } catch(_){}
+  }
+  function _solClear(){
+    try { if(window.SOL && SOL.store && typeof SOL.store.clearCache==='function') SOL.store.clearCache(); } catch(_){}
+  }
+
   function _reEncryptWallets(){
+    _solReEncrypt();
     try {
       if(typeof loadWalletGroups!=='function'||typeof saveWalletGroups!=='function') return;
       var cached = (typeof OneCrypto!=='undefined') ? OneCrypto.getPlaintextCache() : null;
@@ -198,6 +212,7 @@ window.oneLock = (function() {
       if(typeof window.silentPriceRefresh==='function') setTimeout(window.silentPriceRefresh, 800);
     }
 
+    _solLoad();
     if(typeof loadWalletGroupsAsync==='function'){
       loadWalletGroupsAsync().then(function(groups){
         // Migration: re-encrypt with master secret if needed
@@ -885,6 +900,7 @@ window.oneLock = (function() {
     _hiddenAt = 0;
     if(away >= RELOCK_AFTER_MS && _isUnlocked && _isEnabled()){
       _isUnlocked = false;
+      _solClear(); // Solana secrets leave memory on re-lock; _hideLockScreen reloads them after unlock
       _checkOnOpen();
     }
   }
@@ -896,6 +912,7 @@ window.oneLock = (function() {
     _updateSetupUI();
     // If no lock is set, populate plaintext cache immediately on boot
     _applySecretIfNoLock();
+    if(!_isEnabled()) _solLoad();
     if(!_isEnabled() && typeof loadWalletGroupsAsync==='function'){
       loadWalletGroupsAsync().then(function(){
         if(typeof _hwRestoreSelection==='function') _hwRestoreSelection();

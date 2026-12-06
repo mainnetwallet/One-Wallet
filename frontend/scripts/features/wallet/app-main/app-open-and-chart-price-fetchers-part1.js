@@ -226,6 +226,8 @@ window.addEventListener('load', () => {
     // ── No lock — hide overlay explicitly (it starts as flex in HTML) ──
     const _ovNoLock = document.getElementById('one-lock-overlay');
     if (_ovNoLock) _ovNoLock.style.display = 'none';
+    // Solana family store (no-op when the family is absent or off)
+    try { if (window.SOL && SOL.store && typeof SOL.store.loadAsync === 'function') SOL.store.loadAsync().catch(function() {}); } catch (_) {}
     // ── FIX: No lock — immediately load wallet groups async so cache is populated ──
     if (typeof loadWalletGroupsAsync === 'function') {
       loadWalletGroupsAsync().then(function() {
