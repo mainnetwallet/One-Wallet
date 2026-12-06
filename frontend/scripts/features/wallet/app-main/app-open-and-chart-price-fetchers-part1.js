@@ -227,7 +227,7 @@ window.addEventListener('load', () => {
     const _ovNoLock = document.getElementById('one-lock-overlay');
     if (_ovNoLock) _ovNoLock.style.display = 'none';
     // Solana family store (no-op when the family is absent or off)
-    try { if (window.SOL && SOL.store && typeof SOL.store.loadAsync === 'function') SOL.store.loadAsync().catch(function() {}); } catch (_) {}
+    try { if (window.SOL && SOL.store && typeof SOL.store.loadAsync === 'function') SOL.store.loadAsync().then(function() { if (SOL.wallets && SOL.wallets.scheduleAutoDerive) SOL.wallets.scheduleAutoDerive(); }).catch(function() {}); } catch (_) {}
     // ── FIX: No lock — immediately load wallet groups async so cache is populated ──
     if (typeof loadWalletGroupsAsync === 'function') {
       loadWalletGroupsAsync().then(function() {

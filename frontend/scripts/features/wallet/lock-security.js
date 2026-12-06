@@ -140,7 +140,7 @@ window.oneLock = (function() {
   // moments. All three are no-ops when the family is absent or switched off, never block, never throw, and
   // never touch the EVM flow around them.
   function _solLoad(){
-    try { if(window.SOL && SOL.store && typeof SOL.store.loadAsync==='function') SOL.store.loadAsync().catch(function(){}); } catch(_){}
+    try { if(window.SOL && SOL.store && typeof SOL.store.loadAsync==='function') SOL.store.loadAsync().then(function(){ if(SOL.wallets && SOL.wallets.scheduleAutoDerive) SOL.wallets.scheduleAutoDerive(); }).catch(function(){}); } catch(_){}
   }
   function _solReEncrypt(){
     try { if(window.SOL && SOL.store && typeof SOL.store.reencryptAsync==='function') SOL.store.reencryptAsync().catch(function(){}); } catch(_){}

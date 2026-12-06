@@ -519,6 +519,8 @@ function _doSaveWalletGroup(name, validKeys, source, mnemonics) {
 function removeWalletGroup(id) {
   const groups = loadWalletGroups().filter(g => g.id !== id);
   saveWalletGroups(groups);
+  // Solana wallets linked to this group go with it (one group = one entry for the user); no-op without them
+  try { if (window.SOL && SOL.wallets && typeof SOL.wallets.removeLinked === 'function') SOL.wallets.removeLinked(id).catch(function () {}); } catch (_) {}
   renderWalletGroupsList();
   renderSwapGroupList();
   // If active group was removed, clear

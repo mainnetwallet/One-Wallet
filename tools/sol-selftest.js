@@ -19,7 +19,7 @@ for (const f of [
   'vendor/ethers.umd.min.js', 'vendor/solana-web3.iife.min.js', 'scripts/features/wallet/app-main/one-crypto.js',
   'scripts/shared/chain-families.js',
   'scripts/features/solana/sol-core.js', 'scripts/features/solana/sol-base58.js', 'scripts/features/solana/sol-derive.js',
-  'scripts/features/solana/sol-rpc.js', 'scripts/features/solana/sol-store.js', 'scripts/features/solana/sol-family.js',
+  'scripts/features/solana/sol-rpc.js', 'scripts/features/solana/sol-store.js', 'scripts/features/solana/sol-wallets.js', 'scripts/features/solana/sol-family.js',
 ]) load(f);
 
 const SOL = global.SOL;
@@ -370,6 +370,98 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     eq(await fns._withRpcFallback(1, async p => p.id + 6), 7); eq((await fns._getProviderWithFallback(1)).id, 1);
     await rejects(fns._withRpcFallback(SOL.CHAIN_ID, async () => 1), null, '_withRpcFallback'); await rejects(fns._getProviderWithFallback(SOL.CHAIN_ID), null, '_getProviderWithFallback');
     const e = await rejects(fns._withRpcFallback(SOL.CHAIN_ID, async () => 1)); assert.ok(/Not an EVM chain/.test(e.message)); }
+
+
+  // ══ wallet management logic (SOL.wallets): parsing, linked save + rollback, auto-derive, picker union ══
+  { const W = SOL.wallets, S = SOL.store;
+    OneCrypto.setSecret('one:master:test-W'); await S.wipe(); eq(await S.loadAsync(), true);
+    const A0 = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk';
+    const P2 = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const kpA = solanaWeb3.Keypair.generate(), kpB = solanaWeb3.Keypair.generate();
+    const secA = SOL.b58.encode(kpA.secretKey);
+
+    // phrase parsing: numbering / symbols ignored, invalid + duplicate lines counted, nothing stored
+    { const r = W.parsePhrases('1. ' + PHRASE + '\n\n  ' + PHRASE.toUpperCase() + '  \nnot a real phrase at all really nope no way\n2) ' + P2);
+      eq(r.phrases, [PHRASE, P2]); eq(r.invalid, [4]); eq(r.duplicates, 1); assert.ok(!r.empty);
+      assert.ok(W.parsePhrases('  \n\n').empty); eq(W.parsePhrases('').phrases, []); }
+    // key parsing: base58 secret, 32-byte seed, JSON byte array; bad / duplicate lines
+    { const r = W.parseKeys(secA + '\n' + JSON.stringify(Array.from(kpB.secretKey)) + '\n' + SOL.b58.encode(kpA.secretKey.slice(0, 32)) + '\nnot-a-key\n' + secA);
+      eq(r.addresses, [kpA.publicKey.toBase58(), kpB.publicKey.toBase58()]); eq(r.invalid, [4]); eq(r.duplicates, 2); eq(r.keys[0], secA);
+      eq(W.parseKeys('0x' + '11'.repeat(32)).invalid, [1], 'an EVM key never parses as Solana'); }
+
+    // preview shows addresses only; vector: first address of the test phrase
+    eq(W.previewPhrase(PHRASE, 0, 2).map(x => x.index), [0, 1]); eq(W.previewPhrase(PHRASE, 0, 1)[0].address, A0);
+    assert.ok(!JSON.stringify(W.previewPhrase(PHRASE, 0, 1)).includes(PHRASE));
+    for (const [f, c] of [[-1, 1], [0, 0], [0, W.MAX_INDEX_SPAN + 1], [1.5, 1], [SOL.derive.MAX_INDEX, 2]]) assert.throws(() => W.previewPhrase(PHRASE, f, c), e => e.code === 'INVALID', 'range ' + f + ',' + c);
+
+    // building: order is phrase by phrase, index low to high (the EVM order)
+    { const g = W.buildPhraseGroup('Main', [PHRASE, P2], { from: 0, count: 2 });
+      eq(g.wallets.map(w => [w.phrase === PHRASE ? 0 : 1, w.index]), [[0, 0], [0, 1], [1, 0], [1, 1]]); eq(g.derivation, 'bip44change'); eq(g.wallets[0].keypair.publicKey.toBase58(), A0);
+      eq(W.buildPhraseGroup('L', [PHRASE], { count: 1, scheme: 'bip44' }).derivation, 'bip44');
+      assert.throws(() => W.buildPhraseGroup('x', []), e => e.code === 'INVALID'); assert.throws(() => W.buildKeyGroup('x', []), e => e.code === 'INVALID'); }
+
+    // saveLinked: Solana first, then EVM (verified on disk); linked afterwards
+    const evmPut = (id, name) => { const arr = JSON.parse(backing.one_wallet_groups || '[]'); arr.push({ id, name, keys: ['ncx4:x'] }); backing.one_wallet_groups = JSON.stringify(arr); };
+    { const r = await W.saveLinked({ solGroup: W.buildPhraseGroup('Linked', [PHRASE], { count: 2 }), saveEvm: () => { evmPut('wg-1', 'Linked'); return 'wg-1'; } });
+      eq(r.evmId, 'wg-1'); eq(r.added, 2); eq(S.findByLinked('wg-1').id, r.solId); eq(S.getGroup(r.solId).wallets[0].address, A0);
+      eq(S.counts().groups, 1); }
+    // EVM save reports failure -> nothing is left in the Solana store
+    { const before = backing.one_sol_groups_v1;
+      const e = await rejects(W.saveLinked({ solGroup: W.buildPhraseGroup('Rolled back', [P2], { count: 1 }), saveEvm: () => null }), 'EVM_SAVE_FAILED');
+      eq(backing.one_sol_groups_v1, before, 'rolled back: stored value identical'); eq(S.getGroups().length, 1); assert.ok(!/ncx4|secret/i.test(e.message)); }
+    // EVM save claims success but never reaches storage -> removeEvm called, Solana rolled back
+    { let removed = null;
+      await rejects(W.saveLinked({ solGroup: W.buildPhraseGroup('Ghost', [P2], { count: 1 }), saveEvm: () => 'wg-ghost', removeEvm: id => { removed = id; }, evmTimeoutMs: 150 }), 'EVM_SAVE_FAILED');
+      eq(removed, 'wg-ghost'); eq(S.getGroups().length, 1); }
+    // name clash on the Solana side: refused before EVM is touched
+    { let called = false;
+      await rejects(W.saveLinked({ solGroup: W.buildPhraseGroup('linked', [P2], { count: 1 }), saveEvm: () => { called = true; return 'wg-x'; } }), 'NAME_TAKEN');
+      assert.ok(!called, 'EVM save not attempted'); }
+
+    // key import is Solana-only, ciphertext at rest
+    { const r = await W.saveSolOnly(W.buildKeyGroup('Keys', W.parseKeys(secA + '\n' + SOL.b58.encode(kpB.secretKey)).keys));
+      eq(r.added, 2); eq(S.getGroup(r.id).linkedGroupId, null); eq(S.getGroup(r.id).derivation, 'import');
+      assert.ok(!backing.one_sol_groups_v1.includes(secA), 'secret key not stored in plaintext'); assert.ok(!backing.one_sol_groups_v1.includes(PHRASE), 'phrase not stored in plaintext'); }
+
+    // created wallets: fresh valid phrases, index 0, source 'created'
+    { const gen = W.generate(3); eq(gen.length, 3); eq(new Set(gen.map(g => g.phrase)).size, 3); eq(new Set(gen.map(g => g.address)).size, 3);
+      gen.forEach(g => { assert.ok(SOL.derive.isValidPhrase(g.phrase)); eq(g.phrase.split(' ').length, 12); eq(g.address, SOL.derive.fromPhrase(g.phrase, 0).publicKey.toBase58()); });
+      const r = await W.saveSolOnly(W.buildCreatedGroup('Fresh', gen)); eq(S.getGroup(r.id).source, 'created'); eq(S.getGroup(r.id).wallets.map(w => w.address), gen.map(g => g.address));
+      eq(S.revealPhrase(gen[1].address), gen[1].phrase);
+      assert.throws(() => W.generate(0), e => e.code === 'INVALID'); assert.throws(() => W.generate(101), e => e.code === 'INVALID'); }
+
+    // auto-derive for existing EVM groups: only groups whose every wallet kept its phrase; idempotent; links by id
+    { const evm = [
+        { id: 'wg-c1', name: 'Created A', source: 'created', keys: ['k1', 'k2'], mnemonics: [PHRASE, P2] },
+        { id: 'wg-i1', name: 'Imported by phrase', source: 'imported', keys: ['k3'], mnemonics: [] },
+        { id: 'wg-m1', name: 'Mixed', source: 'created', keys: ['k4', 'k5'], mnemonics: [PHRASE, ''] },
+        { id: 'wg-c2', name: 'Fresh', source: 'created', keys: ['k6'], mnemonics: [P2] },   // name taken in the Solana store
+        { id: 'wg-1', name: 'Linked', keys: ['k7'], mnemonics: [PHRASE] },                // already linked above
+      ];
+      const r = await W.autoDeriveExisting(evm);
+      eq(r.added, ['Created A', 'Fresh (SOL)']); eq(r.skipped, 2);
+      const g = S.findByLinked('wg-c1'); eq(g.count, 2); eq(g.wallets[0].address, A0); eq(g.wallets[1].address, SOL.derive.fromPhrase(P2, 0).publicKey.toBase58());
+      assert.ok(!S.findByLinked('wg-i1') && !S.findByLinked('wg-m1'));
+      eq((await W.autoDeriveExisting(evm)).added, [], 'second run adds nothing'); eq(S.getGroups().length, 5);
+      S.clearCache(); eq((await W.autoDeriveExisting(evm)).added, [], 'locked: does nothing'); eq(await S.loadAsync(), true); }
+
+    // picker union: linked groups once, EVM-only and Solana-only kept
+    { const evm = [{ id: 'wg-c1', name: 'Created A', keys: ['k1', 'k2'] }, { id: 'wg-i1', name: 'Imported by phrase', keys: ['k3'] }];
+      const u = W.unionGroups(evm); const byName = Object.fromEntries(u.map(x => [x.name, x]));
+      eq(byName['Created A'].evmCount, 2); eq(byName['Created A'].solCount, 2); assert.ok(byName['Created A'].solId && byName['Created A'].evmId);
+      eq(byName['Imported by phrase'].solId, null); eq(byName['Keys'].evmId, null); eq(byName['Keys'].solCount, 2);
+      eq(u.filter(x => x.name === 'Created A').length, 1, 'linked entry appears once'); eq(u.length, 2 + S.getGroups().length - 1); }
+
+    // selecting + deleting a group applies to the Solana side too
+    { assert.ok(W.selectForEvmGroup('wg-c1', 1)); eq(S.getSelected().idx, 1); assert.ok(!W.selectForEvmGroup('wg-none')); assert.ok(W.selectForEvmGroup('wg-c1', 99)); eq(S.getSelected().idx, 0, 'out-of-range index falls back to 0');
+      const n = S.getGroups().length; assert.ok(await W.removeLinked('wg-c1')); eq(S.getGroups().length, n - 1); assert.ok(!(await W.removeLinked('wg-c1')), 'no Solana side left'); }
+
+    // wiring: delete hook + unlock hooks exist in the EVM files, and the new script is referenced once
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+      assert.ok(/SOL\.wallets\.removeLinked\(id\)/.test(rd('scripts/features/wallet/app-main/wallet-group-mnemonics-and-key-editing-part1.js')), 'removeWalletGroup hook');
+      assert.ok(/scheduleAutoDerive/.test(rd('scripts/features/wallet/lock-security.js')) && /scheduleAutoDerive/.test(rd('scripts/features/wallet/app-main/app-open-and-chart-price-fetchers-part1.js')), 'unlock hooks');
+      eq((fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8').match(/sol-wallets\.js/g) || []).length, 1); }
+    await S.wipe(); OneCrypto.setSecret('one:master:test-A'); }
 
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
