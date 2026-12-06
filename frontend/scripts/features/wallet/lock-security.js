@@ -280,10 +280,10 @@ window.oneLock = (function() {
     var def=_get(SK.default);
     if(def==='pin'&&_hasPin()){_showLockScreen('pin');}
     else if(def==='pattern'&&_hasPat()){_showLockScreen('pattern');setTimeout(function(){_initLockPatternCanvas();},100);}
-    else if(def==='bio'&&_hasBioKey()){_showLockScreen('bio');setTimeout(function(){_triggerBio();},400);}
+    else if(def==='bio'&&_hasBioKey()){_showLockScreen('bio');setTimeout(function(){_triggerBio();},150);}
     else if(_hasPat()){_showLockScreen('pattern');setTimeout(function(){_initLockPatternCanvas();},100);}
     else if(_hasPin()){_showLockScreen('pin');}
-    else if(_hasBioKey()){_showLockScreen('bio');setTimeout(function(){_triggerBio();},400);}
+    else if(_hasBioKey()){_showLockScreen('bio');setTimeout(function(){_triggerBio();},150);}
   }
 
   // ── Biometric ──
@@ -901,6 +901,22 @@ window.oneLock = (function() {
         if(typeof _hwRestoreSelection==='function') _hwRestoreSelection();
       });
     }
+    _showLockOnBoot();
+  }
+
+  // Show the lock as soon as the DOM is ready. This used to wait for window 'load', which also waits for
+  // web fonts and images, so the PIN pad / pattern / fingerprint showed up late (the overlay sat there with
+  // only "Welcome back" for a while). Everything the lock needs is already defined by DOMContentLoaded.
+  function _showLockOnBoot(){
+    var ov=_getOverlay();
+    if(!_isEnabled()){
+      // lock-overlay-init saw a lock flag, but it is gone now (e.g. legacy 4-digit PIN was just cleared)
+      if(ov)ov.style.display='none';
+      return;
+    }
+    if(ov)ov.style.display='flex';
+    _checkOnOpen();
+    if(ov)ov.classList.add('nlk-enter');
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',_init);else _init();
 

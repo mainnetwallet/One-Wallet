@@ -215,13 +215,15 @@ window.addEventListener('load', () => {
   })();
 
   if (_lockEnabled) {
-    // ── FIX: Show lock overlay immediately (no delay) to prevent content flash ──
+    // The lock screen is shown by oneLock at DOMContentLoaded (lock-security.js, _showLockOnBoot) - it must
+    // not wait for this window 'load' handler, which also waits for fonts/images. Safety net only: if it
+    // somehow has not run yet, run it now.
     const ov = document.getElementById('one-lock-overlay');
-    if (ov) { ov.style.display = 'flex'; }
-    setTimeout(() => {
+    if (ov && !ov.classList.contains('nlk-enter')) {
+      ov.style.display = 'flex';
       oneLock._checkOnOpen();
-      if (ov) { ov.classList.add('nlk-enter'); }
-    }, 0);
+      ov.classList.add('nlk-enter');
+    }
   } else {
     // ── No lock — hide overlay explicitly (it starts as flex in HTML) ──
     const _ovNoLock = document.getElementById('one-lock-overlay');
