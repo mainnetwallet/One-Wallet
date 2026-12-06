@@ -61,6 +61,7 @@ python3 tools/check_assets.py
 - [Architecture](docs/architecture.md)
 - [Build](docs/build.md)
 - [Release](docs/release.md)
+- [Adding a chain](docs/adding-a-chain.md) · [Solana integration brief](docs/solana-integration-report.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## License

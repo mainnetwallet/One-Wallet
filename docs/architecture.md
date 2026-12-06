@@ -115,3 +115,7 @@ The split was verified by rebuilding after each step: the generated file was byt
 
 `python3 tools/check_assets.py` verifies that every file referenced from the generated `index.html` exists, nothing is referenced
 twice, there are no unreferenced files, and every non-vendor JS file passes `node --check`. CI runs it before building.
+
+## Adding chains
+
+See [adding-a-chain.md](adding-a-chain.md) for the wallet-model rules (phrase import covers every chain family, key import picks the family), the verified per-file checklist for a new EVM chain, and the plug-in approach for non-EVM families such as Solana ([solana-integration-report.md](solana-integration-report.md)).
