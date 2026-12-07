@@ -419,6 +419,7 @@
     ixTransferSol: ixTransferSol, ixCreateAtaIdempotent: ixCreateAtaIdempotent, ixTransferChecked: ixTransferChecked,
     priorityLamports: priorityLamports, feeTiers: feeTiers, tierById: tierById,
     buildTransfer: buildTransfer, inspect: inspect, prepare: prepare, maxSol: maxSol,
-    friendlyError: friendlyError, send: send, configure: configure
+    friendlyError: friendlyError, send: send, configure: configure,
+    confirm: _confirm   // (sig, lastValidBlockHeight, raw64, onStatus) -> { status: confirmed|failed|expired|unknown }
   };
 })();

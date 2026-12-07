@@ -223,9 +223,10 @@
 
   async function simulate(base64Tx, opts) {
     opts = opts || {};
-    var r = await call('simulateTransaction', [base64Tx, {
-      encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: opts.commitment || 'confirmed'
-    }]);
+    var o = { encoding: 'base64', sigVerify: false, replaceRecentBlockhash: true, commitment: opts.commitment || 'confirmed' };
+    // accounts: return these accounts' state after the simulated run (jsonParsed), in the same order
+    if (Array.isArray(opts.accounts) && opts.accounts.length) o.accounts = { encoding: 'jsonParsed', addresses: opts.accounts.slice() };
+    var r = await call('simulateTransaction', [base64Tx, o]);
     return r && r.value;
   }
 
