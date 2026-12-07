@@ -1051,6 +1051,286 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       for (const m of ss.matchAll(/innerHTML\s*=\s*([^;]+);/g)) eq(m[1].trim(), "''", 'sol-send only clears with innerHTML');
       for (const f of ['sol-tx.js', 'sol-send.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
 
+
+    // ══ P4 Swap: Jupiter engine (sol-swap.js, mocked Jupiter + chain, real transactions + real signatures) ══
+    { load('scripts/features/solana/sol-swap.js'); const E = SOL.swap; assert.ok(E && E.prepare && E.execute && !E.open);
+      const nodeCrypto = require('crypto');
+      const edOk = (msg, sig, pub) => nodeCrypto.verify(null, Buffer.from(msg), nodeCrypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(pk(pub).toBytes())]), format: 'der', type: 'spki' }), Buffer.from(sig));
+      const JUP = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4', V2 = 'https://api.jup.ag/swap/v2', V1 = 'https://lite-api.jup.ag/swap/v1';
+      const USDC = SOL.MINTS.usdc, WSOL = SOL.MINTS.wsol, BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+      const OUT_ATA = X.ataAddress(FROM, USDC, TOK), BONK_ATA = X.ataAddress(FROM, BONK, TOK), POOL = randAddr(), MM = randAddr();
+      const savedP4 = { gma: rpc.getMultipleAccounts, sim: rpc.simulate, gai: rpc.getAccountInfo, gta: rpc.getTokenAccountsByOwner };
+      resetChain(); chain.lamports[FROM] = 5000000000n; chain.mints[USDC] = mintAcct(TOK, 6);
+      // a swap transaction shaped like Jupiter's: compute budget, create the output ATA, one router call
+      const ixRouter = (keys) => new W3.TransactionInstruction({ programId: pk(JUP), keys, data: Uint8Array.of(229, 23, 203, 151, 122, 227, 173, 42, 1, 2, 3) });
+      const swapTx = (o) => { o = o || {};
+        const ixs = [W3.ComputeBudgetProgram.setComputeUnitLimit({ units: o.cu || 300000 }), W3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports: o.price != null ? o.price : 10000 }), X.ixCreateAtaIdempotent(FROM, OUT_ATA, FROM, USDC, TOK),
+          ixRouter([{ pubkey: pk(FROM), isSigner: true, isWritable: true }, { pubkey: pk(OUT_ATA), isSigner: false, isWritable: true }, { pubkey: pk(POOL), isSigner: false, isWritable: true }].concat(o.keys || []))].concat(o.extra || []);
+        const msg = new W3.TransactionMessage({ payerKey: pk(o.payer || FROM), recentBlockhash: chain.bh.blockhash, instructions: ixs }).compileToV0Message();
+        return Buffer.from(new W3.VersionedTransaction(msg).serialize()).toString('base64'); };
+      // mocked Jupiter
+      let J, reqN = 0; const httpLog = [];
+      const order = (q, over) => Object.assign({ inputMint: q.get('inputMint'), outputMint: q.get('outputMint'), inAmount: q.get('amount'), outAmount: '150000000', otherAmountThreshold: '149250000', slippageBps: 50, priceImpactPct: '0.0012',
+        routePlan: [{ swapInfo: { label: 'Raydium CLMM' } }, { swapInfo: { label: 'Raydium CLMM' } }, { swapInfo: { label: 'Orca' } }, { swapInfo: { label: 'Meteora <b>' } }], router: 'iris', requestId: 'req-' + (++reqN), signatureFeeLamports: 5000, prioritizationFeeLamports: 3000, rentFeeLamports: 2039280, gasless: false }, over || {});
+      const resetJ = () => { J = { order: null, tx: () => swapTx(), exec: () => ({ status: 200, json: { status: 'Success', signature: null, totalInputAmount: '1000000000', totalOutputAmount: '150100000' } }), v1q: null, v1s: null }; httpLog.length = 0; };
+      resetJ();
+      const route = (method, url, body) => {
+        if (url.startsWith(V2 + '/order?')) { const q = new URL(url).searchParams; if (J.order) return J.order(q); const o = order(q); if (q.get('taker')) o.transaction = J.tx(q); return { status: 200, json: o }; }
+        if (url === V2 + '/execute') return J.exec(body);
+        if (url.startsWith(V1 + '/quote?')) { const q = new URL(url).searchParams; if (J.v1q) return J.v1q(q); const o = order(q); delete o.requestId; delete o.router; delete o.priceImpactPct; o.priceImpactPct = '0.002'; return { status: 200, json: o }; }
+        if (url === V1 + '/swap') { if (J.v1s) return J.v1s(body); return { status: 200, json: { swapTransaction: J.tx(), lastValidBlockHeight: 10000, prioritizationFeeLamports: 3000 } }; }
+        return { status: 404, json: null };
+      };
+      let sleeps = [];
+      E.configure({ http: async (m, u, b) => { httpLog.push({ m, u, b }); return route(m, u, b); }, sleep: async ms => { sleeps.push(ms); }, minGapMs: 0, execPollMs: 0, execAttempts: 3, provider: 'auto', now: null }); E._reset();
+      // mocked chain state for the simulation (pre = getMultipleAccounts, post = simulateTransaction accounts)
+      let ST, simCalls = [];
+      const resetST = () => { ST = { pre: { lam: 5000000000n, tok: {} }, post: { lam: 5000000000n - 1000000000n - 5000n - 3000n - 2039280n, tok: { [OUT_ATA]: { mint: USDC, amount: 150100000n } } }, err: null, units: 120000 }; simCalls = []; };
+      const acctAt = (a, ph) => { const s = ST[ph]; if (a === FROM) return { owner: SOL.PROGRAMS.system, lamports: Number(s.lam), data: ['', 'base64'] }; const t = s.tok[a]; if (!t) return null;
+        return { owner: TOK, lamports: 2039280, data: { parsed: { type: 'account', info: Object.assign({ owner: t.owner || FROM, mint: t.mint, tokenAmount: { amount: String(t.amount) } }, t.delegate ? { delegate: t.delegate } : {}) } } }; };
+      rpc.getMultipleAccounts = async addrs => addrs.map(a => acctAt(a, 'pre'));
+      rpc.simulate = async (b64, o) => { simCalls.push({ b64, o }); if (ST.err) return { err: ST.err, accounts: null }; return { err: null, unitsConsumed: ST.units, accounts: o.accounts.map(a => acctAt(a, 'post')) }; };
+      resetST();
+      const REQ = { inputMint: WSOL, outputMint: USDC, amountRaw: 1000000000n, slippageBps: null };
+      const TREQ = Object.assign({}, REQ, { taker: FROM });
+
+      // ── quote: normalised, validated, never trusted ──
+      { const q = await E.quote(REQ); eq([q.provider, q.inRaw, q.outRaw, q.minOutRaw, q.slippageBps, q.router], ['v2', 1000000000n, 150000000n, 149250000n, 50, 'iris']); eq(q.impactPct, 0.12, 'priceImpactPct is a ratio -> percent');
+        eq(q.routeLabels, ['Raydium CLMM', 'Orca', 'Meteora b'], 'unique, at most 3, cleaned'); eq(q.tx64, null, 'a preview has no transaction');
+        const u = new URL(httpLog[0].u); eq([u.searchParams.get('amount'), u.searchParams.get('taker'), u.searchParams.get('slippageBps')], ['1000000000', null, null], 'no taker and Auto slippage in a preview');
+        await E.quote(Object.assign({}, REQ, { slippageBps: 100 })); eq(new URL(httpLog[1].u).searchParams.get('slippageBps'), '100');
+        await rejects(E.quote(Object.assign({}, REQ, { outputMint: WSOL })), 'pair'); await rejects(E.quote(Object.assign({}, REQ, { amountRaw: 0n })), 'amount'); await rejects(E.quote(Object.assign({}, REQ, { amountRaw: 5 })), 'amount', 'numbers are not amounts');
+        await rejects(E.quote(Object.assign({}, REQ, { slippageBps: 10001 })), 'slippage'); await rejects(E.quote(Object.assign({}, REQ, { slippageBps: 1.5 })), 'slippage'); await rejects(E.getOrder(Object.assign({}, REQ, { taker: '0xabc' }), true), 'taker');
+        J.order = q2 => ({ status: 200, json: order(q2, { inAmount: '999' }) }); await rejects(E.quote(REQ), 'mismatch', 'a different amount is refused');
+        J.order = q2 => ({ status: 200, json: order(q2, { outputMint: BONK }) }); await rejects(E.quote(REQ), 'mismatch', 'a different token is refused');
+        J.order = q2 => ({ status: 200, json: order(q2, { otherAmountThreshold: '150000001' }) }); await rejects(E.quote(REQ), 'mismatch', 'minimum above the quote');
+        J.order = q2 => ({ status: 200, json: order(q2, { outAmount: '0' }) }); await rejects(E.quote(REQ), 'noroute');
+        J.order = q2 => ({ status: 200, json: order(q2, { otherAmountThreshold: undefined, slippageBps: 100 }) }); eq((await E.quote(REQ)).minOutRaw, 148500000n, 'minimum derived from the slippage');
+        J.order = q2 => ({ status: 200, json: order(q2, { priceImpactPct: undefined, priceImpact: -2.5 }) }); eq((await E.quote(REQ)).impactPct, 2.5, 'priceImpact is already a percent');
+        J.order = () => ({ status: 400, json: { error: 'No routes found' } }); await rejects(E.quote(REQ), 'noroute', 'a 400 is an answer, not a reason to fall back');
+        J.order = () => ({ status: 400, json: { error: 'Amount too small' } }); await rejects(E.quote(REQ), 'amount');
+        // v2 busy / gone / unreadable -> v1 fallback
+        for (const st of [429, 503, 401, 404]) { httpLog.length = 0; J.order = () => ({ status: st, json: null }); const f = await E.quote(REQ); eq(f.provider, 'v1', 'fallback on ' + st); eq(f.router, 'metis'); eq(f.impactPct, 0.2); assert.ok(httpLog[1].u.startsWith(V1 + '/quote?') && /restrictIntermediateTokens=true/.test(httpLog[1].u)); }
+        J.order = () => ({ status: 200, json: 'nope' }); eq((await E.quote(REQ)).provider, 'v1', 'unreadable v2 answer falls back');
+        J.order = () => { throw new Error('offline'); }; eq((await E.quote(REQ)).provider, 'v1');
+        E.configure({ provider: 'v2' }); J.order = () => ({ status: 503, json: null }); const be = await rejects(E.quote(REQ), 'http503'); assert.ok(/busy/.test(E.friendlyError(be)));
+        E.configure({ provider: 'v1' }); J.order = () => { throw new Error('v2 must not be called'); }; eq((await E.quote(REQ)).provider, 'v1'); E.configure({ provider: 'auto' });
+        J.v1q = () => ({ status: 500, json: null }); J.order = () => ({ status: 503, json: null }); const v1e = await rejects(E.quote(REQ), 'busy'); assert.ok(/busy/.test(v1e.userMessage)); resetJ(); }
+
+      // ── keyless rate limit: calls are spaced; an API key goes to v2 only ──
+      { let t = 1000000; E.configure({ now: () => t, minGapMs: 1100 }); E._reset(); sleeps = [];
+        await E.quote(REQ); await E.quote(REQ); eq(sleeps, [1100], 'second keyless call waits ~1.1 s');
+        backing.one_sol_jup_key = 'abc12345-key'; sleeps = []; await E.quote(REQ); eq(sleeps, [], 'no spacing with a key'); E.configure({ now: null, minGapMs: 0 });
+        const seen = []; E.configure({ http: null }); global.fetch = async (url, o) => { seen.push({ url, h: o.headers }); const r = route(o.method, url, o.body ? JSON.parse(o.body) : undefined); return { status: r.status, text: async () => JSON.stringify(r.json) }; };
+        await E.quote(REQ); eq(seen[0].h['x-api-key'], 'abc12345-key', 'key sent to v2'); J.order = () => ({ status: 429, json: null }); seen.length = 0; await E.quote(REQ); eq(seen.map(s => !!s.h['x-api-key']), [true, false], 'never to v1');
+        backing.one_sol_jup_key = 'bad key!'; seen.length = 0; resetJ(); await E.quote(REQ); eq(seen[0].h['x-api-key'], undefined, 'a malformed key is not sent');
+        delete backing.one_sol_jup_key; delete global.fetch; E.configure({ http: async (m, u, b) => { httpLog.push({ m, u, b }); return route(m, u, b); } }); resetJ(); }
+
+      // ── static inspection of the third-party transaction ──
+      { const ord = { gasless: false, signatureFeePayer: null }, ins = (b64, o, r) => E.inspect(E.decode(b64), o || ord, r || TREQ);
+        const ok = ins(swapTx()); eq([ok.ok, ok.nReq, ok.feePayerIsTaker, ok.prioLamports], [true, 1, true, 3000n]); eq(ok.writable.slice().sort(), [OUT_ATA, POOL].sort(), 'only non-program, non-signer writable accounts are listed');
+        eq(ins(swapTx({ cu: 1000000, price: 90000000 })).reason, 'priority fee too high', '0.09 SOL of priority fee'); eq(ins(swapTx({ cu: 1000000, price: 10000000 })).ok, true, '0.01 SOL is the cap');
+        eq(ins(swapTx({ extra: [new W3.TransactionInstruction({ programId: pk(randAddr()), keys: [], data: Uint8Array.of(1) })] })).ok, false, 'foreign program');
+        assert.ok(/fee payer/.test(ins(swapTx({ payer: MM })).reason), 'someone else pays without gasless');
+        { const g = ins(swapTx({ payer: MM }), { gasless: true, signatureFeePayer: MM }); eq([g.ok, g.feePayerIsTaker, g.nReq], [true, false, 2], 'gasless: the named payer may pay'); }
+        assert.ok(/not a signer/.test(ins(swapTx(), ord, Object.assign({}, TREQ, { taker: randAddr() })).reason));
+        eq(ins(swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 1000000000 + 5000001 })] })).reason, 'moves more SOL than the swap amount');
+        eq(ins(swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 1 })] }), ord, Object.assign({}, TREQ, { inputMint: USDC, outputMint: WSOL })).ok, true, 'a little SOL (wrap rent) is allowed');
+        eq(ins(swapTx({ extra: [W3.SystemProgram.createAccount({ fromPubkey: pk(FROM), newAccountPubkey: pk(randAddr()), lamports: 2000000000, space: 165, programId: pk(TOK) })] })).reason, 'moves more SOL than the swap amount', 'CreateAccount lamports count');
+        { const base = new W3.Keypair().publicKey; eq(ins(swapTx({ extra: [W3.SystemProgram.createAccountWithSeed({ fromPubkey: pk(FROM), basePubkey: pk(FROM), seed: 'abc', newAccountPubkey: base, lamports: 3000000000, space: 165, programId: pk(TOK) })] })).reason, 'moves more SOL than the swap amount', 'CreateAccountWithSeed lamports count');
+          eq(ins(swapTx({ extra: [W3.SystemProgram.createAccountWithSeed({ fromPubkey: pk(FROM), basePubkey: pk(FROM), seed: 'abc', newAccountPubkey: base, lamports: 1002039280, space: 165, programId: pk(TOK) })] })).ok, true, 'wSOL temp account funded with the amount + rent'); }
+        eq(ins(swapTx({ extra: [W3.SystemProgram.assign({ accountPubkey: pk(FROM), programId: pk(randAddr()) })] })).reason, 'unexpected system instruction', 'Assign is refused');
+        const tokIx = (data, keys) => new W3.TransactionInstruction({ programId: pk(TOK), keys: keys.map(k => ({ pubkey: pk(k), isSigner: k === FROM, isWritable: true })), data: Uint8Array.from(data) });
+        eq(ins(swapTx({ extra: [tokIx([9], [OUT_ATA, randAddr(), FROM])] })).reason, 'a token account would be closed to another address');
+        eq(ins(swapTx({ extra: [tokIx([9], [OUT_ATA, FROM, FROM])] })).ok, true, 'close back to the wallet');
+        eq(ins(swapTx({ extra: [tokIx([18].concat(Array.from(pk(randAddr()).toBytes())), [randAddr(), USDC])] })).reason, 'a token account would be created for another owner', 'InitializeAccount3 owner is checked');
+        eq(ins(swapTx({ extra: [tokIx([18].concat(Array.from(pk(FROM).toBytes())), [randAddr(), USDC])] })).ok, true);
+        eq(ins(swapTx({ extra: [tokIx([1], [randAddr(), USDC, randAddr(), 'SysvarRent111111111111111111111111111111111'])] })).reason, 'a token account would be created for another owner');
+        eq(ins(swapTx({ extra: [tokIx([3, 1, 0, 0, 0, 0, 0, 0, 0], [OUT_ATA, randAddr(), FROM])] })).reason, 'unexpected token instruction', 'a plain token transfer out is refused');
+        eq(ins(swapTx({ extra: [tokIx([4, 1, 0, 0, 0, 0, 0, 0, 0], [OUT_ATA, randAddr(), FROM])] })).reason, 'unexpected token instruction', 'Approve is refused');
+        eq(ins(swapTx({ extra: [new W3.TransactionInstruction({ programId: pk(SOL.PROGRAMS.ata), keys: [], data: Uint8Array.of(2) })] })).reason, 'unexpected account creation', 'RecoverNested is refused');
+        await rejects(Promise.resolve().then(() => E.decode('')), 'badtx'); await rejects(Promise.resolve().then(() => E.decode(Buffer.alloc(1300).toString('base64'))), 'badtx'); await rejects(Promise.resolve().then(() => E.decode('AAAA')), 'badtx'); }
+
+      // ── prepare: order with taker -> decode -> inspect -> simulate + balance diff ──
+      { const r = await E.prepare(TREQ); eq([r.order.provider, r.chk.ok, r.sim.newAccounts, r.sim.simOut], ['v2', true, 1, 150100000n]); eq(r.sim.floorRaw, 145500000n, 'floor = quote minus max(slippage, 3%)');
+        eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('taker'), FROM); eq(simCalls[0].o.accounts.slice(0, 2), [FROM, OUT_ATA]); assert.ok(simCalls[0].o.accounts.includes(POOL), 'writable accounts are simulated too');
+        eq(simCalls[0].b64, Buffer.from(r.vtx.serialize()).toString('base64'), 'the exact bytes are simulated');
+        // the simulation decides
+        ST.post.tok[OUT_ATA].amount = 145000000n; await rejects(E.prepare(TREQ), 'lowout', 'less than the floor arrives'); resetST();
+        ST.post.lam -= 100000000n; const u1 = await rejects(E.prepare(TREQ), 'unsafe'); assert.ok(/more SOL than the amount/.test(u1.userMessage)); resetST();
+        J.tx = () => swapTx({ keys: [{ pubkey: pk(BONK_ATA), isSigner: false, isWritable: true }] }); ST.pre.tok[BONK_ATA] = { mint: BONK, amount: 100n }; ST.post.tok[BONK_ATA] = { mint: BONK, amount: 50n };
+        const u2 = await rejects(E.prepare(TREQ), 'unsafe'); assert.ok(/another token/.test(u2.userMessage)); resetST(); resetJ();
+        ST.pre.tok[OUT_ATA] = { mint: USDC, amount: 5n }; ST.post.tok[OUT_ATA] = { mint: USDC, amount: 150100005n, delegate: randAddr() }; const u3 = await rejects(E.prepare(TREQ), 'unsafe'); assert.ok(/authority/.test(u3.userMessage)); resetST();
+        ST.pre.tok[OUT_ATA] = { mint: USDC, amount: 5n }; ST.post.tok[OUT_ATA] = { mint: USDC, amount: 150100005n }; ST.post.lam += 2039280n; eq((await E.prepare(TREQ)).sim.newAccounts, 0, 'existing ATA: nothing created'); resetST();
+        ST.err = { InstructionError: [3, { Custom: 6001 }] }; const se = await rejects(E.prepare(TREQ), 'simerr'); assert.ok(/slippage/.test(se.userMessage)); resetST();
+        rpc.simulate = async () => null; await rejects(E.prepare(TREQ), 'simfail'); rpc.simulate = async (b64, o) => { simCalls.push({ b64, o }); return { err: null, accounts: [] }; }; await rejects(E.prepare(TREQ), 'simfail', 'missing account states');
+        rpc.simulate = async (b64, o) => { simCalls.push({ b64, o }); if (ST.err) return { err: ST.err, accounts: null }; return { err: null, unitsConsumed: ST.units, accounts: o.accounts.map(a => acctAt(a, 'post')) }; };
+        J.tx = () => swapTx({ extra: [new W3.TransactionInstruction({ programId: pk(randAddr()), keys: [], data: Uint8Array.of(1) })] }); const us = await rejects(E.prepare(TREQ), 'unsafe'); assert.ok(/safety check/.test(us.userMessage)); assert.ok(/unexpected program/.test(us.reason)); resetJ();
+        J.order = q => ({ status: 200, json: order(q, { transaction: '', errorCode: 2 }) }); const nb = await rejects(E.prepare(TREQ), 'nobuild'); assert.ok(/network fee/.test(nb.userMessage)); resetJ();
+        J.order = q => ({ status: 200, json: order(q, { transaction: swapTx(), requestId: undefined }) }); eq((await E.prepare(TREQ)).order.provider, 'v1', 'a v2 build without requestId falls back'); resetJ();
+        // USDC -> SOL: SOL (lamports + wSOL) must arrive
+        const R2 = { inputMint: USDC, outputMint: WSOL, amountRaw: 150000000n, slippageBps: 50, taker: FROM };
+        ST.pre.tok[OUT_ATA] = { mint: USDC, amount: 150000000n }; ST.post = { lam: 5000000000n + 990000000n, tok: { [OUT_ATA]: { mint: USDC, amount: 0n } } }; J.order = q => { const o = order(q, { outAmount: '1000000000', otherAmountThreshold: '995000000' }); o.transaction = swapTx(); return { status: 200, json: o }; };
+        eq((await E.prepare(R2)).sim.simOut, 990000000n, 'SOL out = lamports + wSOL delta (above the 0.97 SOL floor)');
+        ST.post.lam = 5000000000n + 900000000n; await rejects(E.prepare(R2), 'lowout', 'below the 3% floor');
+        ST.post.lam = 5000000000n + 990000000n; ST.post.tok[OUT_ATA] = { mint: USDC, amount: 0n }; ST.pre.tok[OUT_ATA] = { mint: USDC, amount: 150000001n };
+        await rejects(E.prepare(R2), 'unsafe', 'more of the input token than the amount'); resetST(); resetJ(); }
+
+      // ── execute: v2 (/execute), signing with the real key from the encrypted store ──
+      { let r = await E.prepare(TREQ); const stages = []; let execBody = null; J.exec = b => { execBody = b; return { status: 200, json: { status: 'Success', signature: 'x', totalInputAmount: '1000000000', totalOutputAmount: '150100000' } }; };
+        const res = await E.execute(r, s => stages.push(s)); eq([res.status, res.inRaw, res.outRaw], ['confirmed', 1000000000n, 150100000n]); eq(stages, ['signing', 'sending']); eq(execBody.requestId, r.order.requestId);
+        const signed = W3.VersionedTransaction.deserialize(Buffer.from(execBody.signedTransaction, 'base64')); assert.ok(edOk(signed.message.serialize(), signed.signatures[0], FROM), 'real ed25519 signature by the wallet');
+        eq(res.signature, SOL.b58.encode(signed.signatures[0]), 'a bad signature in the reply is ignored');
+        eq(Buffer.from(signed.message.serialize()).equals(Buffer.from(r.vtx.message.serialize())), true, 'the signed message is the inspected one');
+        // gasless (someone else pays): only the wallet's own signature slot is filled, no own fee signature
+        J.tx = () => swapTx({ payer: MM }); J.order = q => { const o = order(q, { gasless: true, signatureFeePayer: MM }); if (q.get('taker')) o.transaction = J.tx(); return { status: 200, json: o }; }; ST.post.lam = ST.pre.lam - 1000000000n - 2039280n;
+        r = await E.prepare(TREQ); J.exec = b => { execBody = b; return { status: 200, json: { status: 'Success', signature: 'x' } }; }; const g = await E.execute(r); eq([g.status, g.signature], ['confirmed', null]);
+        { const s2 = W3.VersionedTransaction.deserialize(Buffer.from(execBody.signedTransaction, 'base64')); eq(s2.signatures[0].every(b => b === 0), true, 'payer slot untouched'); assert.ok(edOk(s2.message.serialize(), s2.signatures[1], FROM)); }
+        resetJ(); resetST();
+        // refused before landing / failed on chain / unknown
+        r = await E.prepare(TREQ); J.exec = () => ({ status: 400, json: { status: 'Failed', code: -2004, error: 'raw <b>text</b>' } }); const ns = await E.execute(r); eq([ns.status, ns.signature], ['notsent', null]); assert.ok(/price moved/.test(ns.message));
+        r = await E.prepare(TREQ); J.exec = () => ({ status: 422, json: { code: -1 } }); eq((await E.execute(r)).message, 'The quote expired before it was sent.');
+        r = await E.prepare(TREQ); J.exec = () => ({ status: 200, json: { status: 'Failed', code: -1005 } }); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 8, err: { InstructionError: [3, { Custom: 6001 }] } }]; const fl = await E.execute(r); eq(fl.status, 'failed', 'it landed with an error'); assert.ok(/slippage/.test(E.simError(fl.err)));
+        r = await E.prepare(TREQ); chain.statuses = [{ confirmationStatus: 'finalized', slot: 9, err: null }]; eq((await E.execute(r)).status, 'confirmed', '"Failed" reply but the chain says it landed');
+        r = await E.prepare(TREQ); chain.statuses = []; eq((await E.execute(r)).status, 'notsent');
+        r = await E.prepare(TREQ); let n5 = 0; J.exec = () => { n5++; return { status: 503, json: null }; }; const un = await E.execute(r); eq([un.status, n5, un.network], ['unknown', 3, true]); assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(un.signature), 'unknown keeps the own signature for Solscan');
+        // stale, locked, tampered after review
+        let t = 0; E.configure({ now: () => t }); r = await E.prepare(TREQ); t = 20001; await rejects(E.execute(r), 'stale'); eq(E.age(r), 20001); eq(E.MAX_AGE_MS(), 20000); E.configure({ now: null });
+        r = await E.prepare(TREQ); { const kf = S3.keypairFor; S3.keypairFor = () => null; const le = await rejects(E.execute(r), 'locked'); S3.keypairFor = kf; assert.ok(/locked/.test(E.friendlyError(le))); }
+        r = await E.prepare(TREQ); r.vtx = E.decode(swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 5000000000 })] })); let ex = 0; J.exec = () => { ex++; return { status: 200, json: { status: 'Success' } }; };
+        await rejects(E.execute(r), 'unsafe'); eq(ex, 0, 'a swapped-out transaction is re-inspected and never sent'); resetJ(); }
+
+      // ── execute: v1 (our own broadcast + confirm loop) ──
+      { const r = await (async () => { J.order = () => ({ status: 503, json: null }); return E.prepare(TREQ); })(); eq(r.order.provider, 'v1'); eq(r.order.sigFeeLamports, 5000n);
+        const swapBody = httpLog.filter(h => h.u === V1 + '/swap').pop().b; eq([swapBody.userPublicKey, swapBody.wrapAndUnwrapSol, swapBody.quoteResponse.inAmount], [FROM, true, '1000000000']);
+        chain.sent = []; chain.statuses = [null, { confirmationStatus: 'confirmed', slot: 77, err: null }]; const res = await E.execute(r); eq([res.status, res.slot], ['confirmed', 77]);
+        const sent = W3.VersionedTransaction.deserialize(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(edOk(sent.message.serialize(), sent.signatures[0], FROM)); eq(res.signature, SOL.b58.encode(sent.signatures[0])); eq(chain.sent[0].o.skipPreflight, false);
+        resetJ(); }
+
+      // ── mint info for tokens the wallet does not hold ──
+      { const M = randAddr(); chain.mints[M] = mintAcct(T22, 5, ['permanentDelegate', 'transferFeeConfig']); const mi = await E.mintInfo(M); eq([mi.decimals, mi.program, mi.warnings.length], [5, T22, 2]);
+        chain.mints[M] = mintAcct(TOK, 9); eq((await E.mintInfo(M)).decimals, 5, 'cached per session'); E._reset(); eq((await E.mintInfo(M)).decimals, 9);
+        const M2 = randAddr(); chain.mints[M2] = mintAcct(T22, 6, ['transferHook']); await rejects(E.mintInfo(M2), 'mint'); chain.mints[M2] = mintAcct(T22, 6, ['nonTransferable']); await rejects(E.mintInfo(M2), 'mint');
+        await rejects(E.mintInfo(randAddr()), 'mint', 'not an account'); await rejects(E.mintInfo('0xabc'), 'mint'); chain.mints[M2] = mintAcct(randAddr(), 6); await rejects(E.mintInfo(M2), 'mint', 'not a token program'); }
+
+      // ══ P4 Swap screens (sol-swap-ui.js, mini DOM, mocked Jupiter + chain) ══
+      { const htmlSets4 = [], reg = {}, SP = SOL.prices;
+        class N4 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
+          get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+          set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
+          get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets4.push(String(v)); this.children = []; this._text = ''; }
+          appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
+          remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
+          removeChild(c) { c.remove(); return c; }
+          setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
+          get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
+          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
+          all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
+        global.Image = class extends N4 { constructor() { super('img'); } };
+        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N4('div'), { id })), createElement: t => new N4(t), addEventListener() {}, readyState: 'complete' };
+        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), open = id => $$(id).classList.contains('open');
+        const toasts4 = []; global.showToast = m => { toasts4.push(String(m)); }; global.haptic = () => {};
+        const hist = [], sso = []; global.saveTxToHistory = e => { hist.push(e); }; global._ssoOpen = o => { sso.push(o); };
+        load('scripts/features/solana/sol-swap-ui.js'); const SW = SOL.swap; assert.ok(SW.open && SW.review && SW.confirm && SW.fromHome);
+        SW.ui.quoteDelay = 0; SW.ui.refreshMs = 600000;
+        let held = []; rpc.getTokenAccountsByOwner = async (o, p) => (p === TOK ? held : []);
+        const acct4 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
+        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_swap_slip_v1;
+        resetJ(); resetST(); chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0);
+        const QW = 40;
+
+        // Home hook: only on the Solana pill
+        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(SW.fromHome(), false); SOL.home.isActive = () => true; eq(SW.fromHome(), true); assert.ok(open('sol-swap-overlay')); await wait(QW); SW.close(); SOL.home.isActive = ia; }
+        backing.one_solana_enabled = '0'; eq(SW.open(), false); assert.ok(/switched off/.test(toasts4.pop())); delete backing.one_solana_enabled;
+
+        // open: balance, default pair SOL -> USDC, button states
+        eq(SW.open(), true); await wait(QW);
+        eq([txt('sol-sw-bal'), txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), txt('sol-sw-from-addr')], ['Balance 5 SOL', 'SOL', 'USDC', FROM]); assert.ok(/TxGroup/.test(txt('sol-sw-from-name')));
+        eq(txt('sol-sw-btn-label'), 'Enter an amount'); eq($$('sol-sw-btn').disabled, true); eq($$('sol-sw-slip').all('sol-tier').map(b => b.textContent), ['Auto', '0.5%', '1%', '3%']); assert.ok(/Jupiter picks/.test(txt('sol-sw-slip-hint')));
+        // amount -> debounced quote preview
+        httpLog.length = 0; SW.onAmount({ value: '1' }); eq(txt('sol-sw-btn-label'), 'Getting price…'); await wait(QW);
+        eq(txt('sol-sw-btn-label'), 'Review'); eq($$('sol-sw-btn').disabled, false); eq(txt('sol-sw-recv-amt'), '150'); assert.ok(/≈ \$150\.00/.test(txt('sol-sw-pay-usd')) && /≈ \$150\.00/.test(txt('sol-sw-recv-usd')));
+        { const d = txt('sol-swap-overlay') + txt('sol-sw-details'); assert.ok(/1 SOL ≈ 150 USDC/.test(d) && /0\.12%/.test(d) && /149\.25 USDC/.test(d) && /Jupiter · Raydium CLMM, Orca, Meteora b/.test(d), d); }
+        eq(httpLog.filter(h => h.u.startsWith(V2 + '/order')).length, 1, 'one preview request'); eq(new URL(httpLog[0].u).searchParams.get('taker'), null);
+        // slippage choice: remembered and sent
+        $$('sol-sw-slip').all('sol-tier')[2].onclick(); eq(backing.one_sol_swap_slip_v1, '100'); await wait(QW); eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('slippageBps'), '100');
+        $$('sol-sw-slip').all('sol-tier')[3].onclick(); assert.ok(/High slippage/.test(txt('sol-sw-slip-hint'))); $$('sol-sw-slip').all('sol-tier')[0].onclick(); await wait(QW);
+        // validation, Max, impact block, quote errors
+        SW.onAmount({ value: '10' }); eq(txt('sol-sw-btn-label'), 'Not enough SOL'); SW.onAmount({ value: '0.0000000001' }); eq(txt('sol-sw-btn-label'), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('sol-sw-status')));
+        SW.setPct(100); eq(SOL.parseUnits($$('sol-sw-amount').value, 9), 5000000000n - 890880n - 3000000n, 'Max keeps rent + 0.003 SOL'); await wait(QW);
+        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.3' }) }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Price impact too high'); eq($$('sol-sw-btn').disabled, true); assert.ok(/30\.0%/.test(txt('sol-sw-status')));
+        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.06' }) }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Review'); assert.ok(/price impact is high/.test(txt('sol-sw-notes')));
+        J.order = () => ({ status: 400, json: { error: 'no route' } }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Can’t swap'); assert.ok(/No route/.test(txt('sol-sw-status'))); resetJ();
+        J.order = () => ({ status: 503, json: null }); SW.onAmount({ value: '1' }); await wait(QW); assert.ok(/backup swap service/.test(txt('sol-sw-notes'))); resetJ();
+        SW.onAmount({ value: '1' }); await wait(QW);
+
+        // review -> confirm sheet built from the checked, simulated transaction
+        await SW.review(); assert.ok(open('sol-sw-confirm-overlay'));
+        eq([txt('sol-swcf-pay'), txt('sol-swcf-recv')], ['1 SOL', '150 USDC']); { const rows = txt('sol-swcf-rows'); assert.ok(/Minimum received149\.25 USDC/.test(rows) && /SlippageAuto \(0\.5%\)/.test(rows) && /Network fee≈ 0\.000008 SOL/.test(rows), rows); }
+        assert.ok(/opens 1 token account/.test(txt('sol-swcf-warn')) && /Checked before signing/.test(txt('sol-swcf-warn')));
+        // confirmed: overlay with Solscan, History entry, page closed
+        const signedBefore = httpLog.filter(h => h.u === V2 + '/execute').length; await SW.confirm();
+        eq(SW.isOpen(), false); eq(sso.length, 1); eq([sso[0].failed, sso[0].fromSym, sso[0].toSym, sso[0].fromAmt, sso[0].toAmt, sso[0].explorerBase, sso[0].chainName, sso[0].dex], [false, 'SOL', 'USDC', '1', '150.1', 'https://solscan.io/tx/', 'Solana', 'Jupiter'], 'actual amounts from /execute');
+        assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash)); eq([hist[0].type, hist[0].chainId, hist[0].wallet, hist[0].fromToken, hist[0].toToken, hist[0].failed, hist[0].hash], ['swap', SOL.CHAIN_ID, FROM, 'SOL', 'USDC', false, sso[0].hash]);
+        eq(httpLog.filter(h => h.u === V2 + '/execute').length, signedBefore + 1);
+        // refused before landing: nothing swapped, the sheet says so, Close returns to the page
+        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); J.exec = () => ({ status: 400, json: { status: 'Failed', code: -2003 } });
+        await SW.confirm(); assert.ok(/quote expired/.test(txt('sol-swcf-status')) && /Nothing was swapped/.test(txt('sol-swcf-status'))); eq(txt('sol-swcf-btn-label'), 'Close'); await SW.confirm(); assert.ok(!open('sol-sw-confirm-overlay') && SW.isOpen()); resetJ();
+        // on-chain failure
+        await wait(QW); await SW.review(); J.exec = () => ({ status: 200, json: { status: 'Failed', code: -1005 } }); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 3, err: { InstructionError: [3, { Custom: 6001 }] } }];
+        await SW.confirm(); eq(sso[1].failed, true); assert.ok(/slippage/.test(sso[1].failMsg)); eq(hist[1].failed, true); eq(SW.isOpen(), false); resetJ();
+        // unknown: Solscan link, a second tap / backdrop only closes, never a second swap
+        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); let ex = 0; J.exec = () => { ex++; return { status: 503, json: null }; };
+        await SW.confirm(); assert.ok(/Check Solscan/.test(txt('sol-swcf-status'))); assert.ok($$('sol-swcf-link').href.startsWith('https://solscan.io/tx/')); eq($$('sol-swcf-cancel').disabled, true); const ex1 = ex;
+        SW.closeConfirm(); eq(SW.isOpen(), false, 'backdrop closes the whole page'); eq(ex, ex1); resetJ();
+        // stale review is re-priced and shown again before anything is signed
+        { let t = 0; E.configure({ now: () => t }); SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); t = 25000; let ex2 = 0; J.exec = () => { ex2++; return { status: 200, json: { status: 'Success' } }; };
+          await SW.confirm(); eq(ex2, 0); assert.ok(/price was updated/.test(txt('sol-swcf-status'))); eq(txt('sol-swcf-btn-label'), 'Confirm swap'); await SW.confirm(); eq(ex2, 1); E.configure({ now: null }); resetJ(); }
+        // a transaction that fails the check never reaches the confirm sheet
+        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); J.tx = () => swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 4000000000 })] });
+        await SW.review(); assert.ok(!open('sol-sw-confirm-overlay')); assert.ok(/safety check/.test(txt('sol-sw-status'))); resetJ(); await wait(QW);
+        // locked wallet at confirm: error, sheet stays
+        await SW.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SW.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sol-swcf-status'))); assert.ok(open('sol-sw-confirm-overlay')); SW.closeConfirm(); SW.closeConfirm();
+        // token sheets: pay = held tokens only, receive = catalog + paste a mint
+        held = [acct4(USDC, '2500000', 6)]; SW.close(); SW.open(); await wait(QW);
+        SW.openTokens('pay'); { const rows = $$('sol-sw-token-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/2\.5 USDC/.test(rows[1].textContent)); eq($$('sol-sw-mint-wrap').style.display, 'none'); await rows[1].onclick(); }
+        eq([txt('sol-sw-pay-sym'), txt('sol-sw-bal'), txt('sol-sw-recv-sym')], ['USDC', 'Balance 2.5 USDC', 'Select'], 'paying with the receive token clears the receive side'); eq(txt('sol-sw-btn-label'), 'Select a token');
+        SW.openTokens('recv'); { const rows = $$('sol-sw-token-list').all('sol-wp-row'); assert.ok(rows.length >= 5 && /SOL/.test(rows[0].textContent)); eq($$('sol-sw-mint-wrap').style.display, ''); await rows[0].onclick(); }
+        eq(txt('sol-sw-recv-sym'), 'SOL'); SW.setPct(100); eq($$('sol-sw-amount').value, '2.5', 'token Max = full balance'); await wait(QW); eq(txt('sol-sw-btn-label'), 'Review'); eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('outputMint'), WSOL, 'SOL is quoted as wSOL');
+        await SW.flip(); eq([txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), $$('sol-sw-amount').value], ['SOL', 'USDC', ''], 'flip swaps sides and clears the amount');
+        SW.openTokens('recv'); $$('sol-sw-mint').value = '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'; await SW.addMint(); assert.ok(/Ethereum-style/.test(txt('sol-sw-mint-hint')));
+        $$('sol-sw-mint').value = 'nope'; await SW.addMint(); assert.ok(/not a valid Solana token/.test(txt('sol-sw-mint-hint')));
+        { const M = randAddr(); chain.mints[M] = mintAcct(T22, 6, ['transferHook']); $$('sol-sw-mint').value = M; await SW.addMint(); assert.ok(/token-2022/.test(txt('sol-sw-mint-hint'))); assert.ok(open('sol-sw-token-overlay'), 'the sheet stays open on an error'); }
+        { const M = randAddr(); chain.mints[M] = mintAcct(TOK, 4); $$('sol-sw-mint').value = M; await SW.addMint(); assert.ok(!open('sol-sw-token-overlay')); eq(txt('sol-sw-recv-sym'), M.slice(0, 4) + '…' + M.slice(-4)); assert.ok(/verified list/.test(txt('sol-sw-notes')), 'unknown mint warning'); }
+        SW.closeTokens();
+        // wallet switch reloads; a lock closes an idle page
+        SOL.emit('store:selected', { address: S3.getGroup(g3.id).wallets[1].address }); await wait(QW); eq(txt('sol-sw-from-addr'), S3.getGroup(g3.id).wallets[1].address); eq($$('sol-sw-amount').value, '');
+        SOL.emit('store:locked'); eq(SW.isOpen(), false);
+        // open({ inputMint, outputMint, amount }) pre-fills
+        held = [acct4(USDC, '2500000', 6)]; S3.setSelected(g3.id, 0); SW.open({ inputMint: USDC, outputMint: WSOL, amount: '1.5' }); await wait(QW * 2); eq([txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), $$('sol-sw-amount').value, txt('sol-sw-btn-label')], ['USDC', 'SOL', '1.5', 'Review']); SW.close();
+        SW.open({ inputMint: 'bad', amount: '1e9' }); await wait(QW); eq([txt('sol-sw-pay-sym'), $$('sol-sw-amount').value], ['SOL', '']); SW.close();
+
+        assert.deepStrictEqual(htmlSets4, [], 'the swap page never sets innerHTML');
+        SP.configure({ fetchJson: null, now: null }); delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._ssoOpen; }
+
+      // wiring + source rules
+      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), home = fs.readFileSync(path.join(root, '..', 'html-src/partials/page-home.html'), 'utf8');
+        for (const re of [/sol-swap\.js/g, /sol-swap-ui\.js/g, /styles\/features\/solana\/sol-swap\.css/g, /partials\/solana\/sol-swap-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
+        assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-swap-ui.js') && idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-family.js'));
+        assert.ok(idx.indexOf('sol-swap-overlays.html') < idx.indexOf('sol-home-overlays.html'), 'the wallet picker sits above the swap page');
+        eq((home.match(/SOL\.swap\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks Solana first');
+        eq((home.match(/SOL\.home\.notYet\('Bridge'\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge is guarded on the Solana pill');
+        { const tt = [], had = global.activeHomeChainId; global.showToast = m => tt.push(m); global.activeHomeChainId = 8453; eq(SOL.home.notYet('Bridge'), false); eq(tt.length, 0); assert.ok(SOL.family, 'family registered');
+          global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; }
+        assert.ok(/opts\.explorerBase/.test(rd('scripts/features/swap/swap-success-overlay.js')), 'the success overlay honours explorerBase');
+        const part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-swap-overlays.html'), 'utf8'), ui = rd('scripts/features/solana/sol-swap-ui.js');
+        for (const m of ui.matchAll(/\$\('([a-z0-9-]+)'\)/g)) assert.ok(part.includes('id="' + m[1] + '"'), 'markup has #' + m[1]);
+        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(ui), 'the swap screens never read a secret or write HTML');
+        const eng = rd('scripts/features/solana/sol-swap.js'); eq((eng.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n').match(/keypairFor\(/g) || []).length, 1, 'one key access, inside execute()'); assert.ok(/var kp = SOL\.store\.keypairFor\(req\.taker\)/.test(eng)); assert.ok(!/innerHTML|document\.|revealSecret|revealPhrase/.test(eng));
+        for (const f of ['sol-swap.js', 'sol-swap-ui.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+
+      rpc.getMultipleAccounts = savedP4.gma; rpc.simulate = savedP4.sim; rpc.getAccountInfo = savedP4.gai; rpc.getTokenAccountsByOwner = savedP4.gta; E.configure({ http: null, sleep: null, now: null, minGapMs: 1100, execPollMs: 2500, execAttempts: 8 }); E._reset(); }
+
     for (const k of Object.keys(saved)) rpc[k] = saved[k]; X.configure({ sleep: null, pollMs: 1500, timeoutMs: 90000 });
     { const txSrc = fs.readFileSync(path.join(root, 'scripts/features/solana/sol-tx.js'), 'utf8');
       assert.ok(/keypairFor\(plan\.from\)/.test(txSrc) && !/revealSecret|revealPhrase|\.secret\b|secretKey|parseSecret/.test(txSrc), 'sol-tx reads a key only through keypairFor, inside send()');

@@ -474,7 +474,15 @@
 
   function tokenCount() { return 1 + SOL.tokens.DEFAULTS.length + SOL.tokens.userMints().length; }
 
+  // Home buttons for features Solana does not have yet: on the Solana pill they say so instead of opening an EVM screen.
+  function notYet(name) {
+    if (!active()) return false;
+    toast((String(name || 'This feature')) + ' isn’t available for Solana yet', 'info');
+    return true;
+  }
+
   SOL.home = {
+    notYet: notYet,
     isActive: active, load: load, refresh: refresh, tokenCount: tokenCount,
     buildModel: buildModel, copyText: copyText, openReceive: openReceive,
     openPicker: openPicker, closePicker: closePicker, setPickFilter: setPickFilter,

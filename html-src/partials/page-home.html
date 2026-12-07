@@ -131,7 +131,7 @@
           <div class="hm-act-icon" style="background:rgba(99,102,241,0.28);color:var(--neon-purple);"><span class="material-icons-round">swap_horiz</span></div>
           <span class="hm-act-label">Swap</span>
         </div>
-        <div class="hm-act" onclick="event.stopPropagation();switchPage('bridge');rippleEffect(this,event)" ontouchend="event.stopPropagation();event.preventDefault();switchPage('bridge');rippleEffect(this,event)">
+        <div class="hm-act" onclick="event.stopPropagation();if(!(window.SOL&&SOL.home&&SOL.home.notYet&&SOL.home.notYet('Bridge')))switchPage('bridge');rippleEffect(this,event)" ontouchend="event.stopPropagation();event.preventDefault();if(!(window.SOL&&SOL.home&&SOL.home.notYet&&SOL.home.notYet('Bridge')))switchPage('bridge');rippleEffect(this,event)">
           <div class="hm-act-icon" style="background:rgba(34,211,238,0.26);color:var(--neon-cyan);"><span class="material-icons-round">alt_route</span></div>
           <span class="hm-act-label">Bridge</span>
         </div>
