@@ -39,7 +39,7 @@ function renderTxHistory() {
     var slug = (typeof TW_CHAIN_SLUG !== 'undefined' && TW_CHAIN_SLUG[chainId]) || null;
     if (!slug) {
       // extra slugs not in TW_CHAIN_SLUG
-      var extra = {250:'fantom',42220:'celo',100:'xdai',1101:'polygonzkevm',5000:'mantle',8217:'kaia'};
+      var extra = {250:'fantom',42220:'celo',100:'xdai',1101:'polygonzkevm',5000:'mantle',8217:'kaia',1151111081099710:'solana'};
       slug = extra[chainId] || null;
     }
     if (!slug) return '';
@@ -65,6 +65,7 @@ function renderTxHistory() {
       137: 'https://polygonscan.com/tx/', 56: 'https://bscscan.com/tx/',
       43114: 'https://snowtrace.io/tx/', 59144: 'https://lineascan.build/tx/',
       534352: 'https://scrollscan.com/tx/', 324: 'https://explorer.zksync.io/tx/',
+      1151111081099710: 'https://solscan.io/tx/',
     };
     if (chainId && FALLBACK[chainId]) return FALLBACK[chainId] + hash;
     // 4. Swap fallback → Base
@@ -78,7 +79,7 @@ function renderTxHistory() {
       const c = getAllChains().find(c => c.chainId === chainId);
       if (c) return c.name;
     }
-    const NAMES = {1:'Ethereum',8453:'Base',42161:'Arbitrum',10:'Optimism',137:'Polygon',56:'BSC',43114:'Avalanche',59144:'Linea',534352:'Scroll',324:'zkSync'};
+    const NAMES = {1:'Ethereum',8453:'Base',42161:'Arbitrum',10:'Optimism',137:'Polygon',56:'BSC',43114:'Avalanche',59144:'Linea',534352:'Scroll',324:'zkSync',1151111081099710:'Solana'};
     return NAMES[chainId] || fallback || ('Chain ' + chainId);
   }
 

@@ -1,6 +1,7 @@
 // ── QR classifier ─────────────────────────────────────────────
 // Turns the raw text of a scanned QR code into ONE of:
 //   { type:'address',       address, chainId?, token? }   wallet address (plain, ethereum:, EIP-681)
+//   { type:'address', family:'svm', address, amount?, token?, label? }   Solana address (bare base58 or a Solana Pay link)
 //   { type:'walletconnect', uri, version }                WalletConnect pairing link (also inside deep links)
 //   { type:'url',           url, host }                   website (http/https or a bare domain)
 //   { type:'unknown',       reason }                      anything else (never acted on)
@@ -51,6 +52,53 @@
     return res;
   }
 
+
+  // ── Solana (family 'svm'): a bare address is 32 bytes in base58; Solana Pay links look like
+  // solana:<recipient>?amount=1.5&spl-token=<mint>&label=...  (transaction-request links solana:https://... are not handled)
+  var B58_ALPHA = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  var B58_RE    = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  var SOLPAY_RE = /^solana:([1-9A-HJ-NP-Za-km-z]{32,44})(?:\?(.*))?$/i;
+  function _isSolAddress(s) {
+    if (typeof s !== 'string' || !B58_RE.test(s)) return false;
+    var bytes = [], i, j;
+    for (i = 0; i < s.length; i++) {
+      var carry = B58_ALPHA.indexOf(s.charAt(i));
+      for (j = 0; j < bytes.length; j++) { carry += bytes[j] * 58; bytes[j] = carry & 255; carry >>= 8; }
+      while (carry > 0) { bytes.push(carry & 255); carry >>= 8; }
+    }
+    for (i = 0; i < s.length && s.charAt(i) === '1'; i++) bytes.push(0);
+    return bytes.length === 32;
+  }
+  function _cleanLabel(v) {
+    return _safeDecode(String(v || '').replace(/\+/g, ' ')).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  }
+  function _parseSolana(text) {
+    var t = text.trim();
+    if (_isSolAddress(t)) return { type: 'address', family: 'svm', address: t };
+    var m = SOLPAY_RE.exec(t);
+    if (!m) return null;
+    if (!_isSolAddress(m[1])) return { type: 'unknown', reason: 'bad-address' };
+    var res = { type: 'address', family: 'svm', address: m[1] };
+    if (m[2]) {
+      var parts = m[2].split('&');
+      for (var i = 0; i < parts.length; i++) {
+        var eq = parts[i].indexOf('=');
+        if (eq < 0) continue;
+        var k = parts[i].slice(0, eq).toLowerCase(), v = parts[i].slice(eq + 1);
+        if (k === 'amount') {
+          if (!/^\d{1,20}(?:\.\d{1,18})?$/.test(v)) return { type: 'unknown', reason: 'bad-payment' };
+          res.amount = v;
+        } else if (k === 'spl-token') {
+          if (!_isSolAddress(v)) return { type: 'unknown', reason: 'bad-payment' };
+          res.token = v;
+        } else if (k === 'label') {
+          var lb = _cleanLabel(v); if (lb) res.label = lb;
+        }
+      }
+    }
+    return res;
+  }
+
   function _parseUrl(text) {
     var t = text.trim();
     if (/\s/.test(t)) return null;
@@ -88,6 +136,10 @@
     var a = _parseAddress(text);
     if (a) return a;
     if (/^0x[0-9a-fA-F]{20,}/.test(text)) return { type: 'unknown', reason: 'bad-address' };
+
+    // 2b. Solana address / Solana Pay
+    var sv = _parseSolana(text);
+    if (sv) return sv;
 
     // 3. Website
     var u = _parseUrl(text);

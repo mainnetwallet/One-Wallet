@@ -81,6 +81,7 @@ function saveTxToHistory(txData) {
               100:        'https://gnosisscan.io/tx/',
               250:        'https://ftmscan.com/tx/',
               10143:      'https://testnet.monadexplorer.com/tx/',
+              1151111081099710: 'https://solscan.io/tx/',
             };
             var base = (cid && _EXP[cid]) ? _EXP[cid] : 'https://basescan.org/tx/';
             explorerUrl = base + txHash;

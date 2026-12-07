@@ -336,7 +336,7 @@ async function fetchSendBalancesDynamic(addr, pkForCache, forceRpc) {
 }
 
 function openSendModal(preTokenId, preChainId, preFromPk) {
-  if (window.SOL && SOL.home && SOL.home.isActive()) { try { showToast('Sending on Solana is not available yet', 'info'); } catch (_) {} return; }
+  if (window.SOL && SOL.home && SOL.home.isActive()) { try { if (SOL.send) SOL.send.open(); } catch (_) {} return; }
   // Set chain before building lists
   if (preChainId) {
     sendSelectedChainId = preChainId;

@@ -780,6 +780,283 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(rd('scripts/features/solana/sol-home.js')), 'Home never calls a secret-reading API'); }
     delete global.document; delete global.Image; OneCrypto.setSecret('one:master:test-A'); }
 
+  // ══ P3 Send: transaction planning, building, signing, confirming (sol-tx.js, mocked RPC, real store + real signatures) ══
+  { const S3 = SOL.store, rpc = SOL.rpc, W3 = solanaWeb3;
+    OneCrypto.setSecret('one:master:test-T'); await S3.wipe(); eq(await S3.loadAsync(), true);
+    load('scripts/features/solana/sol-tx.js'); const X = SOL.tx; assert.ok(X && X.prepare && X.send);
+    const g3 = await S3.addGroup(spec('TxGroup')); const FROM = A0, kpF = SOL.derive.fromPhrase(PHRASE, 0);
+    const randAddr = () => new W3.Keypair().publicKey.toBase58(), MINT = randAddr(), TOK = SOL.PROGRAMS.token, T22 = SOL.PROGRAMS.token2022;
+    const pk = a => new W3.PublicKey(a);
+    const saved = {}; for (const k of ['getBalance', 'getAccountInfo', 'call', 'getMinimumBalanceForRentExemption', 'simulate', 'getRecentPrioritizationFees', 'getLatestBlockhash', 'sendRaw', 'getStatuses', 'getBlockHeight']) saved[k] = rpc[k];
+    X.configure({ sleep: async () => {}, pollMs: 0, timeoutMs: 60000, rebroadcastEvery: 3 });
+
+    // ── addresses and instruction layouts ──
+    { const ata = X.ataAddress(FROM, MINT, TOK), ata22 = X.ataAddress(FROM, MINT, T22);
+      assert.ok(SOL.isAddress(ata) && ata !== ata22 && !W3.PublicKey.isOnCurve(pk(ata).toBytes()), 'ATA is an off-curve PDA, per token program');
+      eq(X.ataAddress(FROM, MINT, TOK), ata, 'deterministic'); eq(X.ataAddress(FROM, MINT), ata, 'Token program is the default');
+      // independent check against the ATA program's seed rule
+      eq(W3.PublicKey.findProgramAddressSync([pk(FROM).toBytes(), pk(TOK).toBytes(), pk(MINT).toBytes()], pk(SOL.PROGRAMS.ata))[0].toBase58(), ata);
+      const tc = X.ixTransferChecked(randAddr(), MINT, randAddr(), FROM, 1234567890123n, 6, TOK);
+      eq(Array.from(tc.data), [12, ...new Array(8).fill(0).map((_, i) => Number((1234567890123n >> BigInt(8 * i)) & 255n)), 6]); eq(tc.keys.map(k => [k.isSigner, k.isWritable]), [[false, true], [false, false], [false, true], [true, false]]);
+      eq(tc.programId.toBase58(), TOK); eq(X.ixTransferChecked(randAddr(), MINT, randAddr(), FROM, 1n, 0, T22).programId.toBase58(), T22);
+      const ca = X.ixCreateAtaIdempotent(FROM, ata, randAddr(), MINT, TOK); eq(Array.from(ca.data), [1]); eq(ca.keys.length, 6); eq([ca.keys[0].isSigner, ca.keys[0].isWritable, ca.keys[1].isWritable], [true, true, true]);
+      eq([ca.keys[4].pubkey.toBase58(), ca.keys[5].pubkey.toBase58()], [SOL.PROGRAMS.system, TOK]); eq(ca.programId.toBase58(), SOL.PROGRAMS.ata); }
+
+    // ── fee tiers ──
+    { const fees = Array.from({ length: 100 }, (_, i) => ({ slot: i, prioritizationFee: i * 1000 })), t = X.feeTiers(1500, fees);
+      eq(t.map(x => x.id), ['slow', 'standard', 'fast', 'turbo']); eq(t[0].microLamports, 0); eq(t[0].totalLamports, 5000n);
+      for (let i = 1; i < 4; i++) assert.ok(t[i].microLamports > t[i - 1].microLamports && t[i].totalLamports > t[i - 1].totalLamports, 'tiers rise');
+      eq(t[1].microLamports, 49000); eq(t[1].priorityLamports, X.priorityLamports(1500, 49000)); eq(X.priorityLamports(1500, 49000), 74n, 'ceil(1500*49000/1e6)');
+      const huge = X.feeTiers(200000, [{ prioritizationFee: 9e9 }]); for (const x of huge) assert.ok(x.priorityLamports <= X.MAX_PRIORITY_LAMPORTS, 'priority capped at 0.002 SOL');
+      eq(X.feeTiers(1500, null).map(x => x.microLamports), [0, 5000, 50000, 500000], 'fixed ladder when the RPC gave nothing');
+      eq(X.feeTiers(1500, [{ prioritizationFee: 'x' }, null, { prioritizationFee: -5 }]).map(x => x.microLamports), [0, 5000, 50000, 500000]);
+      eq(X.feeTiers(1500, [{ prioritizationFee: 0 }])[1].microLamports, 1000, 'standard never below 1000 micro-lamports'); }
+
+    // ── mocked chain ──
+    let chain; const resetChain = () => { chain = { lamports: { [FROM]: 5000000000n }, accounts: {}, mints: {}, tokenAccounts: [], sims: [], sent: [], statuses: [], height: 100, bh: { blockhash: new W3.Keypair().publicKey.toBase58(), lastValidBlockHeight: 150 }, simOk: { err: null, unitsConsumed: 450 }, fees: [{ prioritizationFee: 2000 }], rentCalls: [], sendErr: null }; };
+    resetChain();
+    rpc.getBalance = async a => (chain.lamports[a] !== undefined ? chain.lamports[a] : 0n);
+    rpc.getAccountInfo = async (a, o) => { if (chain.mints[a]) return chain.mints[a]; return chain.accounts[a] || null; };
+    rpc.getMinimumBalanceForRentExemption = async n => { chain.rentCalls.push(n); return n === 165 ? 2039280 : 2074080 + (n - 170) * 6960; };
+    rpc.getRecentPrioritizationFees = async () => chain.fees;
+    rpc.simulate = async b64 => { chain.sims.push(b64); if (chain.simThrow) throw new Error('offline'); return chain.simOk; };
+    rpc.getLatestBlockhash = async () => chain.bh;
+    rpc.getBlockHeight = async () => chain.height++;
+    rpc.sendRaw = async (b64, o) => { chain.sent.push({ b64, o }); if (chain.sendErr) throw chain.sendErr; return 'sig'; };
+    rpc.getStatuses = async sigs => sigs.map(() => (chain.statuses.length ? chain.statuses.shift() : null));
+    const mintAcct = (program, decimals, exts) => ({ owner: program, data: { parsed: { type: 'mint', info: { decimals, extensions: (exts || []).map(e => ({ extension: e })) } } } });
+    const tokAcct = (pubkey, program, amount, state) => ({ pubkey, account: { owner: program, data: { parsed: { info: { state: state || 'initialized', tokenAmount: { amount: String(amount) } } } } } });
+    rpc.call = async (m, p) => { if (m === 'getTokenAccountsByOwner') return { value: chain.tokenAccounts }; throw new Error('unexpected rpc ' + m); };
+
+    // ── SOL: prepare ──
+    const TO = randAddr();
+    { const e1 = await rejects(X.prepare({ from: FROM, to: TO, amountRaw: 1000n }), 'below-rent'); assert.ok(/at least 0\.00089088 SOL/.test(e1.userMessage), 'new account needs the rent-exempt minimum');
+      chain.accounts[TO] = { lamports: 5, owner: SOL.PROGRAMS.system }; chain.lamports[TO] = 5n;
+      const p1 = await X.prepare({ from: FROM, to: TO, amountRaw: 1000n }); eq([p1.kind, p1.createAta, p1.decimals], ['sol', false, 9]); eq(p1.cuLimit, Math.ceil(450 * 1.2) + 150 > 600 ? Math.ceil(450 * 1.2) + 150 : 600, 'compute limit from the simulation');
+      eq(p1.tiers[0].totalLamports, 5000n); assert.ok(p1.tiers[1].microLamports >= 2000);
+      await rejects(X.prepare({ from: FROM, to: 'nope', amountRaw: 1n }), 'bad-to'); await rejects(X.prepare({ from: FROM, to: TO, amountRaw: 0n }), 'bad-amount'); await rejects(X.prepare({ from: FROM, to: TO, amountRaw: '5' }), 'bad-amount', 'strings are not amounts');
+      await rejects(X.prepare({ from: 'x', to: TO, amountRaw: 1n }), 'bad-from');
+      const sp = chain.sims.length; chain.simOk = { err: 'AccountNotFound' }; const p2 = await X.prepare({ from: FROM, to: TO, amountRaw: 1000n }); eq(p2.simErr, 'AccountNotFound', 'simulation error is surfaced'); eq(p2.cuLimit, 1500, 'default limit when the simulation fails');
+      chain.simOk = { err: null, unitsConsumed: 450 }; chain.simThrow = true; const p3 = await X.prepare({ from: FROM, to: TO, amountRaw: 1000n }); eq(p3.cuLimit, 1500, 'default limit when offline'); delete chain.simThrow;
+      chain.lamports[FROM] = 1000n; const e2 = await rejects(X.prepare({ from: FROM, to: TO, amountRaw: 1000n }), 'insufficient-sol'); assert.ok(/network fee/.test(e2.userMessage));
+      chain.lamports[FROM] = 1000000000n; const p4 = await X.prepare({ from: FROM, to: TO, amountRaw: 999900000n }); assert.ok(p4.warnings.some(w => /less than 0\.00089088 SOL/.test(w)), 'dust-left warning');
+      const fee = p4.tiers[1].totalLamports, mx = X.maxSol(1000000000n, fee); eq(mx, 1000000000n - fee - 890880n); eq(X.maxSol(5000n, 5000n), 0n); eq(X.maxSol(900000n, 5000n), 4120n); eq(X.maxSol(800000n, 5000n), 0n, 'never negative');
+      chain.accounts[TO] = { lamports: 5, owner: randAddr() }; assert.ok((await X.prepare({ from: FROM, to: TO, amountRaw: 1000n })).warnings.some(w => /program-owned/.test(w)));
+      chain.accounts[TO] = { lamports: 5, owner: SOL.PROGRAMS.system }; chain.lamports[FROM] = 5000000000n; }
+
+    // ── SOL: build, inspect, sign (real signature verification) ──
+    { const plan = await X.prepare({ from: FROM, to: TO, amountRaw: 123456789n }), tier = plan.tiers[2];
+      const tx = X.buildTransfer(plan, tier.microLamports, plan.cuLimit, chain.bh.blockhash); eq(tx.instructions.length, 3, 'limit + price + transfer');
+      eq(X.buildTransfer(plan, 0, plan.cuLimit, chain.bh.blockhash).instructions.length, 2, 'no price instruction at 0');
+      eq(W3.ComputeBudgetInstruction.decodeSetComputeUnitLimit(tx.instructions[0]).units, plan.cuLimit); eq(Number(W3.ComputeBudgetInstruction.decodeSetComputeUnitPrice(tx.instructions[1]).microLamports), tier.microLamports);
+      const dt = W3.SystemInstruction.decodeTransfer(tx.instructions[2]); eq([dt.fromPubkey.toBase58(), dt.toPubkey.toBase58(), dt.lamports], [FROM, TO, 123456789n]);
+      eq(X.inspect(tx, plan), { ok: true });
+      tx.sign(kpF); const round = W3.Transaction.from(tx.serialize()); assert.ok(round.verifySignatures(), 'signature verifies'); eq(round.feePayer.toBase58(), FROM);
+      // tampering: a second transfer, a foreign program, a wrong fee payer, a different amount, a foreign signer
+      const evil = () => X.buildTransfer(plan, 0, plan.cuLimit, chain.bh.blockhash);
+      { const t = evil(); t.add(X.ixTransferSol(FROM, randAddr(), 1n)); assert.ok(!X.inspect(t, plan).ok, 'extra transfer'); }
+      { const t = evil(); t.add(new W3.TransactionInstruction({ programId: pk(randAddr()), keys: [], data: Uint8Array.of(1) })); assert.ok(/unexpected program/.test(X.inspect(t, plan).reason), 'foreign program'); }
+      { const t = evil(); t.feePayer = pk(TO); assert.ok(/fee payer/.test(X.inspect(t, plan).reason)); }
+      { const t = X.buildTransfer(Object.assign({}, plan, { amountRaw: 5n }), 0, plan.cuLimit, chain.bh.blockhash); assert.ok(/amount mismatch/.test(X.inspect(t, plan).reason)); }
+      { const t = evil(); t.add(X.ixTransferChecked(randAddr(), MINT, randAddr(), FROM, 1n, 6, TOK)); assert.ok(!X.inspect(t, plan).ok, 'token transfer inside a SOL send'); }
+      { const t = evil(); t.instructions[1].keys.push({ pubkey: pk(randAddr()), isSigner: true, isWritable: false }); assert.ok(/unexpected signer/.test(X.inspect(t, plan).reason)); } }
+
+    // ── SOL: send (real keypair from the encrypted store), confirmation, failure, expiry, locked ──
+    { const plan = await X.prepare({ from: FROM, to: TO, amountRaw: 777n }); const stages = [];
+      chain.statuses = [null, { confirmationStatus: 'confirmed', slot: 4242, err: null }];
+      const r = await X.send(plan, 'standard', s => stages.push(s)); eq(r.status, 'confirmed'); eq(r.slot, 4242); eq(stages, ['signing', 'sending', 'confirming']);
+      const sent = W3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(sent.verifySignatures()); eq(SOL.b58.encode(sent.signature), r.signature, 'returned signature = the real signature'); eq(sent.recentBlockhash, chain.bh.blockhash);
+      eq(chain.sent[0].o.skipPreflight, false, 'first broadcast runs preflight');
+      eq(W3.SystemInstruction.decodeTransfer(sent.instructions[sent.instructions.length - 1]).lamports, 777n);
+      eq(X.tierById(plan, 'nonsense').id, 'standard', 'unknown tier falls back to standard');
+      // failed on chain
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: { InstructionError: [2, { Custom: 1 }] } }]; const f = await X.send(plan, 'slow'); eq(f.status, 'failed'); assert.ok(/Not enough SOL/.test(X.friendlyError({ data: { err: f.err } }, plan)));
+      // rebroadcast while waiting, then confirmed
+      chain.sent = []; chain.statuses = [null, null, null, null, { confirmationStatus: 'finalized', slot: 5, err: null }]; const rb = await X.send(plan, 'fast'); eq(rb.status, 'confirmed'); assert.ok(chain.sent.length >= 2 && chain.sent.slice(1).every(s => s.o.skipPreflight === true), 'rebroadcast without preflight');
+      // blockhash expires: never landed
+      chain.height = 100; chain.bh = { blockhash: chain.bh.blockhash, lastValidBlockHeight: 103 }; chain.statuses = []; const ex = await X.send(plan, 'standard'); eq(ex.status, 'expired');
+      // rejected by the node, but a status exists (the node accepted it before the error): treated as sent
+      chain.bh.lastValidBlockHeight = 10000; chain.sendErr = new Error('timeout'); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 1, err: null }, { confirmationStatus: 'confirmed', slot: 1, err: null }]; eq((await X.send(plan, 'standard')).status, 'confirmed');
+      // hard rejection with no status: error carries the signature and a friendly text
+      chain.statuses = []; chain.sendErr = Object.assign(new Error('Transaction simulation failed'), { data: { err: 'InsufficientFundsForFee' } }); const he = await rejects(X.send(plan, 'standard'), undefined); eq(typeof he.signature, 'string'); assert.ok(/network fee/.test(X.friendlyError(he, plan))); chain.sendErr = null;
+      // unknown outcome after the timeout
+      X.configure({ timeoutMs: 0 }); chain.statuses = []; eq((await X.send(plan, 'standard')).status, 'unknown'); X.configure({ timeoutMs: 60000 });
+      // locked: no key, no signing, no plaintext fallback
+      OneCrypto.setSecret('one:master:other'); S3.clearCache(); const le = await rejects(X.send(plan, 'standard'), 'locked'); assert.ok(/locked/i.test(le.userMessage));
+      OneCrypto.setSecret('one:master:test-T'); await S3.loadAsync(); eq(S3.keypairFor(FROM).publicKey.toBase58(), FROM, 'unlocks again'); }
+
+    // ── SPL ──
+    { const DEST_ATA = X.ataAddress(TO, MINT, TOK), SRC_ATA = X.ataAddress(FROM, MINT, TOK), OTHER = randAddr();
+      chain.lamports[FROM] = 5000000000n; chain.mints[MINT] = mintAcct(TOK, 6); chain.tokenAccounts = [tokAcct(SRC_ATA, TOK, 5000000)]; chain.accounts[TO] = { lamports: 1, owner: SOL.PROGRAMS.system };
+      const base = { from: FROM, to: TO, mint: MINT, amountRaw: 1500000n, decimals: 6, program: TOK };
+      // recipient has no token account: ATA is created, rent shown
+      const p = await X.prepare(base); eq([p.kind, p.createAta, p.destAta, p.sourceAccount, p.rentLamports], ['spl', true, DEST_ATA, SRC_ATA, 2039280n]); eq(chain.rentCalls.pop(), 165);
+      assert.ok(p.cuLimit > 0); const tx = X.buildTransfer(p, p.tiers[1].microLamports, p.cuLimit, chain.bh.blockhash); eq(tx.instructions.length, 4, 'limit + price + create ATA + transfer'); eq(X.inspect(tx, p), { ok: true });
+      eq(tx.instructions[2].programId.toBase58(), SOL.PROGRAMS.ata); const tcI = tx.instructions[3]; eq([tcI.keys[0].pubkey.toBase58(), tcI.keys[1].pubkey.toBase58(), tcI.keys[2].pubkey.toBase58()], [SRC_ATA, MINT, DEST_ATA]);
+      // recipient already has the token account: no ATA instruction, no rent
+      chain.accounts[DEST_ATA] = { lamports: 2039280, owner: TOK }; const p2 = await X.prepare(base); eq([p2.createAta, p2.rentLamports], [false, 0n]); eq(X.buildTransfer(p2, 0, p2.cuLimit, chain.bh.blockhash).instructions.length, 2);
+      chain.accounts[DEST_ATA] = { lamports: 1, owner: OTHER }; await rejects(X.prepare(base), 'dest-owner'); delete chain.accounts[DEST_ATA];
+      // sign + send an SPL transfer with ATA creation; verify the real signed bytes
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 77, err: null }]; chain.sent = []; const rs = await X.send(p, 'standard'); eq(rs.status, 'confirmed');
+      const st = W3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(st.verifySignatures()); const last = st.instructions[st.instructions.length - 1]; eq(Array.from(last.data.slice(1, 9)), [0x60, 0xE3, 0x16, 0, 0, 0, 0, 0], '1_500_000 little endian'); eq(last.data[9], 6);
+      // balances and sources
+      await rejects(X.prepare(Object.assign({}, base, { amountRaw: 9000000n })), 'insufficient-token');
+      chain.tokenAccounts = [tokAcct(SRC_ATA, TOK, 1000000), tokAcct(OTHER, TOK, 1000000)]; await rejects(X.prepare(base), 'split-accounts');
+      chain.tokenAccounts = [tokAcct(OTHER, TOK, 9000000), tokAcct(SRC_ATA, TOK, 2000000)]; eq((await X.prepare(base)).sourceAccount, SRC_ATA, 'the ATA is preferred when it can cover the amount');
+      chain.tokenAccounts = [tokAcct(OTHER, TOK, 9000000), tokAcct(SRC_ATA, TOK, 100)]; eq((await X.prepare(base)).sourceAccount, OTHER, 'otherwise the account that can');
+      chain.tokenAccounts = [tokAcct(SRC_ATA, TOK, 9000000, 'frozen')]; await rejects(X.prepare(base), 'insufficient-token', 'frozen accounts are skipped');
+      chain.tokenAccounts = [tokAcct(SRC_ATA, T22, 9000000)]; await rejects(X.prepare(base), 'insufficient-token', 'accounts of another program are skipped');
+      chain.tokenAccounts = [tokAcct(SRC_ATA, TOK, 5000000)];
+      // SOL for fee + rent
+      chain.lamports[FROM] = 2039280n + 4000n; const e = await rejects(X.prepare(base), 'insufficient-sol'); assert.ok(/new token account/.test(e.userMessage)); chain.lamports[FROM] = 5000000000n;
+      // mint checks
+      chain.mints[MINT] = mintAcct(T22, 6); await rejects(X.prepare(base), 'mint-program'); chain.mints[MINT] = mintAcct(TOK, 9); await rejects(X.prepare(base), 'decimals'); chain.mints[MINT] = { owner: TOK, data: { parsed: { type: 'account', info: {} } } }; await rejects(X.prepare(base), 'mint-bad'); delete chain.mints[MINT]; await rejects(X.prepare(base), 'mint-missing');
+      // Token-2022
+      const A22 = X.ataAddress(TO, MINT, T22), S22 = X.ataAddress(FROM, MINT, T22), b22 = Object.assign({}, base, { program: T22 });
+      chain.tokenAccounts = [tokAcct(S22, T22, 5000000)];
+      chain.mints[MINT] = mintAcct(T22, 6, ['metadataPointer']); const q = await X.prepare(b22); eq([q.destAta, q.createAta, q.rentLamports], [A22, true, 2074080n]); eq(chain.rentCalls.pop(), 170); eq(X.buildTransfer(q, 0, q.cuLimit, chain.bh.blockhash).instructions[1].keys[5].pubkey.toBase58(), T22); eq(X.inspect(X.buildTransfer(q, 0, q.cuLimit, chain.bh.blockhash), q), { ok: true });
+      chain.mints[MINT] = mintAcct(T22, 6, ['transferFeeConfig']); const q2 = await X.prepare(b22); assert.ok(q2.warnings.some(w => /transfer fee/.test(w))); eq(chain.rentCalls.pop(), 182);
+      chain.mints[MINT] = mintAcct(T22, 6, ['transferHook']); await rejects(X.prepare(b22), 'blocked-ext'); chain.mints[MINT] = mintAcct(T22, 6, ['nonTransferable']); await rejects(X.prepare(b22), 'blocked-ext');
+      chain.mints[MINT] = mintAcct(T22, 6, ['defaultAccountState']); assert.ok((await X.prepare(b22)).warnings.some(w => /frozen/.test(w))); }
+
+    // ── friendly errors ──
+    { const fe = X.friendlyError, sol = { kind: 'sol' };
+      assert.ok(/rent/.test(fe({ data: { err: 'InsufficientFundsForRent' } }))); assert.ok(/network fee/.test(fe({ data: { err: 'InsufficientFundsForFee' } }))); assert.ok(/no SOL yet/.test(fe({ data: { err: 'AccountNotFound' } })));
+      assert.ok(/try again/i.test(fe({ message: 'Blockhash not found' }))); assert.ok(/Not enough SOL/.test(fe({ data: { err: { InstructionError: [0, { Custom: 1 }] } } }, sol))); assert.ok(/Not enough tokens/.test(fe({ data: { err: { InstructionError: [3, { Custom: 1 }] } } }, { kind: 'spl' })));
+      assert.ok(/frozen/.test(fe({ data: { err: { InstructionError: [3, { Custom: 17 }] } } }))); assert.ok(/Couldn.t reach/.test(fe(new Error('Failed to fetch')))); assert.ok(/busy/.test(fe(new Error('HTTP 429'))));
+      eq(fe(new Error('weird internal text with 0xdeadbeef')), 'The transaction could not be completed.', 'unknown errors never echo raw node text'); }
+
+    // ══ P3 Send screens (sol-send.js, mini DOM, mocked chain) + QR classifier ══
+    { load('scripts/features/scan/qr-classify.js'); const qc = global.qrClassify, SP = SOL.prices;
+      const A = randAddr(), M = randAddr();
+      eq(qc(A), { type: 'address', family: 'svm', address: A }); eq(qc('  ' + A + '\n'), { type: 'address', family: 'svm', address: A });
+      eq(qc('solana:' + A), { type: 'address', family: 'svm', address: A });
+      eq(qc('solana:' + A + '?amount=1.5&spl-token=' + M + '&label=Caf%C3%A9%20%3Cb%3E+Bar&message=hi&memo=x'), { type: 'address', family: 'svm', address: A, amount: '1.5', token: M, label: 'Café b Bar' });
+      eq(qc('SOLANA:' + A + '?amount=2').amount, '2');
+      for (const bad of ['solana:' + A + '?amount=-1', 'solana:' + A + '?amount=1e9', 'solana:' + A + '?amount=1.5.5', 'solana:' + A + '?spl-token=nope']) eq(qc(bad).type, 'unknown', bad);
+      eq(qc('solana:' + A.slice(0, 20)).type, 'unknown'); eq(qc('solana:https://example.com/pay').type, 'unknown', 'transaction-request links are not handled');
+      eq(qc('1'.repeat(31)).type, 'unknown', '31 bytes is not an address'); eq(qc('1'.repeat(33)).type, 'unknown'); eq(qc('1'.repeat(32)).family, 'svm', 'all-zero 32 bytes is an address');
+      eq(qc('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'), { type: 'address', address: '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe' }, 'EVM results unchanged');
+      eq(qc('https://example.com/' + A).type, 'url'); eq(qc('wc:' + 'a'.repeat(64) + '@2?relay-protocol=irn&symKey=' + 'b'.repeat(64)).type, 'walletconnect');
+      for (const m of ['0OIl'.repeat(10), 'x'.repeat(40)]) assert.notStrictEqual(qc(m).family, 'svm', 'not base58');
+    }
+    { const rpcS = SOL.rpc, SP = SOL.prices, orig = { gta: rpcS.getTokenAccountsByOwner, refresh: SOL.home.refresh }; SOL.home.refresh = () => {};
+      const htmlSets3 = [], reg = {};
+      class N3 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+        set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
+        get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets3.push(String(v)); this.children = []; this._text = ''; }
+        appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
+        remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
+        setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
+        get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
+        get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
+        all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
+      global.Image = class extends N3 { constructor() { super('img'); } };
+      global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N3('div'), { id })), createElement: t => new N3(t), addEventListener() {}, readyState: 'complete' };
+      const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms));
+      const toastsS = []; global.showToast = m => { toastsS.push(String(m)); }; global.haptic = () => {};
+      const hist = [], sso = []; global.saveTxToHistory = e => { hist.push(e); }; global._sndSsoOpen = o => { sso.push(o); };
+      load('scripts/features/solana/sol-send.js'); const SD = SOL.send; assert.ok(SD && SD.open);
+      const acct3 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
+      const USDC = SOL.MINTS.usdc; let held = [];
+      rpcS.getTokenAccountsByOwner = async (o, p) => (p === TOK ? held : []);
+      SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [SOL.MINTS.wsol]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1;
+      resetChain(); chain.lamports[FROM] = 5000000000n; chain.accounts[TO] = { lamports: 5, owner: SOL.PROGRAMS.system }; chain.lamports[TO] = 5n;
+      const PLAN_WAIT = 700;
+
+      // no wallet selected yet / feature flag
+      S3.clearSelected();
+      backing.one_solana_enabled = '0'; eq(SD.open(), false); assert.ok(/switched off/.test(toastsS.pop())); delete backing.one_solana_enabled;
+      S3.setSelected(g3.id, 0);
+
+      // open: balance, token pill, fee tiers, button state
+      eq(SD.open(), true); assert.ok($$('sol-send-overlay').classList.contains('open')); await wait(80);
+      eq(txt('sol-send-bal'), 'Balance 5 SOL'); eq(txt('sol-send-pill-sym'), 'SOL'); eq(txt('sol-send-from-addr'), FROM); assert.ok(/TxGroup/.test(txt('sol-send-from-name')));
+      eq(txt('sol-send-btn-label'), 'Enter an amount'); eq($$('sol-send-btn').disabled, true); eq($$('sol-send-tiers').all('sol-tier').length, 4);
+      SD.onAmount({ value: '0,5' }); eq(txt('sol-send-btn-label'), 'Enter a recipient');
+      SD.onTo('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'); eq(txt('sol-send-btn-label'), 'Invalid address'); assert.ok(/Ethereum-style/.test(txt('sol-send-to-hint'))); assert.ok($$('sol-send-to-hint').className.includes('err'));
+      SD.onTo('1'.repeat(40)); assert.ok(/Not a valid Solana address/.test(txt('sol-send-to-hint')));
+      SD.onTo(TO); eq(txt('sol-send-to-hint'), ''); eq(txt('sol-send-btn-label'), 'Checking…'); eq($$('sol-send-btn').disabled, true);
+      await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Review'); eq($$('sol-send-btn').disabled, false); assert.ok(/≈ \$75\.00/.test(txt('sol-send-usd')), txt('sol-send-usd'));
+      { const tiers = $$('sol-send-tiers').all('sol-tier'); eq(tiers.map(t => t.children[0].textContent), ['Slow', 'Standard', 'Fast', 'Turbo']); eq(tiers[0].children[1].textContent, '0.000005'); eq(tiers.filter(t => t.className.includes(' on')).length, 1); assert.ok(tiers[1].className.includes(' on'), 'standard is the default');
+        tiers[3].onclick(); assert.ok($$('sol-send-tiers').all('sol-tier')[3].className.includes(' on')); eq(backing.one_sol_fee_tier_v1, 'turbo', 'tier choice is remembered'); $$('sol-send-tiers').all('sol-tier')[1].onclick(); }
+      // validation messages
+      SD.onAmount({ value: '999' }); eq(txt('sol-send-btn-label'), 'Not enough SOL'); SD.onAmount({ value: '0.0000000001' }); eq(txt('sol-send-btn-label'), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('sol-send-status')));
+      { const o = { value: 'a1b.2.3' }; SD.onAmount(o); eq(o.value, '1.23', 'letters and extra dots are stripped'); }
+      // percent / Max keep the rent-exempt minimum
+      SD.setPct(100); await wait(PLAN_WAIT); { const fee = X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 1000n }), 'standard').totalLamports; const amt = SOL.parseUnits($$('sol-send-amount').value, 9); eq(5000000000n - amt - fee >= 890880n, true, 'Max leaves the rent-exempt minimum'); eq(txt('sol-send-btn-label'), 'Review'); }
+      SD.setPct(50); await wait(PLAN_WAIT); assert.ok(SOL.parseUnits($$('sol-send-amount').value, 9) < 2500000000n && SOL.parseUnits($$('sol-send-amount').value, 9) > 2400000000n, '50% of the spendable amount');
+      SD.onAmount({ value: '0.5' }); await wait(PLAN_WAIT);
+
+      // review -> confirm sheet
+      SD.review(); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq(txt('sol-cf-amount'), '0.5 SOL'); eq(txt('sol-cf-to'), TO); eq(txt('sol-cf-from'), FROM); assert.ok(/Standard/.test(txt('sol-cf-fee')));
+      assert.ok(/haven.t sent to this address before/.test(txt('sol-cf-warn'))); eq($$('sol-cf-rent-row').style.display, 'none');
+      eq(txt('sol-cf-total'), SOL.formatUnits(500000000n + X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 500000000n }), 'standard').totalLamports, 9) + ' SOL'); // same fee model
+      // success path: history, recents, success overlay, everything closed
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 31337, err: null }]; chain.sent = [];
+      await SD.confirm(); eq(chain.sent.length >= 1, true); eq(SD.isOpen(), false); assert.ok(!$$('sol-send-overlay').classList.contains('open') && !$$('sol-send-confirm-overlay').classList.contains('open'));
+      eq(sso.length, 1); eq([sso[0].failed, sso[0].sym, sso[0].amt, sso[0].chainName, sso[0].explorerBase, sso[0].toAddr, sso[0].block], [false, 'SOL', '0.5', 'Solana', 'https://solscan.io/tx/', TO, 31337]); assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash), 'base58 signature');
+      eq([hist[0].type, hist[0].chainId, hist[0].hash, hist[0].wallet, hist[0].fromToken, hist[0].failed], ['send', SOL.CHAIN_ID, sso[0].hash, FROM, 'SOL', false]); assert.ok(/^0\.5 SOL → /.test(hist[0].pair));
+      eq(JSON.parse(backing.one_sol_recent_v1), [TO], 'recipient remembered (public address only)');
+
+      // on-chain failure -> failed overlay + failed history entry
+      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review();
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 5, err: { InstructionError: [2, { Custom: 1 }] } }]; await SD.confirm();
+      eq(sso.length, 2); eq(sso[1].failed, true); assert.ok(/Not enough SOL/.test(sso[1].failMsg)); eq(hist[1].failed, true);
+      // expired blockhash: nothing sent, sheet stays so the person can retry
+      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); chain.height = 100; chain.bh = { blockhash: chain.bh.blockhash, lastValidBlockHeight: 102 }; chain.statuses = [];
+      await SD.confirm(); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq(txt('sol-cf-btn-label'), 'Try again'); assert.ok(/nothing was sent/.test(txt('sol-cf-status'))); eq($$('sol-cf-btn').disabled, false); eq(sso.length, 2);
+      // unknown outcome: link to the explorer, and a second tap only closes (never double-sends)
+      X.configure({ timeoutMs: 0 }); chain.bh.lastValidBlockHeight = 10000; chain.sent = []; await SD.confirm(); X.configure({ timeoutMs: 60000 }); assert.ok(/Check Solscan/.test(txt('sol-cf-status'))); assert.ok($$('sol-cf-link').href.startsWith('https://solscan.io/tx/')); const sentN = chain.sent.length;
+      await SD.confirm(); eq(SD.isOpen(), false); eq(chain.sent.length, sentN, 'no second broadcast');
+      // locked wallet while sending reports an error and keeps the sheet
+      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SD.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sol-cf-status'))); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq($$('sol-cf-btn').disabled, false); SD.close();
+      // closing is refused while a send runs; a lock event closes an idle page
+      SD.open(); await wait(50); assert.ok(SD.isOpen()); SOL.emit('store:locked'); eq(SD.isOpen(), false);
+
+      // tokens: pick USDC (no token account at the recipient yet -> rent notice), unknown extension warnings flow through
+      held = [acct3(USDC, '2500000', 6)]; chain.mints[USDC] = mintAcct(TOK, 6); chain.tokenAccounts = [tokAcct(X.ataAddress(FROM, USDC, TOK), TOK, 2500000)]; chain.bh.lastValidBlockHeight = 10000;
+      SD.open({ to: TO }); await wait(80); SD.openTokens(); { const rows = $$('sol-send-token-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/USDC/.test(rows[1].textContent) && /2\.5 USDC/.test(rows[1].textContent)); rows[1].onclick(); }
+      eq(txt('sol-send-pill-sym'), 'USDC'); eq(txt('sol-send-bal'), 'Balance 2.5 USDC'); SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Review');
+      assert.ok(/\+0\.002039 SOL rent for the recipient.s token account/.test(txt('sol-send-notes')), txt('sol-send-notes')); assert.ok(/≈ \$1\.00/.test(txt('sol-send-usd')));
+      SD.setPct(100); eq($$('sol-send-amount').value, '2.5'); await wait(PLAN_WAIT); SD.onAmount({ value: '3' }); eq(txt('sol-send-btn-label'), 'Not enough USDC');
+      SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); SD.review(); eq(txt('sol-cf-amount'), '1 USDC'); eq($$('sol-cf-rent-row').style.display, ''); assert.ok(/^\+0\.002039 SOL$/.test(txt('sol-cf-rent'))); assert.ok(/token account is created/.test(txt('sol-cf-warn')));
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: null }]; chain.sent = []; await SD.confirm(); { const t = solanaWeb3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(t.verifySignatures()); eq(t.instructions[t.instructions.length - 1].data[9], 6); }
+      eq([sso[sso.length - 1].sym, sso[sso.length - 1].amt], ['USDC', '1']);
+      // a plan the chain rejects keeps the button disabled with the reason
+      chain.simOk = { err: 'AccountNotFound' }; SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Can’t send'); eq($$('sol-send-btn').disabled, true); assert.ok(/no SOL yet/.test(txt('sol-send-status'))); chain.simOk = { err: null, unitsConsumed: 450 }; SD.close();
+      // wallets sheet + recents
+      SD.open(); await wait(80); SD.openRecipients(); { const rows = $$('sol-send-to-list').all('sol-wp-row'); assert.ok(rows.length >= 3, 'other wallets of the group + the recent recipient'); const own = S3.getGroup(g3.id).wallets[1].address; assert.ok(rows.some(r => r.children[0].children[1].textContent === own.slice(0, 5) + '…' + own.slice(-5))); rows[0].onclick(); }
+      assert.ok(SOL.isAddress($$('sol-send-to').value) && $$('sol-send-to').value !== FROM); assert.ok(!$$('sol-send-to-overlay').classList.contains('open')); SD.close();
+      // QR: scan button flags the Solana flow; a Solana Pay scan fills recipient, token and amount
+      let scanned = 0; global.openSendQrScanner = f => { scanned++; eq(f, false); }; SD.open(); await wait(80); SD.scan(); eq(scanned, 1); eq(global._qrSolSend, true); global._qrSolSend = false;
+      SD.applyScan({ type: 'address', family: 'svm', address: TO, token: USDC, amount: '0.25' }); await wait(PLAN_WAIT); eq([txt('sol-send-pill-sym'), $$('sol-send-amount').value, $$('sol-send-to').value], ['USDC', '0.25', TO]); eq(txt('sol-send-btn-label'), 'Review');
+      SD.applyScan({ type: 'address', family: 'svm', address: TO, token: randAddr() }); assert.ok(/don.t hold the token/.test(txt('sol-send-status'))); SD.close();
+      SD.applyScan({ type: 'address', family: 'svm', address: TO, amount: '1' }); await wait(80); eq(SD.isOpen(), true, 'a scan from Home opens Send'); eq($$('sol-send-to').value, TO); SD.close(); SD.applyScan({ address: 'bad' }); assert.ok(/not a valid Solana address/.test(toastsS.pop()));
+
+      assert.deepStrictEqual(htmlSets3, [], 'sol-send never sets innerHTML with content');
+      rpcS.getTokenAccountsByOwner = orig.gta; /* SOL.home.refresh stays stubbed: sol-send schedules one delayed refresh that outlives this block */ SP.configure({ fetchJson: null, now: null });
+      delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._sndSsoOpen; delete global.openSendQrScanner; }
+
+    // wiring
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8');
+      for (const re of [/sol-tx\.js/g, /sol-send\.js/g, /styles\/features\/solana\/sol-send\.css/g, /partials\/solana\/sol-send-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
+      assert.ok(idx.indexOf('sol-send-overlays.html') < idx.indexOf('sol-home-overlays.html'), 'the wallet picker sits above the send page');
+      assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-send.js'));
+      assert.ok(rd('scripts/features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js').includes('SOL.send.open()'), 'Home Send opens the Solana flow');
+      const qs = rd('scripts/features/scan/qr-scanner.js'); assert.ok(qs.includes('SOL.send.applyScan(res)') && qs.includes('_qrSolSend') && qs.includes("res.family === 'svm'"));
+      assert.ok(rd('scripts/features/wallet/app-main/tx-history-render.js').includes('1151111081099710') && rd('scripts/features/wallet/app-main/tx-history-store-and-status.js').includes('solscan.io'), 'history knows the Solana explorer');
+      const ss = rd('scripts/features/solana/sol-send.js'); assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(ss), 'the send screens never read a secret');
+      for (const m of ss.matchAll(/innerHTML\s*=\s*([^;]+);/g)) eq(m[1].trim(), "''", 'sol-send only clears with innerHTML');
+      for (const f of ['sol-tx.js', 'sol-send.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+
+    for (const k of Object.keys(saved)) rpc[k] = saved[k]; X.configure({ sleep: null, pollMs: 1500, timeoutMs: 90000 });
+    { const txSrc = fs.readFileSync(path.join(root, 'scripts/features/solana/sol-tx.js'), 'utf8');
+      assert.ok(/keypairFor\(plan\.from\)/.test(txSrc) && !/revealSecret|revealPhrase|\.secret\b|secretKey|parseSecret/.test(txSrc), 'sol-tx reads a key only through keypairFor, inside send()');
+      assert.ok(!/innerHTML|document\./.test(txSrc), 'sol-tx never touches the DOM'); }
+    OneCrypto.setSecret('one:master:test-A'); }
+
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');

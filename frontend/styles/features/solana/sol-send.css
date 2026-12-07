@@ -1,0 +1,32 @@
+/* Solana Send (P3): fee tiers, hints, notes, confirm sheet. Reuses the EVM send page classes; theme variables only. */
+.sol-tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sol-tier { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 4px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-raised); color: var(--text-primary); cursor: pointer; font-family: var(--font-ui); min-width: 0; }
+.sol-tier.on { border-color: rgba(153, 69, 255, 0.6); background: rgba(153, 69, 255, 0.12); }
+.sol-tier:active { transform: scale(0.97); }
+.sol-tier-n { font-size: 13px; font-weight: 600; }
+.sol-tier-c { font-size: 10px; color: var(--text-secondary); font-family: var(--font-mono); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sol-send-hint { margin: 4px 4px 0; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.sol-send-hint.err { color: var(--accent-red); }
+.sol-send-hint:empty { display: none; }
+.sol-send-notes { display: flex; flex-direction: column; gap: 6px; }
+.sol-send-notes:empty { display: none; }
+.sol-send-note { font-size: 12px; line-height: 1.45; color: var(--text-secondary); background: var(--bg-glass); border-radius: 12px; padding: 9px 12px; display: flex; gap: 8px; align-items: flex-start; }
+.sol-send-note .material-icons-round { font-size: 16px; color: #c4a1ff; flex-shrink: 0; margin-top: 1px; }
+.sol-send-note.warn .material-icons-round { color: var(--accent-amber); }
+.sol-send-note.bad { color: var(--accent-red); }
+.sol-send-note.bad .material-icons-round { color: var(--accent-red); }
+.sol-cf-hero { text-align: center; padding: 6px 0 2px; }
+.sol-cf-label { font-size: 13px; color: var(--text-muted); margin-bottom: 4px; }
+.sol-cf-amount { font-family: var(--font-ui); font-size: 32px; font-weight: 500; color: var(--text-primary); line-height: 1.15; word-break: break-word; }
+.sol-cf-usd { font-size: 13px; color: var(--text-muted); margin-top: 4px; }
+.sol-cf-usd:empty { display: none; }
+.sol-cf-box { background: var(--bg-glass); border: 1px solid var(--border-subtle); border-radius: 16px; padding: 4px 14px; }
+.sol-cf-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; font-size: 13px; color: var(--text-primary); }
+.sol-cf-row + .sol-cf-row { border-top: 1px solid var(--border-subtle); }
+.sol-cf-row > span:first-child { color: var(--text-muted); flex-shrink: 0; }
+.sol-cf-row > span:last-child { text-align: right; min-width: 0; }
+.sol-cf-mono { font-family: var(--font-mono); font-size: 12px; word-break: break-all; }
+.sol-cf-tag { font-size: 11px; color: #c4a1ff; padding: 0 0 8px; }
+.sol-cf-tag:empty { display: none; }
+.sol-cf-link { text-align: center; font-size: 13px; color: #c4a1ff; text-decoration: underline; }
+.sol-act:disabled { opacity: 0.55; cursor: not-allowed; }
