@@ -1319,7 +1319,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-swap-ui.js') && idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-family.js'));
         assert.ok(idx.indexOf('sol-swap-overlays.html') < idx.indexOf('sol-home-overlays.html'), 'the wallet picker sits above the swap page');
         eq((home.match(/SOL\.swap\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks Solana first');
-        eq((home.match(/SOL\.home\.notYet\('Bridge'\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge is guarded on the Solana pill');
+        eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first (P5 replaced the P4 guard)');
         { const tt = [], had = global.activeHomeChainId; global.showToast = m => tt.push(m); global.activeHomeChainId = 8453; eq(SOL.home.notYet('Bridge'), false); eq(tt.length, 0); assert.ok(SOL.family, 'family registered');
           global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; }
         assert.ok(/opts\.explorerBase/.test(rd('scripts/features/swap/swap-success-overlay.js')), 'the success overlay honours explorerBase');
@@ -1330,6 +1330,273 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         for (const f of ['sol-swap.js', 'sol-swap-ui.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
 
       rpc.getMultipleAccounts = savedP4.gma; rpc.simulate = savedP4.sim; rpc.getAccountInfo = savedP4.gai; rpc.getTokenAccountsByOwner = savedP4.gta; E.configure({ http: null, sleep: null, now: null, minGapMs: 1100, execPollMs: 2500, execAttempts: 8 }); E._reset(); }
+
+
+    // ══ P5 Bridge: LI.FI engine (sol-bridge.js, mocked LI.FI + chain, real transactions + real signatures) ══
+    { load('scripts/features/solana/sol-bridge.js'); const B = SOL.bridge; assert.ok(B && B.prepare && B.execute && B.status && !B.open);
+      const nodeCrypto = require('crypto');
+      const edOk = (msg, sig, pub) => nodeCrypto.verify(null, Buffer.from(msg), nodeCrypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(pk(pub).toBytes())]), format: 'der', type: 'spki' }), Buffer.from(sig));
+      const USDC = SOL.MINTS.usdc, WSOL = SOL.MINTS.wsol, MAYAN_P = B.MAYAN_PROGRAMS[0], MAYAN_SWIFT = 'BLZRi6frs4X4DNLw56V4EXai1b6QVESN1BhHBTYM9VcY';
+      const LF = 'https://li.quest/v1', SYS = '11111111111111111111111111111111', SOLID = 1151111081099710;
+      const DEST = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', EVM_USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+      const WSOL_ATA = X.ataAddress(FROM, WSOL, TOK), USDC_ATA = X.ataAddress(FROM, USDC, TOK), ESCROW = randAddr(), STATE = randAddr(), VAULT = randAddr();
+      const saved5 = { gma: rpc.getMultipleAccounts, sim: rpc.simulate, gta: rpc.getTokenAccountsByOwner };
+      resetChain(); chain.lamports[FROM] = 5000000000n;
+      const EPH = new W3.Keypair();
+
+      // static data: every shipped address is a valid checksum / public key
+      for (const c of B.CHAINS) for (const t of c.tokens) if (!t.native) eq(ethers.getAddress(t.address), t.address, c.name + ' ' + t.symbol + ' checksum');
+      for (const a of B.MAYAN_PROGRAMS) eq(new W3.PublicKey(a).toBase58(), a); eq(B.ALLOWED_PROGRAMS.includes(MAYAN_P) && B.ALLOWED_PROGRAMS.includes(SOL.PROGRAMS.system), true);
+      eq(B.chainById(8453).name, 'Base'); eq(B.chainById(999), null);
+      // receiving address: checksum rules
+      eq(B.evmAddress(DEST), DEST); eq(B.evmAddress(DEST.toLowerCase()), DEST, 'lowercase is accepted and checksummed'); eq(B.evmAddress('  ' + DEST + ' '), DEST);
+      eq(B.evmAddress(DEST.replace('Ae', 'aE')), null, 'a wrong mixed-case checksum is refused'); eq(B.evmAddress('0x' + '0'.repeat(40)), null, 'zero address'); eq(B.evmAddress(DEST.slice(0, 40)), null); eq(B.evmAddress(FROM), null, 'a Solana address'); eq(B.evmAddress(5), null);
+
+      // a bridge transaction shaped like Mayan via LI.FI: compute budget, wrap SOL into the wallet's own wSOL account, one Mayan call
+      const ixMayan = (keys, pid) => new W3.TransactionInstruction({ programId: pk(pid || MAYAN_SWIFT), keys, data: Uint8Array.of(9, 8, 7, 6, 5, 4, 3, 2, 1) });
+      const syncNative = a => new W3.TransactionInstruction({ programId: pk(TOK), keys: [{ pubkey: pk(a), isSigner: false, isWritable: true }], data: Uint8Array.of(17) });
+      const bTx = (o) => { o = o || {};
+        const mk = [{ pubkey: pk(FROM), isSigner: true, isWritable: true }, { pubkey: pk(ESCROW), isSigner: false, isWritable: true }, { pubkey: pk(WSOL_ATA), isSigner: false, isWritable: true }];
+        if (o.eph) mk.push({ pubkey: EPH.publicKey, isSigner: true, isWritable: true });
+        const ixs = [W3.ComputeBudgetProgram.setComputeUnitLimit({ units: o.cu || 300000 }), W3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports: o.price != null ? o.price : 10000 }), X.ixCreateAtaIdempotent(FROM, WSOL_ATA, FROM, WSOL, TOK),
+          W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(o.to || WSOL_ATA), lamports: o.lam != null ? o.lam : 1000000000 }), syncNative(WSOL_ATA), ixMayan(mk, o.pid)].concat(o.extra || []);
+        const msg = new W3.TransactionMessage({ payerKey: pk(o.payer || FROM), recentBlockhash: chain.bh.blockhash, instructions: ixs }).compileToV0Message();
+        const v = new W3.VersionedTransaction(msg); if (o.eph && o.presign !== false) v.sign([EPH]);
+        return Buffer.from(v.serialize()).toString('base64'); };
+      // mocked LI.FI
+      let L, n5 = 0; const log5 = [];
+      const lifi = (q, over) => { const nat = q.get('fromToken') === SYS; return Object.assign({ id: 'route-' + (++n5), type: 'lifi', tool: 'mayanSwift', toolDetails: { key: 'mayanSwift', name: 'Mayan <b>Swift' },
+        action: { fromChainId: SOLID, toChainId: Number(q.get('toChain')), fromToken: { address: q.get('fromToken'), symbol: nat ? 'SOL' : 'USDC', decimals: nat ? 9 : 6, chainId: SOLID }, toToken: { address: q.get('toToken'), symbol: 'USDC', name: 'USD <i>Coin', decimals: 6, chainId: Number(q.get('toChain')) }, fromAmount: q.get('fromAmount'), slippage: 0.005, fromAddress: q.get('fromAddress'), toAddress: q.get('toAddress') },
+        estimate: { fromAmount: q.get('fromAmount'), toAmount: '149000000', toAmountMin: '148000000', executionDuration: 90, feeCosts: [{ amountUSD: '0.50' }, { amountUSD: '0.25' }], gasCosts: [{ amountUSD: '0.01' }], fromAmountUSD: '150.00', toAmountUSD: '149.00' },
+        includedSteps: [{ toolDetails: { name: 'Mayan Swift' } }, { toolDetails: { name: 'Jupiter' } }, { toolDetails: { name: 'Mayan Swift' } }], transactionRequest: { data: L.tx(q) } }, over); };
+      const resetL = () => { L = { quote: null, tx: () => bTx(), status: null, token: null }; log5.length = 0; };
+      resetL();
+      const route5 = (m, u) => { log5.push(u);
+        if (u.startsWith(LF + '/quote?')) { const q = new URL(u).searchParams; if (L.quote) return L.quote(q); return { status: 200, json: lifi(q) }; }
+        if (u.startsWith(LF + '/status?')) { if (L.status) return L.status(new URL(u).searchParams); return { status: 200, json: { status: 'PENDING' } }; }
+        if (u.startsWith(LF + '/token?')) { if (L.token) return L.token(new URL(u).searchParams); const q = new URL(u).searchParams; return { status: 200, json: { address: q.get('token'), chainId: Number(q.get('chain')), symbol: 'WEIRD<b>', name: 'Weird', decimals: 8 } }; }
+        return { status: 404, json: null }; };
+      B.configure({ http: async (m, u) => route5(m, u), sleep: async () => {}, minGapMs: 0, now: null }); B._reset();
+      // mocked chain for the simulation
+      let ST, simCalls = [];
+      const resetST = () => { ST = { pre: { lam: 5000000000n, tok: {} }, post: { lam: 5000000000n - 1000000000n - 5000n - 3000n - 2039280n - 200000n, tok: { [WSOL_ATA]: { mint: WSOL, amount: 0n } } }, err: null }; ST.pre.tok[WSOL_ATA] = { mint: WSOL, amount: 0n }; simCalls = []; };
+      const acctAt = (a, ph) => { const s = ST[ph]; if (a === FROM) return { owner: SOL.PROGRAMS.system, lamports: Number(s.lam), data: ['', 'base64'] }; const t = s.tok[a]; if (!t) return null;
+        return { owner: TOK, lamports: 2039280, data: { parsed: { type: 'account', info: Object.assign({ owner: t.owner || FROM, mint: t.mint, tokenAmount: { amount: String(t.amount) } }, t.delegate ? { delegate: t.delegate } : {}) } } }; };
+      rpc.getMultipleAccounts = async addrs => addrs.map(a => acctAt(a, 'pre'));
+      rpc.simulate = async (b64, o) => { simCalls.push({ b64, o }); if (ST.err) return { err: ST.err, accounts: null }; return { err: null, unitsConsumed: 200000, accounts: o.accounts.map(a => acctAt(a, 'post')) }; };
+      resetST();
+      const REQ = { fromToken: 'native', amountRaw: 1000000000n, toChainId: 8453, toToken: EVM_USDC, toAddress: DEST, taker: FROM, slippageBps: null, toDecimalsHint: 6 };
+      const NEED = (o) => Object.assign({}, REQ, o);
+
+      // ── quote ──
+      { const q = await B.quote(REQ); eq([q.provider, q.tool, q.inRaw, q.outRaw, q.minOutRaw, q.toDecimals, q.toSymbol, q.executionSec, q.toChainId], ['lifi', 'mayanSwift', 1000000000n, 149000000n, 148000000n, 6, 'USDC', 90, 8453]);
+        eq([q.feeUsd, q.gasUsd, q.inUsd, q.outUsd, q.slippage], [0.75, 0.01, 150, 149, 0.005]); eq(q.toolName, 'Mayan bSwift', 'markup characters from the network are stripped'); eq(q.steps, ['Mayan Swift', 'Jupiter'], 'unique, at most 3'); eq(q.toName, 'USD iCoin'); eq(q.tx64, null, 'a preview does not carry the transaction');
+        const u = new URL(log5[0]); eq([u.searchParams.get('fromChain'), u.searchParams.get('toChain'), u.searchParams.get('fromToken'), u.searchParams.get('toToken'), u.searchParams.get('fromAmount'), u.searchParams.get('fromAddress'), u.searchParams.get('toAddress'), u.searchParams.get('slippage'), u.searchParams.get('denyBridges')],
+          [String(SOLID), '8453', SYS, EVM_USDC, '1000000000', FROM, DEST, null, null]); eq(u.searchParams.get('integrator'), 'OneWallet');
+      }
+      { resetL(); L.quote = q => ({ status: 200, json: lifi(q, { action: { fromChainId: SOLID, toChainId: 1, fromToken: { address: SYS, decimals: 9 }, toToken: { address: '0x0000000000000000000000000000000000000000', symbol: 'ETH', decimals: 18 }, fromAmount: q.get('fromAmount'), fromAddress: q.get('fromAddress'), toAddress: q.get('toAddress') } }) });
+        const q = await B.quote(NEED({ slippageBps: 100, toToken: 'native', toChainId: 1, toDecimalsHint: 18 })); eq([q.toSymbol, q.toDecimals], ['ETH', 18]); const u = new URL(log5[0]); eq([u.searchParams.get('slippage'), u.searchParams.get('toToken')], ['0.01', '0x0000000000000000000000000000000000000000']); resetL(); }
+      { const bad = async (over, code, msg) => { resetL(); L.quote = q => ({ status: 200, json: lifi(q, over(q)) }); return rejects(B.quote(REQ), code, msg); };
+        await bad(q => ({ action: Object.assign(lifi(q).action, { toAddress: '0x' + 'ab'.repeat(20) }) }), 'mismatch', 'the money must go to the confirmed address');
+        await bad(q => ({ action: Object.assign(lifi(q).action, { toAddress: undefined }) }), 'mismatch', 'a missing destination is refused');
+        await bad(q => ({ action: Object.assign(lifi(q).action, { fromAmount: '999' }) }), 'mismatch'); await bad(q => ({ action: Object.assign(lifi(q).action, { toChainId: 1 }) }), 'mismatch');
+        await bad(q => ({ action: Object.assign(lifi(q).action, { fromAddress: randAddr() }) }), 'mismatch'); await bad(q => ({ action: Object.assign(lifi(q).action, { toToken: { address: '0x' + '11'.repeat(20), decimals: 6, symbol: 'X' } }) }), 'mismatch');
+        await bad(q => ({ action: Object.assign(lifi(q).action, { fromToken: { address: USDC, decimals: 6 } }) }), 'mismatch');
+        await bad(q => ({ estimate: Object.assign(lifi(q).estimate, { toAmountMin: '149000001' }) }), 'mismatch'); await bad(q => ({ estimate: Object.assign(lifi(q).estimate, { toAmount: '0' }) }), 'noroute');
+        await bad(q => ({ action: Object.assign(lifi(q).action, { toToken: Object.assign({}, lifi(q).action.toToken, { decimals: 18 }) }) }), 'mismatch', 'decimals differ from the expected token');
+        await bad(q => ({ transactionRequest: { data: 'not base64 !!' } }), 'badreply'); await bad(q => ({ transactionRequest: null }), 'badreply'); await bad(q => ({ transactionRequest: { data: 'A'.repeat(2000) } }), 'badreply');
+        resetL(); L.quote = () => ({ status: 200, json: 'nope' }); await rejects(B.quote(REQ), 'badreply'); resetL(); }
+      { const errs = [[404, { message: 'No available quotes for the requested transfer' }, 'noroute'], [429, null, 'busy'], [500, null, 'busy'], [400, { message: 'Amount is too low' }, 'amount'], [400, { message: 'weird' }, 'rejected']];
+        for (const [st, j, code] of errs) { resetL(); L.quote = () => ({ status: st, json: j }); await rejects(B.quote(REQ), code, st + ' ' + code); }
+        resetL(); L.quote = () => { throw new Error('offline'); }; await rejects(B.quote(REQ), 'network'); resetL();
+        for (const [o, code] of [[{ fromToken: '0xabc' }, 'pair'], [{ amountRaw: 0n }, 'amount'], [{ amountRaw: 5 }, 'amount'], [{ toAddress: FROM }, 'dest'], [{ toAddress: '' }, 'dest'], [{ toToken: 'USDC' }, 'pair'], [{ slippageBps: 9999 }, 'slippage'], [{ taker: '0xabc' }, 'taker'], [{ toChainId: SOLID }, 'pair']]) await rejects(B.quote(NEED(o)), code, JSON.stringify(Object.keys(o))); }
+
+      // ── static inspection of the third-party transaction ──
+      { const ins = (b64, r) => B.inspect(B.decode(b64), r || REQ), ok = ins(bTx());
+        eq([ok.ok, ok.nReq, ok.prioLamports, ok.usesLookupTables], [true, 1, 3000n, false]); assert.ok(ok.writable.includes(ESCROW) && !ok.writable.includes(MAYAN_SWIFT), 'only non-program, non-signer writable accounts are listed');
+        eq(ins(bTx({ cu: 1000000, price: 90000000 })).reason, 'priority fee too high');
+        assert.ok(/unexpected program/.test(ins(bTx({ pid: randAddr() })).reason), 'a program that is not on the list');
+        assert.ok(/fee payer/.test(ins(bTx({ payer: ESCROW })).reason) || /not a signer/.test(ins(bTx({ payer: ESCROW })).reason), 'someone else pays');
+        assert.ok(/signature is missing/.test(ins(bTx({ eph: true, presign: false })).reason), 'an extra signer that did not sign');
+        { const e = ins(bTx({ eph: true })); eq([e.ok, e.nReq], [true, 2], 'an extra signer that already signed is fine'); }
+        assert.ok(/not yours/.test(ins(bTx({ to: VAULT })).reason), 'SOL into an account that is not the wallet\'s'); eq(ins(bTx({ to: VAULT, lam: 1000000 })).ok, true, 'a tip of 0.001 SOL is allowed'); eq(ins(bTx({ to: VAULT, lam: 1000001 })).ok, false);
+        eq(ins(bTx({ lam: 1000000000 }), NEED({ amountRaw: 100000000n })).ok, false, 'the transfer is larger than the amount + 0.015 SOL');
+        eq(ins(bTx({ lam: 1000000000 }), NEED({ fromToken: USDC, amountRaw: 1000000n })).ok, false, 'an SPL bridge may not move SOL besides fees and deposits');
+        const tokIx = d => new W3.TransactionInstruction({ programId: pk(TOK), keys: [{ pubkey: pk(USDC_ATA), isSigner: false, isWritable: true }, { pubkey: pk(VAULT), isSigner: false, isWritable: true }, { pubkey: pk(FROM), isSigner: true, isWritable: false }], data: d });
+        assert.ok(/unexpected token instruction/.test(ins(bTx({ extra: [tokIx(Uint8Array.of(3, 1, 0, 0, 0, 0, 0, 0, 0))] })).reason), 'a top-level token transfer'); eq(ins(bTx({ extra: [tokIx(Uint8Array.of(4, 1, 0, 0, 0, 0, 0, 0, 0))] })).ok, false, 'approve');
+        assert.ok(/another address/.test(ins(bTx({ extra: [new W3.TransactionInstruction({ programId: pk(TOK), keys: [{ pubkey: pk(WSOL_ATA), isSigner: false, isWritable: true }, { pubkey: pk(VAULT), isSigner: false, isWritable: true }, { pubkey: pk(FROM), isSigner: true, isWritable: false }], data: Uint8Array.of(9) })] })).reason), 'closing a token account to someone else');
+        { const initTo = (owner) => new W3.TransactionInstruction({ programId: pk(TOK), keys: [{ pubkey: pk(WSOL_ATA), isSigner: false, isWritable: true }, { pubkey: pk(WSOL), isSigner: false, isWritable: false }], data: Buffer.concat([Buffer.from([18]), Buffer.from(pk(owner).toBytes())]) });
+          eq(ins(bTx({ extra: [initTo(FROM)] })).ok, true, 'a token account for the wallet itself'); assert.ok(/another owner/.test(ins(bTx({ extra: [initTo(ESCROW)] })).reason)); }
+        // creating accounts: a token account may hold amount + rent, anything else at most 0.01 SOL
+        { const cre = (lam, owner) => W3.SystemProgram.createAccount({ fromPubkey: pk(FROM), newAccountPubkey: new W3.Keypair().publicKey, lamports: lam, space: 165, programId: pk(owner) });
+          const build = (lam, owner) => { const ix = cre(lam, owner), kp = new W3.Keypair(); ix.keys[1].pubkey = kp.publicKey; const msg = new W3.TransactionMessage({ payerKey: pk(FROM), recentBlockhash: chain.bh.blockhash, instructions: [ix, ixMayan([{ pubkey: pk(FROM), isSigner: true, isWritable: true }])] }).compileToV0Message(); const v = new W3.VersionedTransaction(msg); v.sign([kp]); return Buffer.from(v.serialize()).toString('base64'); };
+          eq(ins(build(9000000, MAYAN_P), REQ).ok, true, 'a 0.009 SOL state account'); assert.ok(/too much SOL/.test(ins(build(10000001, MAYAN_P), REQ).reason)); eq(ins(build(1002000000, TOK), REQ).ok, true, 'wrapped SOL account: amount + rent');
+          assert.ok(/too much SOL/.test(ins(build(1003000000, TOK), REQ).reason)); }
+      }
+
+      // ── prepare: fresh transaction, checked and simulated ──
+      { resetST(); const r = await B.prepare(REQ); eq([r.quote.tool, r.sim.newAccounts, r.sim.solDelta === ST.post.lam - ST.pre.lam], ['mayanSwift', 0, true]); eq(r.sim.extraLamports, 1000000000n + 5000n + 3000n + 2039280n + 200000n - 1000000000n, 'what the bridge costs besides the amount'); eq(simCalls[0].o.accounts[0], FROM);
+        eq(r.quote.denied, []); assert.ok(r.quote.tx64 && r.vtx && r.chk.ok && r.createdAt);
+        // unsafe outcomes
+        const unsafe = async (mut, re) => { resetST(); mut(); const e = await rejects(B.prepare(REQ), 'unsafe'); assert.ok(re.test(e.userMessage), e.userMessage); resetST(); };
+        await unsafe(() => { ST.post.lam -= 20000000n; }, /more SOL than the amount and fees/);
+        L.tx = () => bTx({ extra: [ixMayan([{ pubkey: pk(USDC_ATA), isSigner: false, isWritable: true }])] }); await unsafe(() => { ST.post.tok[USDC_ATA] = { mint: USDC, amount: 0n }; ST.pre.tok[USDC_ATA] = { mint: USDC, amount: 5000000n }; }, /another token/); resetL();
+        ST.err = { InstructionError: [4, { Custom: 1 }] }; await rejects(B.prepare(REQ), 'simerr'); resetST();
+        const savedSim = rpc.simulate; rpc.simulate = async () => null; await rejects(B.prepare(REQ), 'simfail'); rpc.simulate = savedSim; }
+      { // SPL input: the token may drop by the amount, not more; SOL only pays fees
+        const SREQ = NEED({ fromToken: USDC, amountRaw: 5000000n }); const spl = { pre: { lam: 5000000000n, tok: { [USDC_ATA]: { mint: USDC, amount: 9000000n }, [WSOL_ATA]: { mint: WSOL, amount: 0n } } } };
+        const setSpl = (dTok, dLam) => { ST = { pre: spl.pre, post: { lam: spl.pre.lam - dLam, tok: { [USDC_ATA]: { mint: USDC, amount: 9000000n - dTok }, [WSOL_ATA]: { mint: WSOL, amount: 0n } } }, err: null }; };
+        L.tx = () => bTx({ lam: 1000 }); setSpl(5000000n, 12000n); const r = await B.prepare(SREQ); eq(r.sim.spentRaw, 5000000n); eq(r.sim.extraLamports, 12000n);
+        setSpl(5000001n, 12000n); await rejects(B.prepare(SREQ), 'unsafe'); setSpl(5000000n, 40000000n); await rejects(B.prepare(SREQ), 'unsafe', 'too much SOL for fees');
+        ST = { pre: spl.pre, post: { lam: spl.pre.lam - 12000n, tok: { [USDC_ATA]: { mint: USDC, amount: 4000000n, delegate: randAddr() }, [WSOL_ATA]: { mint: WSOL, amount: 0n } } }, err: null }; await rejects(B.prepare(SREQ), 'unsafe', 'a delegate appeared'); resetL(); resetST(); }
+
+      // ── a route that cannot be checked is skipped (denyBridges) ──
+      { resetL(); resetST(); L.quote = q => { const deny = (q.get('denyBridges') || '').split(','); if (!deny.includes('shadyBridge')) return { status: 200, json: lifi(q, { tool: 'shadyBridge', transactionRequest: { data: bTx({ pid: randAddr() }) } }) }; return { status: 200, json: lifi(q) }; };
+        const r = await B.prepare(REQ); eq([r.quote.tool, r.quote.denied], ['mayanSwift', ['shadyBridge']]); eq(new URL(log5[log5.length - 1]).searchParams.get('denyBridges'), 'shadyBridge');
+        resetL(); L.quote = q => ({ status: 200, json: lifi(q, { tool: 'tool' + log5.length, transactionRequest: { data: bTx({ pid: randAddr() }) } }) }); const e = await rejects(B.prepare(REQ), 'unsafe'); assert.ok(/No route passed/.test(e.userMessage) && /unexpected program/.test(e.reason)); eq(log5.length, 4, 'one try + 3 skips, then it stops');
+        resetL(); L.quote = q => ({ status: 200, json: lifi(q, { tool: 'bad1', transactionRequest: { data: bTx({ pid: randAddr() }) } }) }); await rejects(B.quote(REQ), 'unsafe', 'a preview is checked too'); resetL(); resetST(); }
+
+      // ── execute: real signature, extra signer preserved, nothing sent when stale / locked / tampered ──
+      { resetL(); resetST(); L.tx = () => bTx({ eph: true }); let r = await B.prepare(REQ); chain.sent = []; chain.statuses = [{ confirmationStatus: 'confirmed', slot: 55, err: null }]; const stages = [];
+        const res = await B.execute(r, s => stages.push(s)); eq([res.status, res.slot], ['confirmed', 55]); eq(stages.slice(0, 2), ['signing', 'sending']);
+        const sent = W3.VersionedTransaction.deserialize(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(edOk(sent.message.serialize(), sent.signatures[0], FROM), 'real ed25519 signature by the wallet'); assert.ok(edOk(sent.message.serialize(), sent.signatures[1], EPH.publicKey.toBase58()), 'the extra signer’s signature is kept');
+        eq(res.signature, SOL.b58.encode(sent.signatures[0])); eq(chain.sent[0].o.skipPreflight, false); eq(Buffer.from(sent.message.serialize()).equals(Buffer.from(r.vtx.message.serialize())), true, 'the signed message is the inspected one');
+        resetL(); resetST(); r = await B.prepare(REQ); chain.sent = []; chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: { InstructionError: [5, { Custom: 6001 }] } }]; eq((await B.execute(r)).status, 'failed', 'landed with an error');
+                let t = 0; B.configure({ now: () => t }); r = await B.prepare(REQ); t = 20001; chain.sent = []; await rejects(B.execute(r), 'stale'); eq([chain.sent.length, B.age(r), B.MAX_AGE_MS()], [0, 20001, 20000]); B.configure({ now: null });
+        r = await B.prepare(REQ); { const kf = S3.keypairFor; S3.keypairFor = () => null; const le = await rejects(B.execute(r), 'locked'); S3.keypairFor = kf; assert.ok(/locked/.test(B.friendlyError(le))); }
+        r = await B.prepare(REQ); r.vtx = B.decode(bTx({ to: VAULT, lam: 4000000000 })); chain.sent = []; await rejects(B.execute(r), 'unsafe'); eq(chain.sent.length, 0, 'a swapped-out transaction is re-inspected and never sent'); resetL(); resetST(); }
+
+      // ── progress ──
+      { const SIG = SOL.b58.encode(new Uint8Array(64).fill(7)), HASH = '0x' + 'ab'.repeat(32); resetL();
+        const stat = j => { L.status = () => ({ status: 200, json: j }); return B.status(SIG, { tool: 'mayanSwift', toChainId: 8453 }); };
+        eq((await stat({ status: 'PENDING' })).state, 'pending'); eq(new URL(log5[log5.length - 1]).searchParams.get('bridge'), 'mayanSwift');
+        { const d = await stat({ status: 'DONE', substatus: 'COMPLETED', receiving: { txHash: HASH, amount: '148500000' }, lifiExplorerLink: 'https://scan.li.fi/tx/' + SIG }); eq([d.state, d.recvHash, d.recvRaw, d.scanUrl], ['done', HASH, 148500000n, 'https://scan.li.fi/tx/' + SIG]); }
+        eq((await stat({ status: 'DONE', substatus: 'PARTIAL' })).state, 'partial'); eq((await stat({ status: 'DONE', substatus: 'REFUNDED' })).state, 'refunded'); eq((await stat({ status: 'FAILED' })).state, 'failed'); eq((await stat({ status: 'NOT_FOUND' })).state, 'notfound'); eq((await stat({ status: 'INVALID' })).state, 'notfound');
+        { const d = await stat({ status: 'DONE', substatus: 'COMPLETED', receiving: { txHash: 'javascript:alert(1)' }, lifiExplorerLink: 'https://evil.example/x' }); eq([d.recvHash, d.scanUrl], [null, null], 'links and hashes from the network are validated'); }
+        L.status = () => ({ status: 404, json: null }); eq((await B.status(SIG, {})).state, 'notfound'); L.status = () => ({ status: 429, json: null }); await rejects(B.status(SIG, {}), 'busy'); await rejects(B.status('abc', {}), 'badsig'); resetL(); }
+      // pasted destination token: facts come from LI.FI
+      { const A2 = '0x' + '12'.repeat(20); const ti = await B.tokenInfo(137, A2); eq([ti.symbol, ti.decimals, ti.chainId, ti.address], ['WEIRDb', 8, 137, ethers.getAddress(A2)]);
+        L.token = q => ({ status: 200, json: { address: '0x' + '34'.repeat(20), chainId: Number(q.get('chain')), decimals: 6, symbol: 'X' } }); await rejects(B.tokenInfo(137, A2), 'mint', 'a different token comes back'); L.token = () => ({ status: 404, json: null }); await rejects(B.tokenInfo(137, A2), 'mint');
+        await rejects(B.tokenInfo(137, 'nope'), 'mint'); await rejects(B.tokenInfo(5, A2), 'pair'); resetL(); }
+      // optional API key
+      { backing.one_sol_lifi_key = 'abc12345-key'; const seen = []; B.configure({ http: null }); global.fetch = async (url, o) => { seen.push(o.headers); const r = route5(o.method, url); return { status: r.status, text: async () => JSON.stringify(r.json) }; };
+        await B.quote(REQ); eq(seen[0]['x-lifi-api-key'], 'abc12345-key'); backing.one_sol_lifi_key = 'bad key!'; await B.quote(REQ); eq(seen[1]['x-lifi-api-key'], undefined, 'a malformed key is not sent');
+        delete backing.one_sol_lifi_key; delete global.fetch; B.configure({ http: async (m, u) => route5(m, u) }); resetL(); }
+      // the engine keeps to its rules
+      { const src = fs.readFileSync(path.join(root, 'scripts/features/solana/sol-bridge.js'), 'utf8'), code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+        eq((code.match(/keypairFor\(/g) || []).length, 1, 'one place reads a secret'); assert.ok(!/innerHTML|document\.|revealSecret|revealPhrase|secretKey|parseSecret/.test(code)); assert.ok(!/\b\d+n\b/.test(src), 'BigInt(...) only, no n literals');
+        assert.ok(!/[Aa]pi[_-]?[Kk]ey\s*[:=]\s*['"][A-Za-z0-9-]{16,}/.test(src), 'no key in the source'); }
+
+      // ══ P5 Bridge screens (sol-bridge-ui.js, mini DOM, mocked LI.FI + chain) ══
+      { const htmlSets = [], reg = {}, SP = SOL.prices;
+        class N5 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
+          get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+          set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
+          get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets.push(String(v)); this.children = []; this._text = ''; }
+          appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
+          remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
+          removeChild(c) { c.remove(); return c; }
+          setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
+          get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
+          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
+          all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
+        global.Image = class extends N5 { constructor() { super('img'); } };
+        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N5('div'), { id })), createElement: t => new N5(t), addEventListener() {}, readyState: 'complete' };
+        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), isOpen = id => $$(id).classList.contains('open');
+        const toasts = []; global.showToast = m => { toasts.push(String(m)); }; global.haptic = () => {};
+        const hist = []; global.saveTxToHistory = e => { hist.push(e); }; global.loadTxHistory = () => hist; global.saveTxHistory = () => {};
+        const KEYS = ['0x' + '11'.repeat(32), '0x' + '22'.repeat(32)], EVM = KEYS.map(k => ethers.computeAddress(k));
+        global.loadWalletGroups = () => [{ id: 'evm-g', name: 'Main <b>', keys: KEYS.slice(), labels: ['Hot', ''] }];
+        const getGroup0 = S3.getGroup; S3.getGroup = id => { const g = getGroup0.call(S3, id); return g && id === g3.id ? Object.assign({}, g, { linkedGroupId: 'evm-g' }) : g; };
+        load('scripts/features/solana/sol-bridge-ui.js'); assert.ok(B.open && B.review && B.confirm && B.fromHome);
+        B.ui.quoteDelay = 0; B.ui.refreshMs = 600000; B.ui.pollMs = 0; B.ui.pollMax = 5;
+        const acct5 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
+        rpc.getTokenAccountsByOwner = async (o, p) => (p === TOK ? [acct5(USDC, '20000000', 6)] : []);
+        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_bridge_slip_v1; delete backing.one_sol_bridge_dest_v1;
+        let refreshed = 0; const refresh0 = SOL.home.refresh; SOL.home.refresh = () => { refreshed++; };
+        resetL(); resetST(); chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0); chain.sent = []; chain.statuses = [];
+        const QW = 40;
+
+        // Home hook: only on the Solana pill
+        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(B.fromHome(), false); SOL.home.isActive = () => true; eq(B.fromHome(), true); assert.ok(isOpen('sol-bridge-overlay')); await wait(QW); B.close(); SOL.home.isActive = ia; }
+        backing.one_solana_enabled = '0'; eq(B.open(), false); assert.ok(/switched off/.test(toasts.pop())); delete backing.one_solana_enabled;
+
+        // open: balance, defaults (Base, USDC), your own wallet pre-filled, button states
+        eq(B.open(), true); await wait(QW);
+        eq([txt('sol-br-bal'), txt('sol-br-pay-sym'), txt('sol-br-net-name'), txt('sol-br-recv-sym'), txt('sol-br-from-addr')], ['Balance 5 SOL', 'SOL', 'Base', 'USDC', FROM]); assert.ok(/TxGroup/.test(txt('sol-br-from-name')));
+        eq($$('sol-br-dest').value, EVM[0], 'the wallet that lines up with the Solana wallet is pre-filled'); assert.ok(/Your wallet: Hot/.test(txt('sol-br-dest-hint'))); eq(txt('sol-br-dest-label'), 'Receiving address on Base');
+        eq(txt('sol-br-btn-label'), 'Enter an amount'); eq($$('sol-br-btn').disabled, true); eq($$('sol-br-slip').all('sol-tier').map(b => b.textContent), ['Auto', '0.5%', '1%', '3%']);
+        // amount -> debounced route preview
+        log5.length = 0; B.onAmount({ value: '1' }); eq(txt('sol-br-btn-label'), 'Finding a route…'); await wait(QW);
+        eq(txt('sol-br-btn-label'), 'Review'); eq($$('sol-br-btn').disabled, false); eq(txt('sol-br-recv-amt'), '149'); assert.ok(/≈ \$150\.00/.test(txt('sol-br-pay-usd')) && /≈ \$149\.00/.test(txt('sol-br-recv-usd')));
+        { const d = txt('sol-br-details'); assert.ok(/1 SOL ≈ 149 USDC/.test(d) && /0\.7%/.test(d) && /148 USDC/.test(d) && /≈ 2 min/.test(d) && /≈ \$0\.75/.test(d) && /Mayan bSwift · Mayan Swift, Jupiter/.test(d), d); }
+        eq(log5.filter(u => u.includes('/quote?')).length, 1, 'one preview request'); eq(new URL(log5[0]).searchParams.get('toAddress'), EVM[0]);
+        // the destination decides the preview
+        B.onDest({ value: FROM }); eq(txt('sol-br-btn-label'), 'Invalid address'); assert.ok(/That is a Solana address/.test(txt('sol-br-dest-hint')));
+        { const flip = EVM[0].replace(/[a-f]/i, c => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())); B.onDest({ value: flip }); eq(txt('sol-br-btn-label'), 'Invalid address', 'a wrong mixed-case checksum'); }
+        B.onDest({ value: '' }); eq(txt('sol-br-btn-label'), 'Enter receiving address'); assert.ok(/A Solana address does not work here/.test(txt('sol-br-dest-hint')));
+        B.onDest({ value: EVM[1].toLowerCase() }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review'); assert.ok(/Not one of your wallets/.test(txt('sol-br-dest-hint')) === false, 'it is one of your wallets'); eq(new URL(log5[log5.length - 1]).searchParams.get('toAddress'), EVM[1], 'sent in checksum form');
+        { B.openWallets(); const rows = $$('sol-br-wallet-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/Hot/.test(rows[0].textContent) && rows[0].textContent.includes(EVM[0]) && /Wallet 2/.test(rows[1].textContent)); rows[0].onclick(); eq($$('sol-br-dest').value, EVM[0]);
+          assert.ok(!txt('sol-bridge-overlay').includes(KEYS[0].slice(2)) && !txt('sol-br-wallet-list').includes(KEYS[1].slice(2)), 'no private key reaches the page'); await wait(QW); }
+        // networks: the kind of token follows, the choice is remembered
+        B.openChains(); eq($$('sol-br-chain-list').all('sol-wp-row').length, 7); $$('sol-br-chain-list').all('sol-wp-row')[0].onclick(); await wait(QW);
+        eq([txt('sol-br-net-name'), txt('sol-br-recv-sym')], ['Ethereum', 'USDC']); eq(JSON.parse(backing.one_sol_bridge_dest_v1), { chainId: 1, token: EVM_USDC }); eq(new URL(log5[log5.length - 1]).searchParams.get('toChain'), '1');
+        B.openTokens('recv'); eq($$('sol-br-token-list').all('sol-wp-row').map(r => r.children[1].children[0].textContent), ['ETH', 'USDC', 'USDT']); $$('sol-br-token-list').all('sol-wp-row')[0].onclick(); await wait(QW);
+        eq(txt('sol-br-recv-sym'), 'ETH'); eq(JSON.parse(backing.one_sol_bridge_dest_v1).token, 'native'); B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[5].onclick(); eq(txt('sol-br-recv-sym'), 'BNB', 'native follows the network'); await wait(QW);
+        B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[1].onclick(); await wait(QW); eq([txt('sol-br-net-name'), txt('sol-br-recv-sym')], ['Base', 'ETH']);
+        // a pasted receive token is looked up, marked unverified, and warned about
+        B.openTokens('recv'); { const A2 = '0x' + '12'.repeat(20); $$('sol-br-taddr').value = 'zzz'; await B.addToken(); assert.ok(/not a valid token address/.test(txt('sol-br-taddr-hint'))); $$('sol-br-taddr').value = A2; await B.addToken(); await wait(QW);
+          eq(txt('sol-br-recv-sym'), 'WEIRDb'); assert.ok(/isn.t on the default list/.test(txt('sol-br-notes'))); eq(new URL(log5[log5.length - 1]).searchParams.get('toToken'), ethers.getAddress(A2)); }
+        B.openTokens('recv'); $$('sol-br-token-list').all('sol-wp-row')[1].onclick(); await wait(QW); B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[1].onclick(); B.openTokens('recv'); $$('sol-br-token-list').all('sol-wp-row').filter(r => /USDC/.test(r.textContent))[0].onclick(); await wait(QW);
+        // pay token list: SOL + held USDC; the amount resets
+        B.openTokens('pay'); eq($$('sol-br-token-list').all('sol-wp-row').length, 2); $$('sol-br-token-list').all('sol-wp-row')[1].onclick(); eq([txt('sol-br-pay-sym'), txt('sol-br-btn-label')], ['USDC', 'Enter an amount']);
+        B.onAmount({ value: '25' }); eq(txt('sol-br-btn-label'), 'Not enough USDC'); B.onAmount({ value: '1.1234567' }); eq(txt('sol-br-btn-label'), 'Too many decimals'); B.openTokens('pay'); $$('sol-br-token-list').all('sol-wp-row')[0].onclick();
+        // slippage: remembered and sent; Max keeps rent + 0.02 SOL
+        $$('sol-br-slip').all('sol-tier')[2].onclick(); eq(backing.one_sol_bridge_slip_v1, '100'); B.onAmount({ value: '1' }); await wait(QW); eq(new URL(log5[log5.length - 1]).searchParams.get('slippage'), '0.01');
+        $$('sol-br-slip').all('sol-tier')[3].onclick(); assert.ok(/High slippage/.test(txt('sol-br-slip-hint'))); $$('sol-br-slip').all('sol-tier')[0].onclick(); await wait(QW);
+        B.setPct(100); eq(SOL.parseUnits($$('sol-br-amount').value, 9), 5000000000n - 890880n - 20000000n, 'Max keeps rent + 0.02 SOL'); await wait(QW);
+        // value-loss warnings and block, route errors
+        L.quote = q => ({ status: 200, json: lifi(q, { estimate: Object.assign(lifi(q).estimate, { toAmountUSD: '120.00' }) }) }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review'); assert.ok(/much less value/.test(txt('sol-br-notes')));
+        L.quote = q => ({ status: 200, json: lifi(q, { estimate: Object.assign(lifi(q).estimate, { toAmountUSD: '90.00' }) }) }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Too much value lost'); eq($$('sol-br-btn').disabled, true);
+        L.quote = () => ({ status: 404, json: { message: 'No available quotes' } }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Can’t bridge'); assert.ok(/No bridge route/.test(txt('sol-br-status')));
+        resetL(); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review');
+
+        // review fails closed: an unsafe transaction shows a message and no confirm sheet
+        L.tx = () => bTx({ pid: randAddr() }); await B.review(); assert.ok(/No route passed the safety check/.test(txt('sol-br-status'))); assert.ok(!isOpen('sol-br-confirm-overlay')); resetL(); await wait(QW);
+        // review -> confirm sheet shows the real transaction's numbers
+        await B.review(); assert.ok(isOpen('sol-br-confirm-overlay'));
+        eq([txt('sol-brcf-pay'), txt('sol-brcf-recv'), txt('sol-brcf-dest')], ['1 SOL', '149 USDC', EVM[0]]); assert.ok(/You receive on Base/.test(txt('sol-brcf-recv-label')));
+        { const r = txt('sol-brcf-rows'); assert.ok(/FromSolana/.test(r) && /ToBase/.test(r) && /Minimum received148 USDC/.test(r) && /Solana fee \+ deposits≈ 0\.002247 SOL/.test(r) && /Slippage\s*Auto \(0\.5%\)|SlippageAuto \(0\.5%\)/.test(r), r); assert.ok(/can.t be recovered/.test(txt('sol-brcf-warn')) && /Checked before signing/.test(txt('sol-brcf-warn'))); }
+        // confirm: signs + sends, history entry (pending), progress until it arrives
+        chain.sent = []; chain.statuses = [{ confirmationStatus: 'confirmed', slot: 5, err: null }]; let st5 = 0; const HASH = '0x' + 'cd'.repeat(32);
+        L.status = () => ({ status: 200, json: ++st5 < 3 ? { status: 'PENDING' } : { status: 'DONE', substatus: 'COMPLETED', receiving: { txHash: HASH, amount: '148500000' } } });
+        await B.confirm(); await wait(QW);
+        eq(chain.sent.length, 1); { const sent = W3.VersionedTransaction.deserialize(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(edOk(sent.message.serialize(), sent.signatures[0], FROM)); eq(hist[0].hash, SOL.b58.encode(sent.signatures[0])); }
+        eq([hist.length, hist[0].type, hist[0].pair, hist[0].fromAmt, hist[0].toAmt, hist[0].toChain, hist[0].toChainId, hist[0].fromChainId, hist[0].provider], [1, 'bridge', 'SOL → USDC', '1', '149', 'Base', 8453, SOL.CHAIN_ID, 'lifi']);
+        eq([hist[0].pendingRecv, hist[0].recvHash], [false, HASH], 'the arrival updated the history entry'); eq(txt('sol-brcf-title'), 'Bridge started'); assert.ok(/Arrived on Base/.test(txt('sol-brcf-status')));
+        assert.ok($$('sol-brcf-link').href === SOL.CHAIN.explorerTx + hist[0].hash && $$('sol-brcf-link2').href === 'https://basescan.org/tx/' + HASH); eq($$('sol-brcf-cancel').style.display, 'none'); assert.ok(refreshed >= 1);
+        await B.confirm(); assert.ok(!isOpen('sol-bridge-overlay'), 'Done closes everything'); eq(B.isOpen(), false);
+
+        // a transfer that fails on chain, one that is not sent, a stale route
+        eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); await B.review(); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 6, err: { InstructionError: [5, { Custom: 6001 }] } }];
+        await B.confirm(); await wait(QW); eq(hist.length, 2); eq([hist[1].pendingRecv, hist[1].failed], [false, true]); assert.ok(/failed on Solana/.test(txt('sol-brcf-status')) && /Nothing was bridged/.test(txt('sol-brcf-status'))); await B.confirm(); eq(B.isOpen(), false);
+        eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); await B.review(); chain.statuses = []; chain.sent = []; { const sr = rpc.sendRaw; rpc.sendRaw = async () => { throw new Error('rpc down'); }; await B.confirm(); rpc.sendRaw = sr; }
+        eq(hist.length, 2, 'nothing was recorded for a transfer that was never sent'); assert.ok(txt('sol-brcf-status').length > 0); eq(txt('sol-brcf-btn-label'), 'Close'); B.closeConfirm(); await B.confirm(); B.close();
+        { eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); let tt = 1000; B.configure({ now: () => tt }); await B.review(); tt += 20001; chain.sent = []; const r0 = txt('sol-brcf-pay'); await B.confirm(); await wait(QW);
+          assert.ok(/route was updated/.test(txt('sol-brcf-status'))); eq(chain.sent.length, 0, 'a stale route is refreshed, never sent'); eq(r0, '1 SOL'); B.configure({ now: null }); B.close(); }
+
+        // lock / wallet switch; wiring in the real files
+        eq(B.open(), true); await wait(QW); SOL.emit('store:locked'); eq(B.isOpen(), false);
+        { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = rd('index.html'), home = rd('index.html'), uiSrc = rd('scripts/features/solana/sol-bridge-ui.js'), part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-bridge-overlays.html'), 'utf8');
+          for (const re of [/sol-bridge\.js/g, /sol-bridge-ui\.js/g, /styles\/features\/solana\/sol-bridge\.css/g]) assert.ok((idx.match(re) || []).length >= 1, 'index references ' + re);
+          assert.ok(idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-bridge.js') && idx.indexOf('sol-bridge.js') < idx.indexOf('sol-bridge-ui.js'), 'engine before screens, after swap');
+          eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first');
+          for (const m of new Set(uiSrc.match(/\$\('(sol-br[a-z0-9-]*)'\)/g) || [])) { const id = m.slice(3, -2); assert.ok(part.includes('id="' + id + '"'), 'markup has #' + id); }
+          assert.ok(!/innerHTML|keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|\.secret\b/.test(uiSrc.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')), 'the screens never read a secret or write HTML'); assert.ok(!/\b\d+n\b/.test(uiSrc), 'BigInt(...) only');
+          eq(htmlSets.length, 0, 'nothing from the network was ever written as HTML'); }
+        S3.getGroup = getGroup0; SOL.home.refresh = refresh0; B.ui.quoteDelay = 800; B.ui.refreshMs = 30000; B.ui.pollMs = 8000; B.ui.pollMax = 120; }
+
+      rpc.getMultipleAccounts = saved5.gma; rpc.simulate = saved5.sim; rpc.getTokenAccountsByOwner = saved5.gta; B.configure({ http: null, sleep: null, now: null, minGapMs: 700 }); B._reset(); }
 
     for (const k of Object.keys(saved)) rpc[k] = saved[k]; X.configure({ sleep: null, pollMs: 1500, timeoutMs: 90000 });
     { const txSrc = fs.readFileSync(path.join(root, 'scripts/features/solana/sol-tx.js'), 'utf8');

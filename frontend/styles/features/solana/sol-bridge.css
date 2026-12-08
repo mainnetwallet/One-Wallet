@@ -1,0 +1,10 @@
+/* Solana Bridge (P5): reuses the Swap / Send classes; only what is new lives here. */
+.sol-br-arrow { width: 34px; height: 34px; border-radius: 11px; border: 1px solid var(--border-subtle); background: var(--bg-raised); color: var(--text-muted); display: flex; align-items: center; justify-content: center; }
+.sol-br-arrow .material-icons-round { font-size: 19px; }
+.sol-br-net { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border-radius: 12px; background: var(--bg-glass); border: 1px solid var(--border-subtle); cursor: pointer; font-family: var(--font-ui); color: var(--text-primary); }
+.sol-br-net:active { transform: scale(0.99); }
+.sol-br-net-icon { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; }
+.sol-br-net-name { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sol-br-net .material-icons-round { font-size: 20px; color: var(--text-muted); }
+.sol-brcf-addr { font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--text-primary); word-break: break-all; user-select: text; }
+.sol-br-prog { display: flex; align-items: center; gap: 8px; }
