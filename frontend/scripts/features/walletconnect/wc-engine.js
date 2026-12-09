@@ -8,6 +8,9 @@ var WC_HAS_SESS_KEY = 'one_wc_has_sessions';
 var WC_METHODS = ['personal_sign', 'eth_sign', 'eth_signTypedData', 'eth_signTypedData_v3', 'eth_signTypedData_v4',
                   'eth_sendTransaction', 'eth_signTransaction', 'wallet_switchEthereumChain', 'wallet_addEthereumChain'];
 var WC_EVENTS  = ['chainChanged', 'accountsChanged'];
+// Solana (P7): the methods One Wallet answers (sol-walletconnect.js) and the events it can send (none yet)
+var WC_SOL_METHODS = ['solana_signTransaction', 'solana_signMessage', 'solana_signAndSendTransaction', 'solana_signAllTransactions'];
+var WC_SOL_EVENTS  = [];
 
 var _wcKit = null;
 var _wcInitPromise = null;
@@ -70,6 +73,35 @@ function _wcSupportedChainIds() {
 }
 function _wcFindChain(chainId) {
   try { return getAllChains().filter(function (c) { return c.chainId === chainId; })[0] || null; } catch (e) { return null; }
+}
+
+// ── Solana wallets / networks offered to apps (P7). Everything here is empty while Solana is switched off or not loaded. ──
+function _wcSolOn() {
+  try { return !!(window.SOL && SOL.store && SOL.CHAIN && (typeof SOL.enabled !== 'function' || SOL.enabled())); } catch (e) { return false; }
+}
+function _wcSolChains() { return _wcSolOn() ? [SOL.CHAIN.caip2] : []; }
+function _wcSolWallets() {
+  if (!_wcSolOn()) return [];
+  var out = [];
+  try {
+    var names = {};
+    (SOL.store.getGroups ? SOL.store.getGroups() : []).forEach(function (g) { names[g.id] = g.name; });
+    SOL.store.addresses().forEach(function (a) {
+      out.push({ address: a.address, groupId: a.groupId, idx: a.walletIdx + 1, group: names[a.groupId] || 'Solana',
+                 label: a.label || ('Wallet ' + (a.walletIdx + 1)) });
+    });
+  } catch (e) {}
+  return out;
+}
+// The Solana wallet selected on Home (else the first one), or null
+function _wcSolHomeAddress() {
+  if (!_wcSolOn()) return null;
+  try {
+    var sel = SOL.store.getSelected();
+    if (sel && sel.address) return sel.address;
+  } catch (e) {}
+  var all = _wcSolWallets();
+  return all.length ? all[0].address : null;
 }
 
 // ── Pure helpers (unit-tested in tools/wc-selftest.js) ──
@@ -214,7 +246,7 @@ var WC_RELAY_HELP = 'Check your internet, and that the Project ID is right and i
 // ── Pairing from a scanned/pasted wc: link ──
 async function wcPair(uri) {
   if (!wcGetProjectId()) { if (typeof wcOpenProjectIdSheet === 'function') wcOpenProjectIdSheet(uri); return; }
-  if (!_wcHomeAddress()) { _wcToast('Please add a wallet first!', 'account_balance_wallet'); return; }
+  if (!_wcHomeAddress() && !_wcSolHomeAddress()) { _wcToast('Please add a wallet first!', 'account_balance_wallet'); return; }
   if (typeof wcShowConnecting === 'function') wcShowConnecting();
   try {
     var kit = await wcInit();
@@ -258,14 +290,26 @@ window.oneOpenWcUri = function (raw) {
 };
 
 // ── Proposal analysis (pure, unit-tested in tools/wc-selftest.js) ──
-function wcAnalyzeProposal(params, supportedChainIds) {
+// solChains = the Solana networks One Wallet offers (CAIP-2). Without them a required `solana` namespace stays unsupported (as before P7).
+function wcAnalyzeProposal(params, supportedChainIds, solChains) {
   var req = params.requiredNamespaces || {}, opt = params.optionalNamespaces || {};
-  var res = { requiredChains: [], optionalChains: [], methods: [], events: [], unsupportedNamespaces: [], missingRequired: [] };
+  var solOffered = !!(solChains && solChains.length);
+  var res = { requiredChains: [], optionalChains: [], methods: [], events: [], unsupportedNamespaces: [], missingRequired: [],
+              solRequiredChains: [], solOptionalChains: [], solApprovedChains: [], solMissingRequired: [], solUnsupported: [] };
   function eipChains(map, into) {
     Object.keys(map).forEach(function (k) {
       var ns = map[k] || {};
-      if (k.split(':')[0] !== 'eip155') { if (into === 'required') res.unsupportedNamespaces.push(k); return; }
+      var fam = k.split(':')[0];
       var chains = ns.chains && ns.chains.length ? ns.chains : (k.indexOf(':') > 0 ? [k] : []);
+      if (fam === 'solana' && solOffered) {
+        chains.forEach(function (c) { (into === 'required' ? res.solRequiredChains : res.solOptionalChains).push(c); });
+        if (into === 'required') {
+          (ns.methods || []).forEach(function (m) { if (WC_SOL_METHODS.indexOf(m) < 0 && res.solUnsupported.indexOf(m) < 0) res.solUnsupported.push(m); });
+          (ns.events || []).forEach(function (e) { if (WC_SOL_EVENTS.indexOf(e) < 0 && res.solUnsupported.indexOf(e) < 0) res.solUnsupported.push(e); });
+        }
+        return;
+      }
+      if (fam !== 'eip155') { if (into === 'required') res.unsupportedNamespaces.push(k); return; }
       chains.forEach(function (c) { (into === 'required' ? res.requiredChains : res.optionalChains).push(c); });
       (ns.methods || []).forEach(function (m) { if (res.methods.indexOf(m) < 0) res.methods.push(m); });
       (ns.events || []).forEach(function (e) { if (res.events.indexOf(e) < 0) res.events.push(e); });
@@ -277,31 +321,66 @@ function wcAnalyzeProposal(params, supportedChainIds) {
   res.optionalChains = res.optionalChains.filter(function (c, i, a) { return a.indexOf(c) === i && res.requiredChains.indexOf(c) < 0; });
   res.missingRequired = res.requiredChains.filter(function (c) { return sup.indexOf(c) < 0; });
   res.approvedChains = res.requiredChains.concat(res.optionalChains).filter(function (c) { return sup.indexOf(c) >= 0; });
+  // Solana, same rules
+  res.solRequiredChains = res.solRequiredChains.filter(function (c, i, a) { return a.indexOf(c) === i; });
+  res.solOptionalChains = res.solOptionalChains.filter(function (c, i, a) { return a.indexOf(c) === i && res.solRequiredChains.indexOf(c) < 0; });
+  res.solMissingRequired = res.solRequiredChains.filter(function (c) { return (solChains || []).indexOf(c) < 0; });
+  res.solApprovedChains = res.solRequiredChains.concat(res.solOptionalChains).filter(function (c) { return (solChains || []).indexOf(c) >= 0; });
   return res;
+}
+// Can this app not be connected at all, whatever wallets there are (a network, blockchain or method One Wallet lacks)?
+function wcIsUnsupported(info) {
+  return !!(info && ((info.missingRequired || []).length || (info.unsupportedNamespaces || []).length ||
+                     (info.solMissingRequired || []).length || (info.solUnsupported || []).length));
+}
+
+// What a connect approves, from the wallets the person picked.
+// -> { evmChains: ['eip155:1'], solChains: ['solana:...'], blocked: '' | 'unsupported' | 'network' | 'evmwallet' | 'solwallet' | 'nowallet' }
+function wcPlanApproval(info, evmAddress, solAddress, firstEvmChainId) {
+  var out = { evmChains: [], solChains: [], blocked: '' };
+  var reqEvm = (info.requiredChains || []).length > 0, reqSol = (info.solRequiredChains || []).length > 0;
+  if ((info.unsupportedNamespaces || []).length || (info.solUnsupported || []).length) { out.blocked = 'unsupported'; return out; }
+  if ((info.missingRequired || []).length || (info.solMissingRequired || []).length) { out.blocked = 'network'; return out; }
+  if (reqEvm && !evmAddress) { out.blocked = 'evmwallet'; return out; }
+  if (reqSol && !solAddress) { out.blocked = 'solwallet'; return out; }
+  var evmWanted = (info.approvedChains || []).slice(), solWanted = (info.solApprovedChains || []).slice();
+  if (evmAddress) out.evmChains = evmWanted;
+  if (solAddress) out.solChains = solWanted;
+  if (!out.evmChains.length && !out.solChains.length) {
+    // the app named a network we offer but there is no wallet for it, or it named none at all (then: the first EVM network, as before)
+    if (evmWanted.length || solWanted.length || !evmAddress) { out.blocked = 'nowallet'; return out; }
+    out.evmChains = ['eip155:' + (firstEvmChainId || 1)];
+  }
+  return out;
 }
 
 // ── session_proposal ──
 function _wcOnProposal(proposal) {
   clearTimeout(_wcPairTimer);
   if (typeof wcHideConnecting === 'function') wcHideConnecting();
-  var info = wcAnalyzeProposal(proposal.params, _wcSupportedChainIds());
+  var info = wcAnalyzeProposal(proposal.params, _wcSupportedChainIds(), _wcSolChains());
   if (typeof wcShowConnectSheet === 'function') wcShowConnectSheet(proposal, info);
   else wcRejectProposal(proposal);
 }
 
-async function wcApproveProposal(proposal, info, address) {
+async function wcApproveProposal(proposal, info, address, solAddress) {
   var kit = await wcInit();
-  var chains = info.approvedChains.slice();
-  if (!chains.length) chains = ['eip155:' + (_wcSupportedChainIds()[0] || 1)];
-  var methods = WC_METHODS.slice();
-  var events = WC_EVENTS.slice();
-  var namespaces = OneWC.buildApprovedNamespaces({
-    proposal: proposal.params,
-    supportedNamespaces: {
-      eip155: { chains: chains, methods: methods, events: events,
-                accounts: chains.map(function (c) { return c + ':' + address; }) }
-    }
-  });
+  var plan = wcPlanApproval(info, address, solAddress, _wcSupportedChainIds()[0]);
+  if (plan.blocked) {
+    var why = { unsupported: 'it needs something One Wallet does not support', network: 'it needs a network that is not available',
+                evmwallet: 'it needs an EVM wallet', solwallet: 'it needs a Solana wallet', nowallet: 'there is no wallet for the networks it asks for' }[plan.blocked];
+    throw new Error('This app cannot be connected: ' + why + '.');
+  }
+  var supported = {};
+  if (plan.evmChains.length) {
+    supported.eip155 = { chains: plan.evmChains, methods: WC_METHODS.slice(), events: WC_EVENTS.slice(),
+                         accounts: plan.evmChains.map(function (c) { return c + ':' + address; }) };
+  }
+  if (plan.solChains.length) {
+    supported.solana = { chains: plan.solChains, methods: WC_SOL_METHODS.slice(), events: WC_SOL_EVENTS.slice(),
+                         accounts: plan.solChains.map(function (c) { return c + ':' + solAddress; }) };
+  }
+  var namespaces = OneWC.buildApprovedNamespaces({ proposal: proposal.params, supportedNamespaces: supported });
   var session = await kit.approveSession({ id: proposal.id, namespaces: namespaces });
   _wcSyncFlag();
   if (typeof wcSessionsChanged === 'function') wcSessionsChanged();
@@ -376,6 +455,13 @@ async function wcApplyAddChain(ctx, c) {
   await wcExtendSession(ctx.topic, c.chainId);
   await _wcRespond(ctx.topic, ctx.id, null);
 }
+// The Solana account of a session (base58), or null
+function wcSessionSolAddress(session) {
+  try {
+    var acc = String(session.namespaces.solana.accounts[0] || '').split(':');
+    return (acc.length === 3 && acc[0] === 'solana' && acc[2]) ? acc[2] : null;
+  } catch (e) { return null; }
+}
 function wcSessionAddress(session) {
   try {
     var acc = session.namespaces.eip155.accounts[0] || '';
@@ -398,6 +484,14 @@ function _wcOnRequest(ev) {
   var chainId = parseInt(chainRef.split(':')[1], 10);
   var session = _wcKit && _wcKit.getActiveSessions()[topic];
   if (!session) { _wcRespondError(topic, id, 4100, 'Unknown session'); return; }
+  if (chainRef.split(':')[0] === 'solana') {
+    // Solana requests are answered by sol-walletconnect.js (P7); without it they are refused, never ignored
+    var speer = (session.peer && session.peer.metadata) || {};
+    var sverified = ev.verifyContext && ev.verifyContext.verified;
+    var sctx = { topic: topic, id: id, method: method, params: params, chainRef: chainRef, from: wcSessionSolAddress(session), peer: speer, verified: sverified };
+    if (window.SOL && SOL.wc && typeof SOL.wc.onRequest === 'function') { SOL.wc.onRequest(sctx, session); return; }
+    _wcRespondError(topic, id, 4200, 'Solana is not available in One Wallet right now.'); return;
+  }
   var from = wcSessionAddress(session);
   var peer = (session.peer && session.peer.metadata) || {};
   var verified = ev.verifyContext && ev.verifyContext.verified;
@@ -432,6 +526,7 @@ function _wcOnRequest(ev) {
     case 'eth_sign': case 'eth_signTransaction':
       _wcRespondError(topic, id, 4200, method + ' is not supported'); return;
     case 'personal_sign': case 'eth_signTypedData': case 'eth_signTypedData_v3': case 'eth_signTypedData_v4': case 'eth_sendTransaction':
+      if (!from) { _wcRespondError(topic, id, 4100, 'This session has no Ethereum account.'); return; }
       if (typeof wcShowRequestSheet === 'function') { wcShowRequestSheet(ctx); return; }
       _wcRespondError(topic, id, 4001, 'User rejected'); return;
     default:

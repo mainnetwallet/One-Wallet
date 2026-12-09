@@ -64,6 +64,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet" media="print" onload="this.media='all';oneIconsReady()" onerror="oneIconsReady()">
 <script src="vendor/ethers.umd.min.js"></script>
+<script src="vendor/solana-web3.iife.min.js"></script>
 
 <script src="vendor/qrcode.min.js"></script>
 <script src="vendor/jsqr.min.js"></script>
@@ -282,8 +283,19 @@
 <link rel="stylesheet" href="styles/features/wallet/import-tabs.css">
 <link rel="stylesheet" href="styles/features/wallet/wg-import-redesign.css">
 <link rel="stylesheet" href="styles/features/wallet/wg-create-redesign.css">
+<link rel="stylesheet" href="styles/features/solana/sol-wallets.css">
+<link rel="stylesheet" href="styles/features/solana/sol-home.css">
+<link rel="stylesheet" href="styles/features/solana/sol-send.css">
+<link rel="stylesheet" href="styles/features/solana/sol-swap.css">
+<link rel="stylesheet" href="styles/features/solana/sol-bridge.css">
 
 <!--@include partials/wallet-group-import-create.html-->
+
+<!--@include partials/solana/sol-wallet-overlays.html-->
+<!--@include partials/solana/sol-send-overlays.html-->
+<!--@include partials/solana/sol-swap-overlays.html-->
+<!--@include partials/solana/sol-bridge-overlays.html-->
+<!--@include partials/solana/sol-home-overlays.html-->
 
 <!--@include partials/send-flow.html-->
 <!--@include partials/walletconnect.html-->
@@ -298,6 +310,26 @@
 <script src="scripts/features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part3.js"></script>
 <script src="scripts/features/wallet/app-main/portfolio-total-and-token-refresh-part1.js"></script>
 <script src="scripts/features/wallet/app-main/one-crypto.js"></script>
+<script src="scripts/shared/chain-families.js"></script>
+<script src="scripts/features/solana/sol-core.js"></script>
+<script src="scripts/features/solana/sol-base58.js"></script>
+<script src="scripts/features/solana/sol-derive.js"></script>
+<script src="scripts/features/solana/sol-rpc.js"></script>
+<script src="scripts/features/solana/sol-store.js"></script>
+<script src="scripts/features/solana/sol-tokens.js"></script>
+<script src="scripts/features/solana/sol-prices.js"></script>
+<script src="scripts/features/solana/sol-tx.js"></script>
+<script src="scripts/features/solana/sol-wallets.js"></script>
+<script src="scripts/features/solana/sol-wallets-ui.js"></script>
+<script src="scripts/features/solana/sol-home.js"></script>
+<script src="scripts/features/solana/sol-send.js"></script>
+<script src="scripts/features/solana/sol-swap.js"></script>
+<script src="scripts/features/solana/sol-swap-ui.js"></script>
+<script src="scripts/features/solana/sol-bridge.js"></script>
+<script src="scripts/features/solana/sol-bridge-ui.js"></script>
+<script src="scripts/features/solana/sol-ed25519.js"></script>
+<script src="scripts/features/solana/sol-dapp.js"></script>
+<script src="scripts/features/solana/sol-family.js"></script>
 <script src="scripts/features/wallet/app-main/wallet-group-selection-and-storage.js"></script>
 <script src="scripts/features/wallet/app-main/wallet-group-import-and-create-ui.js"></script>
 <script src="scripts/features/wallet/app-main/wallet-group-mnemonics-and-key-editing-part1.js"></script>
@@ -766,6 +798,8 @@
 <script src="scripts/features/web3/web3-bridge/web3-modal-open-close-and-approve.js"></script>
 <script src="scripts/features/web3/web3-bridge/web3-browser-tx-modal-and-wallet-select.js"></script>
 <script src="scripts/features/web3/web3-bridge/web3-handle-request.js"></script>
+<script src="scripts/features/solana/sol-dapp-ui.js"></script>
+<script src="scripts/features/solana/sol-walletconnect.js"></script>
 
 <script src="scripts/shared/ui/chart-nav-visibility.js"></script>
 <script src="scripts/features/exchange/exchange-engine/spot/exc-spot-config-and-caches.js"></script>

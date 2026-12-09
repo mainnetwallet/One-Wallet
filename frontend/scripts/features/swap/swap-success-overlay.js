@@ -218,7 +218,7 @@
         var hashRow = document.getElementById('sso-hash-row');
         var hashTxt = document.getElementById('sso-hash-txt');
         if (opts.hash && hashRow) {
-          var explorerBase = EXPLORERS[opts.chainId] || (window.getTHExplorerTx ? window.getTHExplorerTx(opts.chainId) : 'https://etherscan.io/tx/');
+          var explorerBase = (typeof opts.explorerBase === 'string' && /^https:\/\/[^\s"'<>]+\/$/.test(opts.explorerBase) ? opts.explorerBase : null) || EXPLORERS[opts.chainId] || (window.getTHExplorerTx ? window.getTHExplorerTx(opts.chainId) : 'https://etherscan.io/tx/');
           var explorerUrl = explorerBase + opts.hash;
           hashRow.href = explorerUrl;
           hashRow.onclick = function(e) {

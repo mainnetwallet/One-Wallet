@@ -42,6 +42,24 @@ Refused on purpose: `javascript:`, `file:`, `intent:`, `data:` and URLs with a `
 - Sessions are stored by WalletKit (localStorage). `one_wc_has_sessions` makes the app reopen the relay after start so requests arrive; requests only
   arrive while the app is open (no push yet).
 
+### Solana (P7)
+
+- **Connect:** a proposal can ask for the `solana` namespace (`solana` key with `chains`, or a `solana:<ref>` key). `wcAnalyzeProposal(params, evmChainIds, solChains)` adds `solRequiredChains`, `solOptionalChains`, `solApprovedChains`,
+  `solMissingRequired` and `solUnsupported` (required methods / events One Wallet lacks; unsupported optional ones are ignored). `solChains` is `_wcSolChains()`: Solana mainnet
+  while Solana is enabled, otherwise empty, and then a required `solana` namespace stays unsupported exactly as before P7. `wcPlanApproval(info, evmAddress, solAddress, firstEvmChainId)`
+  decides what is approved or why Connect is blocked (`unsupported`, `network`, `evmwallet`, `solwallet`, `nowallet`); `wcApproveProposal(proposal, info, evmAddress, solAddress)` builds one
+  `eip155` and / or one `solana` namespace (`WC_SOL_METHODS`, no events) and lets `buildApprovedNamespaces` keep what the app asked for. An app that names only `eip155` never gets a Solana address and the other way round.
+- **Connect sheet:** one wallet row per family the app asked for (`EVM wallet` / `Solana wallet`; `WCUI.pick(i, 'sol')`, `WCUI.togglePicker('sol')`). The Solana default is the wallet selected on Home
+  (`_wcSolHomeAddress`). Without a Solana wallet the row says "No Solana wallet available", Connect is disabled and the sheet tells the person to add one.
+- **Requests:** `_wcOnRequest` answers an unknown session 4100, then hands every request whose chain starts with `solana:` to `SOL.wc.onRequest` (`features/solana/sol-walletconnect.js`); if that file is missing
+  the request is answered 4200. Handled: `solana_signMessage` (base58 message, result `{ signature }` base58), `solana_signTransaction` (base64 transaction, result `{ signature, transaction }`),
+  `solana_signAllTransactions` (max 10, result `{ transactions }`), `solana_signAndSendTransaction` (result `{ signature }`, saved in History). `solana_signIn`, `solana_getAccounts` and the old
+  `{ feePayer, instructions }` form are refused. The checks are the in-app browser's (`SOL.dapp`): a message that is really a transaction is refused, a transaction is decoded, analysed and
+  simulated, only the wallet's own signature slot is filled, a transaction that still lacks another signature cannot be sent from here. The sheet is the P6 sheet inside the WalletConnect
+  confirmation, with the app and domain-check rows; a suspicious domain turns it red ("... anyway"). The account is the one the session was approved for and must still be a wallet of this app; a locked wallet,
+  another network, another public key or an app that disconnected while the sheet was open are answered or refused without signing.
+- Errors answered to the app: 4001 rejected, 4100 unauthorized (locked, unknown wallet / account), 4200 unsupported, 5100 unsupported network, -32602 invalid request.
+
 ### Rebuild the bundle
 
 ```bash
@@ -61,6 +79,7 @@ cp walletconnect.min.js ../frontend/vendor/
 
 `node tools/wc-selftest.js` (no network): proposal analysis, `buildApprovedNamespaces`, project-id validation, chain id / add-chain parsing,
 per-session network, and the request flow (switch, add, send -> History, revert -> failed) against a stub WalletKit.
+`node tools/sol-wc-selftest.js` (needs `python3 tools/build_html.py` first): the Solana side, with the real vendored bundle, the real encrypted Solana store and real signatures checked with node's crypto.
 `python3 tools/check_assets.py` and `python3 tools/build_html.py --check` as usual.
 
 ### Troubleshooting pairing
@@ -73,4 +92,4 @@ per-session network, and the request flow (switch, add, send -> History, revert 
 
 ### Not verified on a device
 
-The relay connection (wss to relay.walletconnect.org), a real pairing and a real signature have not been run on a phone yet.
+The relay connection (wss to relay.walletconnect.org), a real pairing and a real signature have not been run on a phone yet (EVM or Solana).

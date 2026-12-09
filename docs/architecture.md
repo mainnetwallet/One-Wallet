@@ -52,6 +52,9 @@ Related files sit together in a topic folder; a folder never changes when a scri
 | Exchange | `scripts/features/exchange/{deposit,withdraw}-modal/` | each modal's main file + its parts |
 | Shared | `scripts/shared/{rpc-manager,custom-rpc,currency}/` | RPC manager, custom RPC store + drawer, currency display + USD toggle |
 | Core | `scripts/core/{capacitor-background,console,pwa}/` | background bridge, console capture / no-op, PWA + service-worker bootstrap |
+| Solana | `scripts/features/solana/` | wallets, Home balances, Send, Swap (Jupiter), Bridge (LI.FI), dApp + WalletConnect handlers, ed25519 / base58 / RPC; see [solana.md](solana.md) |
+| | `html-src/partials/solana/`, `styles/features/solana/` | the Solana overlays and their stylesheets (light mode overrides live in `styles/base/light-mode-theme-overrides.css`) |
+| | `frontend/dapp/sol-provider.js` | Wallet Standard / `window.solana` provider injected by `InAppBrowserActivity` |
 
 When you add a file, put it in the folder for its topic; create a new topic folder when three or more files belong
 together. Then add its `<script>` / `<link>` tag to `html-src/` in the position it must load, and run

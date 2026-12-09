@@ -312,7 +312,6 @@ public class InAppBrowserActivity extends AppCompatActivity {
         m.put("0x64",    "xdai");
         m.put("0xe708",  "linea");
         m.put("0x82750", "scroll");
-        m.put("0x171",   "solana");
         String slug = m.get(hexId.toLowerCase());
         if (slug == null) return null;
         return "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/" + slug + "/info/logo.png";
@@ -1721,6 +1720,13 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             .replace("__ONE_CHAIN_ID__", selectedChainId != null ? selectedChainId : "0x1")
                             .replace("__ONE_BRIDGE_TOKEN__", bridgeToken(pageOrigin))
                             .replace("__ONE_ORIGIN__", jsStr(pageOrigin)), null);
+                        // Solana: Wallet Standard + window.solana, next to window.ethereum (never instead of it)
+                        final String solJs = loadSolProviderSource();
+                        if (solJs != null) {
+                            view.evaluateJavascript(solJs
+                                .replace("__ONE_BRIDGE_TOKEN__", bridgeToken(pageOrigin))
+                                .replace("__ONE_ORIGIN__", jsStr(pageOrigin)), null);
+                        }
                     }
                     // ── Developer tools (Eruda) stay on for this tab across navigations ──
                     if (tab != null && tab.devTools) injectDevTools(view, false);
@@ -2430,6 +2436,26 @@ public class InAppBrowserActivity extends AppCompatActivity {
         return devToolsSource;
     }
 
+    // ── Solana provider (P6): a script asset, injected after the EVM provider on every page ──
+    private static final String SOL_PROVIDER_ASSET = "dapp/sol-provider.js";
+    private String solProviderSource;     // lazily read from assets, then cached
+    private boolean solProviderMissing;   // asset unreadable: never retried, the EVM provider is unaffected
+
+    private String loadSolProviderSource() {
+        if (solProviderSource != null || solProviderMissing) return solProviderSource;
+        try (java.io.InputStream in = getAssets().open(SOL_PROVIDER_ASSET);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[8 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            solProviderSource = out.toString("UTF-8");
+        } catch (Exception e) {
+            solProviderSource = null;
+            solProviderMissing = true;
+        }
+        return solProviderSource;
+    }
+
     /** Sets the menu switch from code without triggering its listener. */
     private void setDevToolsSwitch(boolean on) {
         if (switchDevTools == null) return;
@@ -2735,6 +2761,15 @@ public class InAppBrowserActivity extends AppCompatActivity {
         armWeb3Watchdog(reqId, method);
         String escaped = paramsJson == null ? "[]" : paramsJson.replace("\\", "\\\\").replace("`", "\\`").replace("$", "\\$");
         String args = reqId + ", " + jsStr(method) + ", `" + escaped + "`, " + jsStr(host);
+        if (method.startsWith("sol_")) {
+            // Solana requests have their own handler (sol-dapp-ui.js); the EVM handler never sees them
+            mv.post(() -> mv.evaluateJavascript(
+                "(function(){\n  try {\n    if (typeof oneHandleSolanaRequest === 'function') {\n" +
+                "      oneHandleSolanaRequest(" + args + ");\n" +
+                "    } else { try { OneAndroid.web3Reject(" + reqId + ", 'Solana is not available'); } catch(_) {} }\n" +
+                "  } catch(e) { console.error('[OneWeb3] dispatch error:', e); }\n})()", null));
+            return;
+        }
         mv.post(() -> mv.evaluateJavascript(
             "(function(){\n  try {\n    if (typeof oneHandleWeb3Request === 'function') {\n" +
             "      oneHandleWeb3Request(" + args + ");\n" +
@@ -2751,7 +2786,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private static final long WEB3_WATCHDOG_MS = 45_000L;
 
     private void armWeb3Watchdog(final int reqId, final String method) {
-        if ("eth_requestAccounts".equals(method) || "eth_accounts".equals(method)) return; // wait for the user
+        if ("eth_requestAccounts".equals(method) || "eth_accounts".equals(method) || "sol_connect".equals(method)) return; // wait for the user
         txConfirmHandler.postDelayed(() -> {
             Web3Pending p = sPending.get(reqId);
             if (p == null || p.acked) return; // answered already, or the user is looking at the sheet

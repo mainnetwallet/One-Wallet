@@ -193,6 +193,8 @@ const _withRpcHealthIdx = {};
  * background eth_chainId polling. Returns cached instance on repeated calls.
  */
 function _makeProvider(rpc, chainId) {
+  // Non-EVM families (Solana) never get an ethers provider (docs/adding-a-chain.md, section 5 guards).
+  if (Number(chainId) === 1151111081099710 || (window.ChainFamilies && window.ChainFamilies.isFamilyChainId(chainId))) throw new Error('Not an EVM chain: no EVM provider for chainId ' + chainId);
   const key = rpc + ':' + (chainId || 0);
   if (_providerCache[key]) return _providerCache[key];
   let p;
@@ -212,6 +214,7 @@ function _makeProvider(rpc, chainId) {
  * Evicts failed providers from cache. Mirrors _swWithFallback pattern.
  */
 async function _withRpcFallback(chainId, fn, timeoutMs = 8000) {
+  if (Number(chainId) === 1151111081099710 || (window.ChainFamilies && window.ChainFamilies.isFamilyChainId(chainId))) throw new Error('Not an EVM chain: no EVM provider for chainId ' + chainId);
   const rpcs = (typeof _getRpcListForChain === 'function')
     ? _getRpcListForChain(chainId)
     : (typeof getChainRpcs === 'function' ? getChainRpcs(chainId) : []);
@@ -269,6 +272,7 @@ async function _withRpcFallback(chainId, fn, timeoutMs = 8000) {
  * Used by getProviderWithFallback() and other sections needing a ready provider.
  */
 async function _getProviderWithFallback(chainId) {
+  if (Number(chainId) === 1151111081099710 || (window.ChainFamilies && window.ChainFamilies.isFamilyChainId(chainId))) throw new Error('Not an EVM chain: no EVM provider for chainId ' + chainId);
   const rpcs = (typeof _getRpcListForChain === 'function')
     ? _getRpcListForChain(chainId)
     : (typeof getChainRpcs === 'function' ? getChainRpcs(chainId) : []);

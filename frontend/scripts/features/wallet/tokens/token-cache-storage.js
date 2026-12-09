@@ -80,7 +80,7 @@ __NX._snapshotTokenList = _snapshotTokenList;
   }
   /* Snapshot current token cards from DOM */
   function _snapshotTokenList() {
-    var cards = document.querySelectorAll('#token-list .token-card');
+    var cards = Array.prototype.filter.call(document.querySelectorAll('#token-list .token-card'), function (c) { return !c.dataset.sol; });
     if (!cards.length) return null;
     var list = [];
     cards.forEach(function(card) {

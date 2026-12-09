@@ -69,7 +69,8 @@ function renderHcpList() {
   const _rcpHasSel = !!_rcpHwKey
     || (typeof selectedGroupIds !== 'undefined' && selectedGroupIds.length > 0)
     || (typeof activeGroupId !== 'undefined' && !!activeGroupId);
-  const _walletReady = _rcpGroups.length > 0 && _rcpHasSel;
+  const _rcpHasSol = !!(window.SOL && SOL.family && SOL.store && SOL.store.hasWallets && SOL.store.hasWallets());
+  const _walletReady = (_rcpGroups.length > 0 && _rcpHasSel) || _rcpHasSol;
 
   // Hide / show "Add Chain" footer based on wallet state
   const addFooter = document.getElementById('hcp-add-footer');
@@ -78,6 +79,12 @@ function renderHcpList() {
 
   // When no wallet: only show builtin chains (no custom, no delete btn)
   let allChains = _walletReady ? getAllChains() : BUILTIN_CHAINS;
+  // Solana row: after the built-ins, before custom chains (never part of getAllChains())
+  if (_rcpHasSol) {
+    allChains = allChains.slice();
+    const _solAt = allChains.findIndex(c => c.chainId !== null && !c.builtIn);
+    allChains.splice(_solAt < 0 ? allChains.length : _solAt, 0, Object.assign({}, SOL.CHAIN, { builtIn: true }));
+  }
 
   // Network count on the tab (without the "All networks" row)
   const _myCount = document.getElementById('hcp-my-count');
@@ -99,7 +106,9 @@ function renderHcpList() {
   allChains.forEach(chain => {
     const isSelected = (chain.chainId === null && activeHomeChainId === null) ||
                        (chain.chainId !== null && chain.chainId === activeHomeChainId);
-    const tokenCount = chain.chainId === null
+    const tokenCount = chain.family === 'svm'
+      ? SOL.home.tokenCount()
+      : chain.chainId === null
       ? loadSavedTokens().length
       : loadSavedTokens().filter(t => (t.chainId || 8453) === chain.chainId).length;
 
@@ -114,7 +123,7 @@ function renderHcpList() {
       }</div>
       <div class="hcp-chain-info">
         <div class="hcp-chain-name">${chain.name}</div>
-        <div class="hcp-chain-sub">${chain.chainId ? 'ID ' + chain.chainId : 'All chains combined'}${!chain.builtIn && chain.rpcs ? ' · ' + chain.rpcs.length + ' RPC' : ''}</div>
+        <div class="hcp-chain-sub">${chain.family === 'svm' ? 'Solana \u00b7 SOL & SPL tokens' : chain.chainId ? 'ID ' + chain.chainId : 'All chains combined'}${!chain.builtIn && chain.rpcs ? ' · ' + chain.rpcs.length + ' RPC' : ''}</div>
       </div>
       <span class="hcp-pill">${tokenCount} token${tokenCount !== 1 ? 's' : ''}</span>
       ${isSelected ? '<span class="material-icons-round" style="font-size:18px;color:var(--accent-primary);flex-shrink:0;">check_circle</span>' : '<span style="width:18px;flex-shrink:0;"></span>'}

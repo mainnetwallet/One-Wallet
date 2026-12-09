@@ -167,6 +167,7 @@ function renderWalletGroupsList() {
 
   // Update Manage button — enabled only when at least one group is selected
   _updateWgManageBtn();
+  try { if (window.SOL && SOL.ui && SOL.ui.refresh) SOL.ui.refresh(); } catch (_) {}
 
   if (!list) return;
   list.innerHTML = '';
@@ -201,7 +202,7 @@ function renderWalletGroupsList() {
         <div class="wg-ava${emoji ? ' wg-ava-emoji' : ''}" style="background:${clr.bg};color:${clr.accent};">${emoji ? _wgEsc(emoji) : _wgEsc(_wgInitials(g.name))}</div>
         <div class="wg-gtxt">
           <div class="wg-gname">${_wgEsc(g.name)}</div>
-          <div class="wg-gsub">${count} wallet${count !== 1 ? 's' : ''}${shortAddr ? ' · <span class="wg-mono">' + shortAddr + '</span>' : ''}</div>
+          <div class="wg-gsub">${count} wallet${count !== 1 ? 's' : ''}${shortAddr ? ' · <span class="wg-mono">' + shortAddr + '</span>' : ''}${(window.SOL && SOL.ui && SOL.ui.groupBadge) ? SOL.ui.groupBadge(g.id) : ''}</div>
         </div>
         <span class="material-icons-round wg-row-chev">chevron_right</span>
       </div>

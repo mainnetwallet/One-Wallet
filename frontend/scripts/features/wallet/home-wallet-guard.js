@@ -5,6 +5,8 @@
 (function _homeWalletGuard() {
 
   function _hasWallet() {
+    // A Solana-only user has no EVM key: Solana wallets count as a wallet so the pill and MANAGE stay usable
+    try { if (window.SOL && SOL.family && SOL.store && SOL.store.hasWallets && SOL.store.hasWallets()) return true; } catch (_) {}
     // ── Wallet SELECTED check (not just exists) ──
     // chain-switch-btn & home-manage-btn are enabled ONLY when
     // a wallet is actively selected (hwSelectedKey is set).
@@ -62,6 +64,7 @@
       showToast('Please add a wallet first!', 'account_balance_wallet');
       haptic(); return;
     }
+    if (window.SOL && SOL.home && SOL.home.isActive()) { SOL.home.openManage(); return; }
     openTokenManager();
   };
   window.homeScanBtnClick = function() {

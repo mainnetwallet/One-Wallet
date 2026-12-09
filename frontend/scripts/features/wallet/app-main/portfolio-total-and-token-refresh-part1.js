@@ -270,6 +270,7 @@ function _recalcPortfolioTotal() {
 let _silentPriceRefreshBusy = false;
 
 async function silentPriceRefresh() {
+  if (window.SOL && SOL.home && SOL.home.isActive()) return SOL.home.refresh(false); // Solana pill: its own refresh
   // BUG FIX 8: Already running — skip duplicate call
   if (_silentPriceRefreshBusy) return;
   _silentPriceRefreshBusy = true;

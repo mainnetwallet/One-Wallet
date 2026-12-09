@@ -35,6 +35,7 @@ function closeSendQrScanner() {
   var overlay = document.getElementById('send-qr-modal-overlay');
   if (overlay) overlay.classList.remove('open', 'qr-ok', 'qr-paste');
   _qrHandling = false;
+  window._qrSolSend = false;
   _stopQrCamera();
 }
 
@@ -320,7 +321,12 @@ function _handleQrResult(raw) {
     return _qrReject(raw, msg);
   }
 
-  if (res.type === 'address') {
+  if (res.type === 'address' && res.family === 'svm') {
+    if (!(window.SOL && SOL.isAddress && SOL.isAddress(res.address))) return _qrReject(raw, 'Invalid Solana address. Try again.');
+    if (SOL.enabled && !SOL.enabled()) return _qrReject(raw, 'Solana is switched off');
+  } else if (res.type === 'address' && window._qrSolSend === true) {
+    return _qrReject(raw, 'That is not a Solana address');
+  } else if (res.type === 'address') {
     var addr = res.address;
     try {
       if (typeof ethers !== 'undefined' && ethers.isAddress) {
@@ -348,8 +354,16 @@ function _handleQrResult(raw) {
 
 function _qrDispatch(res) {
   var fromHome = (window._qrFromHome === true);
+  var solSend = (window._qrSolSend === true);
   window._qrFromHome = false;
   closeSendQrScanner();
+
+  if (res.type === 'address' && res.family === 'svm') {
+    // Solana address / Solana Pay: only the Solana send flow can use it (from Home, or from its own scan button)
+    if ((solSend || fromHome) && window.SOL && SOL.send) return SOL.send.applyScan(res);
+    if (typeof showToast === 'function') showToast('That is a Solana address. Open Send on the Solana network on Home.', 'info');
+    return;
+  }
 
   if (res.type === 'address') return _qrUseAddress(res.address, fromHome);
   if (res.type === 'walletconnect') return _qrStartWalletConnect(res.uri);
@@ -357,6 +371,11 @@ function _qrDispatch(res) {
 }
 
 function _qrUseAddress(addr, fromHome) {
+  if (fromHome && window.SOL && SOL.home && SOL.home.isActive && SOL.home.isActive()) {
+    // Home is on the Solana network: an Ethereum-style address cannot be sent to from here
+    if (typeof showToast === 'function') showToast('That is an Ethereum-style address. Switch to an EVM network on Home to send to it.', 'info');
+    return;
+  }
   function fill() {
     var inp = document.getElementById('send-to');
     if (inp && inp.value !== addr) {

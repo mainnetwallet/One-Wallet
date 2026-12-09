@@ -34,6 +34,15 @@
 
       <!-- ══ PANEL: Private Key ══ -->
       <div class="wg-panel active" id="wg-panel-pk" style="gap:18px;">
+        <!-- Network family for a key (a phrase always makes EVM + Solana wallets) -->
+        <div class="sol-fam" id="sol-fam" style="display:none;">
+          <div class="wg-field-label">Network family</div>
+          <div class="sol-fam-bar">
+            <button type="button" class="sol-fam-btn active" id="wg-fam-evm" onclick="window.SOL&&SOL.ui&&SOL.ui.setKeyFamily('evm')">EVM</button>
+            <button type="button" class="sol-fam-btn" id="wg-fam-sol" onclick="window.SOL&&SOL.ui&&SOL.ui.setKeyFamily('sol')">Solana</button>
+          </div>
+          <div class="wg-keybox-hint" id="sol-fam-hint"></div>
+        </div>
         <div class="wg-keybox">
           <textarea id="wg-key-textarea" class="key-textarea wg-mono"
             style="height:190px;"
@@ -108,6 +117,18 @@
               <span>to</span>
               <input type="number" id="wg-mn-to" value="0" min="0" max="999" oninput="wgOnMnemInput()" />
             </div>
+          </div>
+        </div>
+
+        <!-- Solana wallets are made from the same phrase (same indexes) and saved in the same group -->
+        <div class="sol-phrase-box" id="sol-phrase-box" style="display:none;">
+          <div class="wg-field-label">Solana wallets (created too)</div>
+          <div class="wg-deriv-row">
+            <span class="wg-deriv-label">Path</span>
+            <select class="wg-deriv-select" id="sol-deriv-scheme">
+              <option value="bip44change">m/44'/501'/i'/0' — Phantom / Solflare</option>
+              <option value="bip44">m/44'/501'/i' — Legacy / Sollet</option>
+            </select>
           </div>
         </div>
 
