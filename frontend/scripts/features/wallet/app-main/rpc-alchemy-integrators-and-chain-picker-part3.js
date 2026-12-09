@@ -102,9 +102,10 @@ function _hwRenderGroupPicker() {
       } else {
         _hwOpenGroups.clear();   // only one group open at a time
         _hwOpenGroups.add(gi);
-        // sync hidden select
-        const gSel = document.getElementById('home-group-select');
-        if (gSel) { gSel.value = groups[gi].id; gSel.dispatchEvent(new Event('change')); }
+        // Expanding is UI-only. Do NOT touch the hidden home-group-select here:
+        // its 'change' repopulates the wallet list and the browser auto-picks the
+        // first key, silently switching the active wallet without the user choosing one.
+        // The hidden select is synced only when a wallet is actually picked (_hwToggleWallet).
       }
       _hwRenderGroupPicker();
     },

@@ -16,6 +16,12 @@
     setTimeout(function () { sp.style.display = 'none'; }, 320);
   }
   if (document.readyState === 'complete') setTimeout(hide, 250);
+  else if (window.__oneLockEnabled) {
+    // App lock is on: the lock overlay is opaque and already covers the app, so don't keep the
+    // splash up until every font/image has loaded (window 'load') - drop it as soon as the DOM is ready.
+    if (document.readyState === 'interactive') setTimeout(hide, 0);
+    else document.addEventListener('DOMContentLoaded', function () { setTimeout(hide, 0); });
+  }
   else window.addEventListener('load', function () { setTimeout(hide, 250); });
   setTimeout(hide, 2500); // failsafe: never block the app
 })();

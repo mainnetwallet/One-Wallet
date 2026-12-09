@@ -77,6 +77,8 @@
     var state = 'idle';       // idle | pending | drag | scroll
     var s0 = 0, c0 = 0;       // finger start: along the close direction / across it
     var base = 0, cur = 0;    // drag origin and current distance along the close direction
+    var size = 0;             // panel width / height, read ONCE when the drag starts (reading offsetWidth on every
+                              // touchmove forces a layout each time, which is slow when the panel holds hundreds of rows)
     var prevA = 0, prevT = 0, vel = 0;
     var scroller = null;
     var timer = null;
@@ -105,6 +107,7 @@
       if (!saved) return;
       giveBackProp('transform');
       giveBackProp('transition');
+      panel.style.removeProperty('will-change');          // set only while a gesture owns the panel (see onMove)
       saved = null; own = null;
     }
     function stop() { clearTimeout(timer); timer = null; }
@@ -211,6 +214,8 @@
         base = a;                         // begin from here so the panel does not jump by the lock distance
         stop();
         begin();
+        size = (horiz ? panel.offsetWidth : panel.offsetHeight) || (horiz ? 300 : 400);
+        panel.style.setProperty('will-change', 'transform');   // own compositor layer: the drag moves a texture, no re-layout
         setP('transition', 'none');
         try { if (document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) document.activeElement.blur(); } catch (_e) {}
       }
@@ -218,7 +223,6 @@
       // state === 'drag'
       cur = a - base;
       var shown = cur > 0 ? cur : 0;
-      var size = (horiz ? panel.offsetWidth : panel.offsetHeight) || (horiz ? 300 : 400);
       if (shown > size * 0.6) shown = size * 0.6 + (shown - size * 0.6) * 0.3;   // light resistance near the end
       setP('transform', (horiz ? 'translateX(' : 'translateY(') + shown + 'px)');
       var dt = performance.now() - prevT;

@@ -137,9 +137,17 @@
         if (typeof loadTokens === 'function') loadTokens();
       }, 150);
 
-      // ── 7. Full background RPC refresh after 8s (blockchain confirms settle) ──
+      // ── 7. Caches, drawer values + real RPC re-read (8s and 25s, blockchain confirms settle) ──
+      // oneBalanceChanged lives in balance-sync.js. Cross-chain bridges can take minutes, so the receiving
+      // wallet is passed too and the drawer re-reads it the next time it opens.
+      if (typeof oneBalanceChanged === 'function') {
+        oneBalanceChanged({ addrs: [br.senderAddr, br.recipientAddr] });
+      } else {
+        setTimeout(function(){
+          if (typeof loadTokens === 'function') loadTokens();
+        }, 8000);
+      }
       setTimeout(function(){
-        if (typeof loadTokens === 'function') loadTokens();
         if (typeof silentPriceRefresh === 'function') silentPriceRefresh();
       }, 8000);
     } catch(_e) {}

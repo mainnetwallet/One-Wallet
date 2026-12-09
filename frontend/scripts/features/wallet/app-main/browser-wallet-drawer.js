@@ -25,23 +25,63 @@ function closeBrowserWalletDrawer() {
 var _brBwdOpen = new Set();   // expanded group indices
 
 // Called by InAppBrowserActivity via evaluateJavascript to get wallet data
-// Returns JSON string: [{id, name, wallets:[{address, label}]}]
+// Returns JSON string: [{id, name, value:[text,cls], wallets:[{address, label, value:[text,cls]}]}]
+// `value` is the USD value from WUV (same numbers as the web drawers); it also starts the background balance refresh,
+// and the native drawer then polls getBrowserWalletValuesJson() until the numbers settle.
 function getBrowserWalletDataJson() {
   try {
     var groups = loadWalletGroups().filter(function(g){ return g && g.keys && g.keys.length > 0; });
+    var wuv = window.WUV || null;
     var result = groups.map(function(g, gi) {
       var wallets = [];
       g.keys.forEach(function(pk, i) {
         try {
           var addr = new ethers.Wallet(pk).address;
           var short = addr.slice(0,6) + '...' + addr.slice(-4);
-          wallets.push({ address: addr, short: short, label: g.labels && g.labels[i] ? g.labels[i] : ((window.WDU && WDU.defaultName) ? WDU.defaultName(g, i) : ('Wallet ' + (i+1))) });
+          var w = { address: addr, short: short, label: g.labels && g.labels[i] ? g.labels[i] : ((window.WDU && WDU.defaultName) ? WDU.defaultName(g, i) : ('Wallet ' + (i+1))) };
+          if (wuv) { try { var kc = wuv.keyCell(g, pk); w.value = [kc.text, kc.cls]; } catch(_) {} }
+          wallets.push(w);
         } catch(e) {}
       });
-      return { id: g.id || ('g'+gi), name: g.name || ('Group '+(gi+1)), wallets: wallets };
+      var out = { id: g.id || ('g'+gi), name: g.name || ('Group '+(gi+1)), wallets: wallets };
+      if (wuv) { try { var gc = wuv.groupCell(g); out.value = [gc.text, gc.cls]; } catch(_) {} }
+      return out;
     });
+    if (wuv) { try { wuv.refresh(groups); } catch(_) {} }
     return JSON.stringify(result);
   } catch(e) { return '[]'; }
+}
+
+var _bwdAddrCache = {};   // private key -> lower-case address (so the poll below never re-derives keys)
+function _bwdAddr(pk) {
+  if (_bwdAddrCache[pk] !== undefined) return _bwdAddrCache[pk];
+  var a = '';
+  try { a = new ethers.Wallet(pk).address.toLowerCase(); } catch(_) {}
+  _bwdAddrCache[pk] = a;
+  return a;
+}
+
+// Called by InAppBrowserActivity while its native drawer is open: the current USD cells, keyed like the native rows.
+// Returns JSON string: { busy: bool, v: { "g:<groupId>": [text,cls], "w:<groupId>:<address lower>": [text,cls] } }
+function getBrowserWalletValuesJson() {
+  try {
+    var wuv = window.WUV;
+    if (!wuv) return JSON.stringify({ busy: false, v: {} });
+    var groups = loadWalletGroups().filter(function(g){ return g && g.keys && g.keys.length > 0; });
+    var v = {};
+    groups.forEach(function(g, gi) {
+      var gid = g.id || ('g'+gi);
+      var gc = wuv.groupCell(g);
+      v['g:' + gid] = [gc.text, gc.cls];
+      g.keys.forEach(function(pk) {
+        var a = _bwdAddr(pk);
+        if (!a) return;
+        var kc = wuv.keyCell(g, pk);
+        v['w:' + gid + ':' + a] = [kc.text, kc.cls];
+      });
+    });
+    return JSON.stringify({ busy: !!(wuv.busy && wuv.busy()), v: v });
+  } catch(e) { return JSON.stringify({ busy: false, v: {} }); }
 }
 // Called by InAppBrowserActivity to get dynamic chain list from getAllChains()
 // Returns JSON string: [{name, chainId, hex}]

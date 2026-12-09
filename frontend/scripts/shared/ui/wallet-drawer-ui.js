@@ -21,7 +21,11 @@
 //     hint:      string | false                   optional, false hides the hint row
 //     topHtml:   string                           optional html shown above the hint row
 //     emptyHtml: string                           optional
+//     values:    false                            optional, hides the USD value of each group and wallet
 //   });
+//
+// Every group card shows the USD value of all its wallets (right side, before the arrow) and every wallet row shows
+// its own USD value (right side, before the radio / checkbox). The numbers come from WUV (wallet-usd-values.js).
 (function (global) {
   'use strict';
 
@@ -42,12 +46,22 @@
       : { num: 'linear-gradient(135deg,#6366f1,#8b5cf6)', glow: 'rgba(99,102,241,0.12)', accent: '#818cf8' };
   }
 
+  // Private key -> address. `new ethers.Wallet(...)` is an elliptic-curve multiplication (several ms on a phone) and every
+  // drawer redraw asks for the address of every visible wallet, so results are kept in memory (never stored) and
+  // a wallet is derived once per app run. Only successful lookups are kept, so a key fixed later is picked up.
+  var _addrMemo = new Map();
   function addressOf(pk) {
+    var raw = String(pk || '');
+    var hit = _addrMemo.get(raw);
+    if (hit) return hit;
+    var out = '';
     try {
-      var t = String(pk || '').trim();
-      if (global.ethers && ethers.isAddress && ethers.isAddress(t)) return ethers.getAddress(t);
-      return new ethers.Wallet(t.indexOf('0x') === 0 ? t : '0x' + t).address;
-    } catch (_) { return ''; }
+      var t = raw.trim();
+      if (global.ethers && ethers.isAddress && ethers.isAddress(t)) out = ethers.getAddress(t);
+      else out = new ethers.Wallet(t.indexOf('0x') === 0 ? t : '0x' + t).address;
+    } catch (_) { out = ''; }
+    if (out) _addrMemo.set(raw, out);
+    return out;
   }
 
   function short(addr, head, tail) {
@@ -244,6 +258,11 @@
       + 'No wallet groups<br><span style="font-size:11px;opacity:.6;">Import in Settings first</span></div>';
   }
 
+  // One USD cell: `cell` is { text, cls } from WUV. data-base keeps the base class so WUV can swap the state classes.
+  function valueSpan(base, attr, cell) {
+    return '<span class="' + base + (cell.cls ? ' ' + cell.cls : '') + '" data-base="' + base + '" ' + attr + '>' + esc(cell.text) + '</span>';
+  }
+
   function checkbox(state, small) {
     var cls = (state === 1 ? ' on' : (state === 2 ? ' part' : '')) + (small ? ' wdu-sm' : '');
     var icon = state === 2 ? 'remove' : 'check';
@@ -284,11 +303,14 @@
         + '<span>' + esc(hintText) + '</span></div>';
     }
 
+    var wuv = (o.values !== false && global.WUV) ? global.WUV : null;
+
     groups.forEach(function (g, gi) {
       var keys = g.keys || [];
       var total = keys.length;
       var clr = colorFor(gi);
       var open = !!(o.isOpen && o.isOpen(gi));
+      var gtoks = wuv ? wuv.tokensFor(g) : null;      // once per group, not once per wallet row (it reads localStorage)
 
       var selCount = 0;
       for (var k = 0; k < total; k++) { if (o.isKeySel && o.isKeySel(gi, k)) selCount++; }
@@ -305,6 +327,7 @@
         + '<span class="wdu-num">' + (g.emoji ? esc(g.emoji) : '<i class="material-icons-round">account_balance_wallet</i>') + '</span>'
         + '<span class="wdu-gtxt"><span class="wdu-gname">' + esc(g.name || ('Group ' + (gi + 1))) + '</span>'
         + '<span class="wdu-gsub">' + esc(sub) + '</span></span>'
+        + (wuv ? valueSpan('wdu-gval', 'data-gv="' + gi + '"', wuv.groupCell(g, gtoks)) : '')
         + (multi ? '<span class="wdu-hit" data-act="group" data-gi="' + gi + '" role="checkbox" aria-label="Select all wallets in group">' + checkbox(state) + '</span>' : '')
         + '<span class="wdu-cv"><i class="material-icons-round wdu-chev">expand_more</i></span>'
         + '</div>';
@@ -327,6 +350,7 @@
             + '<i class="material-icons-round wdu-kn">vpn_key</i>'
             + '<span class="wdu-ktxt"><span class="wdu-ktitle">' + esc(info.title) + '</span>'
             + '<span class="wdu-ksub">' + esc(info.sub) + '</span></span>'
+            + (wuv ? valueSpan('wdu-kval', 'data-kv="' + gi + ':' + ki + '"', wuv.keyCell(g, pk, gtoks)) : '')
             + (o.keyAction ? '<span class="wdu-kx" data-act="keyx" data-gi="' + gi + '" data-ki="' + ki + '" aria-label="' + esc(o.keyAction.label || 'Action') + '"><i class="material-icons-round">' + esc(o.keyAction.icon) + '</i></span>' : '')
             + (multi ? checkbox(sel ? 1 : 0, true) : radio(sel))
             + '</div>';
@@ -339,6 +363,13 @@
     container.innerHTML = html;
     container.scrollTop = prevScroll;
     restoreKeyScroll(container, multi, prevScroll);
+
+    // Fill the USD cells (from what is known now) and refresh the balances in the background; the cells update themselves.
+    if (wuv) {
+      var openFirst = [];
+      groups.forEach(function (g, gi) { if (o.isOpen && o.isOpen(gi)) openFirst.push(gi); });
+      try { wuv.attach(container, openFirst); } catch (_) {}
+    }
   }
 
   // After a redraw: put every open group's wallet list back where it was. A group never scrolled before shows its

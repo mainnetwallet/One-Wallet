@@ -32,6 +32,17 @@
 .wdu-gsub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wdu-has-sel .wdu-gsub { color: var(--wdu-ac, var(--accent-primary)); }
 
+/* USD value: group card (sum of its wallets) and wallet row (that wallet) */
+.wdu-gval, .wdu-kval {
+  flex-shrink: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.wdu-gval { max-width: 44%; font-size: 12px; font-weight: 800; color: var(--wdu-ac, var(--accent-primary)); }
+.wdu-kval { max-width: 40%; font-size: 11px; font-weight: 700; color: var(--text-primary); }
+.wdu-gval.wdu-zero, .wdu-kval.wdu-zero { color: var(--text-muted); font-weight: 600; }
+.wdu-gval.wdu-wait, .wdu-kval.wdu-wait { color: var(--text-muted); font-weight: 600; letter-spacing: 1px; }
+.wdu-gval.wdu-partial { opacity: .65; }
+
 .wdu-hit {
   display: flex; align-items: center; justify-content: center;
   width: 34px; height: 46px; flex-shrink: 0; cursor: pointer;
@@ -73,6 +84,9 @@
   border-radius: 10px; border: 1px solid var(--border-subtle); background: var(--bg-glass); cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background .15s, border-color .15s;
 }
+/* With hundreds of wallets in one group, rows outside the scroll window are not laid out or painted
+   (the browser keeps the last measured height, 42px until a row has been seen). Ignored where unsupported. */
+.wdu-key { content-visibility: auto; contain-intrinsic-size: auto 42px; }
 .wdu-key:active { opacity: .75; }
 .wdu-key.wdu-sel { background: var(--wdu-bg, rgba(99,102,241,.1)); border-color: var(--wdu-ac, var(--accent-primary)); }
 .wdu-kn { font-size: 15px; color: var(--text-muted); flex-shrink: 0; }

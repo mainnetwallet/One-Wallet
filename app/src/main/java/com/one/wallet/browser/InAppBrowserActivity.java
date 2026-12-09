@@ -178,6 +178,13 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private TextView     tvNativeWalletGroupCount;
     private NativeWalletGroupAdapter nativeWalletGroupAdapter;
     private org.json.JSONArray nativeWalletGroupsData = new org.json.JSONArray();
+    // USD value cells of the native drawer (group card + wallet row), kept up to date from the wallet page (WUV)
+    private final java.util.Map<String, TextView> nativeValueViews = new java.util.HashMap<>();
+    private final java.util.Map<String, String[]> nativeValueCache = new java.util.HashMap<>();  // key -> { text, cls }
+    private final android.os.Handler nativeValueHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable nativeValuePoll = null;
+    private int      nativeValueIdle = 0;
+    private long     nativeValuePollUntil = 0L;
 
     // ── Strict validation + JS-literal helpers for page-controlled bridge input ──
     // Strings that originate in a dApp page must never be spliced into JS that runs in the
@@ -3554,8 +3561,11 @@ public class InAppBrowserActivity extends AppCompatActivity {
         } else {
             tvNativeWalletActive.setVisibility(View.GONE);
         }
+        nativeValueCache.clear();
+        nativeValueViews.clear();
         nativeWalletGroupAdapter.notifyDataSetChanged();
         nativeWalletDrawerOverlay.setVisibility(View.VISIBLE);
+        startNativeValuePolling();
         // Animate drawer in from right
         float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : (float) nativeWalletDrawerWidth();
         nativeWalletDrawer.setTranslationX(drawerW);
@@ -3563,7 +3573,115 @@ public class InAppBrowserActivity extends AppCompatActivity {
             .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
     }
 
+    // ── USD values in the native drawer ──────────────────────────
+    // The wallet page (WUV) reads the balances in the background; while the drawer is open the cells are refreshed
+    // from getBrowserWalletValuesJson() until the page reports it is no longer busy (or after 90 s).
+
+    /** Paints one value cell. Tag = { key, base colour }; the key lets a recycled cell ignore values of another row. */
+    private void applyNativeValue(TextView tv, String text, String cls) {
+        if (tv == null) return;
+        Object[] tag = (Object[]) tv.getTag();
+        int base = (tag != null && tag.length > 1 && tag[1] instanceof Integer) ? (Integer) tag[1] : WD_TEXT;
+        if (text == null || text.isEmpty()) { tv.setVisibility(View.GONE); return; }
+        tv.setVisibility(View.VISIBLE);
+        tv.setText(text);
+        boolean muted = cls != null && (cls.contains("wdu-zero") || cls.contains("wdu-wait"));
+        tv.setTextColor(muted ? WD_TEXT2 : base);
+        tv.setAlpha(cls != null && cls.contains("wdu-partial") ? 0.65f : 1f);
+    }
+
+    /** Creates a value cell (right side of a group card / wallet row) and registers it under {@code key}. */
+    private TextView newNativeValueView(android.content.Context ctx, String key, int baseColor, float sp, boolean heavy,
+                                        float maxWidthFrac, int marginStartDp) {
+        TextView tv = new TextView(ctx);
+        tv.setTag(new Object[]{key, baseColor});
+        tv.setTextSize(sp);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE, heavy ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        tv.setSingleLine(true);
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tv.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        tv.setMaxWidth(Math.round((nativeWalletDrawerWidth() - wdDp(32)) * maxWidthFrac));
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(wdDp(marginStartDp));
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    /** Reads {text, cls} from a JSON array value, or the newer polled value for that key when there is one. */
+    private void bindNativeValue(TextView tv, String key, org.json.JSONArray initial) {
+        Object[] old = (Object[]) tv.getTag();
+        if (old != null && old.length > 0 && old[0] instanceof String && !key.equals(old[0])
+                && nativeValueViews.get(old[0]) == tv) nativeValueViews.remove(old[0]);
+        Object[] cur = (Object[]) tv.getTag();
+        int base = (cur != null && cur.length > 1 && cur[1] instanceof Integer) ? (Integer) cur[1] : WD_TEXT;
+        tv.setTag(new Object[]{key, base});
+        nativeValueViews.put(key, tv);
+        String[] c = nativeValueCache.get(key);
+        if (c != null) { applyNativeValue(tv, c[0], c[1]); return; }
+        if (initial != null) applyNativeValue(tv, initial.optString(0, ""), initial.optString(1, ""));
+        else tv.setVisibility(View.GONE);
+    }
+
+    private void startNativeValuePolling() {
+        stopNativeValuePolling();
+        nativeValueIdle = 0;
+        nativeValuePollUntil = android.os.SystemClock.uptimeMillis() + 90_000L;
+        final Runnable[] self = new Runnable[1];
+        self[0] = () -> pollNativeWalletValues(self[0]);
+        nativeValuePoll = self[0];
+        nativeValueHandler.postDelayed(nativeValuePoll, 700);
+    }
+
+    private void stopNativeValuePolling() {
+        if (nativeValuePoll != null) nativeValueHandler.removeCallbacks(nativeValuePoll);
+        nativeValuePoll = null;
+    }
+
+    private void pollNativeWalletValues(final Runnable self) {
+        if (self != nativeValuePoll || nativeWalletDrawerOverlay.getVisibility() != View.VISIBLE) return;
+        WebView mv = MainActivity.getMainWebView();
+        if (mv == null) { stopNativeValuePolling(); return; }
+        mv.post(() -> mv.evaluateJavascript(
+            "(function(){ try { return getBrowserWalletValuesJson(); } catch(e){ return null; } })()",
+            res -> runOnUiThread(() -> {
+                if (self != nativeValuePoll) return;
+                boolean busy = false;
+                try {
+                    Object o = (res == null || res.equals("null")) ? null : new org.json.JSONTokener(res).nextValue();
+                    if (o instanceof String) o = new org.json.JSONTokener((String) o).nextValue();
+                    if (o instanceof org.json.JSONObject) {
+                        org.json.JSONObject root = (org.json.JSONObject) o;
+                        busy = root.optBoolean("busy", false);
+                        org.json.JSONObject v = root.optJSONObject("v");
+                        if (v != null) {
+                            java.util.Iterator<String> it = v.keys();
+                            while (it.hasNext()) {
+                                String k = it.next();
+                                org.json.JSONArray a = v.optJSONArray(k);
+                                if (a == null) continue;
+                                String text = a.optString(0, ""), cls = a.optString(1, "");
+                                nativeValueCache.put(k, new String[]{text, cls});
+                                TextView tv = nativeValueViews.get(k);
+                                if (tv != null) {
+                                    Object[] tag = (Object[]) tv.getTag();
+                                    if (tag != null && tag.length > 0 && k.equals(tag[0])) applyNativeValue(tv, text, cls);
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                nativeValueIdle = busy ? 0 : nativeValueIdle + 1;
+                if (nativeValueIdle >= 2 || android.os.SystemClock.uptimeMillis() > nativeValuePollUntil) {
+                    stopNativeValuePolling();
+                    return;
+                }
+                nativeValueHandler.postDelayed(self, 1200);
+            })));
+    }
+
     private void hideNativeWalletDrawer() {
+        stopNativeValuePolling();
         float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : (float) nativeWalletDrawerWidth();
         nativeWalletDrawer.animate().translationX(drawerW).setDuration(250)
             .setInterpolator(new android.view.animation.AccelerateInterpolator())
@@ -4105,7 +4223,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         class VH extends RecyclerView.ViewHolder {
             android.widget.LinearLayout header;
             android.widget.LinearLayout avatar;
-            TextView tvGroupName, tvGroupCount;
+            TextView tvGroupName, tvGroupCount, tvGroupValue;
             android.widget.FrameLayout chevronWrap;
             android.widget.ImageView chevron;
             android.widget.LinearLayout keysWrap;
@@ -4118,6 +4236,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 avatar          = v.findViewById(android.R.id.icon);
                 tvGroupName     = v.findViewById(android.R.id.text1);
                 tvGroupCount    = v.findViewById(android.R.id.text2);
+                tvGroupValue    = v.findViewById(android.R.id.title);
                 chevronWrap     = v.findViewById(android.R.id.icon2);
                 chevron         = v.findViewById(android.R.id.icon1);
                 keysWrap        = v.findViewById(android.R.id.custom);
@@ -4175,6 +4294,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
             textCol.addView(gName);
             textCol.addView(gCount);
             header.addView(textCol);
+
+            // USD value of the whole group (right side, before the arrow); key and colour are set when bound
+            TextView gVal = newNativeValueView(ctx, "", WD_TEXT, 12f, true, 0.44f, 8);
+            gVal.setId(android.R.id.title);
+            gVal.setVisibility(android.view.View.GONE);
+            header.addView(gVal);
 
             android.widget.FrameLayout chevWrap = new android.widget.FrameLayout(ctx);
             chevWrap.setId(android.R.id.icon2);
@@ -4259,6 +4384,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
                 org.json.JSONArray wallets = g.optJSONArray("wallets");
                 wcount = wallets != null ? wallets.length() : 0;
                 holder.tvGroupName.setText(gname);
+                String rawGid = g.optString("id", "pos_" + pos);
+                Object[] gv0 = (Object[]) holder.tvGroupValue.getTag();   // keep its key so a recycled cell can be unregistered
+                holder.tvGroupValue.setTag(new Object[]{gv0 != null ? gv0[0] : "", clr[2]});
+                bindNativeValue(holder.tvGroupValue, "g:" + rawGid, g.optJSONArray("value"));
 
                 // Build wallet rows
                 if (wallets != null) {
@@ -4268,7 +4397,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             String addr  = w.optString("address", "");
                             String label = w.optString("label", "Wallet " + (i + 1));
                             if (selectedWalletAddress != null && addr.equalsIgnoreCase(selectedWalletAddress)) hasSel = true;
-                            holder.walletContainer.addView(buildWalletRow(holder.walletContainer.getContext(), addr, label, clr));
+                            holder.walletContainer.addView(buildWalletRow(holder.walletContainer.getContext(), addr, label, clr,
+                                "w:" + rawGid + ":" + addr.toLowerCase(), w.optJSONArray("value")));
                         } catch (Exception ignored) {}
                     }
                 }
@@ -4303,7 +4433,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
     }
 
     // ── Builds a single wallet row view (used by NativeWalletGroupAdapter LinearLayout) ───────────────
-    private android.view.View buildWalletRow(android.content.Context ctx, String addr, String label, int[] clr) {
+    private android.view.View buildWalletRow(android.content.Context ctx, String addr, String label, int[] clr,
+                                             String valueKey, org.json.JSONArray valueInit) {
         boolean isSel = addr.equalsIgnoreCase(selectedWalletAddress != null ? selectedWalletAddress : "");
         android.widget.LinearLayout row = new android.widget.LinearLayout(ctx);
         row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
@@ -4343,6 +4474,12 @@ public class InAppBrowserActivity extends AppCompatActivity {
         tb.addView(tvLabel);
         tb.addView(tvAddr);
         row.addView(tb);
+
+        // USD value of this wallet (before the radio)
+        TextView tvVal = newNativeValueView(ctx, "", WD_TEXT, 11f, true, 0.40f, 8);
+        tvVal.setTag(new Object[]{"", WD_TEXT});
+        bindNativeValue(tvVal, valueKey, valueInit);
+        row.addView(tvVal);
 
         // radio (single select)
         android.widget.FrameLayout radio = new android.widget.FrameLayout(ctx);
