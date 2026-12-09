@@ -1624,6 +1624,8 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     r = runHistory(evm.concat([sol]), c => { c.window._txhQuery = 'solana'; }); assert.ok(r.body.includes(SIG) && !r.body.includes(EVMH), 'searching "solana" finds Solana entries');
     r = runHistory(evm, c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes(EVMH) && r.ctx.window._txhFilter === 'all', 'a stuck Solana filter falls back to All when no Solana entry is left');
 
+    { const ex = fs.readFileSync(path.join(root, 'scripts/features/bridge/routes/bridge-balance-routes-and-explorers-part3.js'), 'utf8'); assert.ok(/1151111081099710:\s*'https:\/\/solscan\.io\/tx\/'/.test(ex), 'BR_EXPLORERS links Solana signatures to Solscan, not the Etherscan fallback'); }
+
     // every colour a Solana stylesheet hard-codes for text on dark cards has a light-mode rule
     const light = fs.readFileSync(path.join(root, 'styles/base/light-mode-theme-overrides.css'), 'utf8');
     for (const f of fs.readdirSync(path.join(root, 'styles/features/solana')).filter(n => n.endsWith('.css'))) {

@@ -9,6 +9,7 @@
   // ── Explorer URLs ──
   const BR_EXPLORERS = {
     1:           'https://etherscan.io/tx/',
+    1151111081099710: 'https://solscan.io/tx/',   // Solana (SOL.CHAIN_ID): a Solana signature must never get an Etherscan link
     8453:        'https://basescan.org/tx/',
     42161:       'https://arbiscan.io/tx/',
     10:          'https://optimistic.etherscan.io/tx/',

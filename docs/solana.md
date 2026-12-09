@@ -89,7 +89,17 @@ node tools/sol-wc-selftest.js   # offline: Solana in WalletConnect (proposal, co
 Note for key handling: `Keypair.fromSecretKey` keeps the array it is given, so callers must pass a copy before zeroing
 their own buffer (`sol-base58.js` does; the selftest has a regression for it).
 
-## Not done yet (from the brief, section 10)
+## Not done yet
 
-Still open from P1–P5: the group picker's union list and the "not in this wallet" hints on the chain pill; the Home token search for Solana cards; a guard for the Transfer Hub entry points on the Solana pill; P5 EVM -> Solana (the Bridge page covers Solana -> EVM only); P8 polish; `solana_signIn` and an `accountsChanged` event for WalletConnect; browser chain-picker entry for Solana and a Solana wallet picker in the browser. Nothing in P0 was tested against a
-real Solana RPC node or on a device (the build sandbox cannot reach them).
+Done in P8: History filter, light mode, accessibility labels, docs (see the P8 notes above). Still open:
+
+- **Transfer Hub:** no guard for its entry points while the Solana pill is selected (its tools are Ethereum-style only).
+- **Home / chain pill:** the group picker's union list and the "not in this wallet" hints on the chain pill; the Home token search for Solana cards.
+- **In-app browser:** a chain-picker entry for Solana and a Solana wallet picker (Connect uses the wallet selected on Home).
+- **WalletConnect:** `solana_signIn` and an `accountsChanged` event.
+- **Bridge:** Ethereum-style networks to Solana (the Bridge page covers Solana to Ethereum-style networks only).
+- **P9 (optional):** Solana versions of the multi-wallet tools (balance check, distribute, collect, phrase / key converters).
+
+Nothing was tested against a real Solana RPC node, the real WalletConnect relay, a real dApp or on a device (the build sandbox cannot reach them): everything runs on mocks with real transactions and ed25519 signatures.
+
+`BUILTIN_CHAINS` / `getAllChains()` deliberately do not contain Solana (decision D3), so `tools/chain_probe.py` reports most "REQUIRED" tables as missing for it; that is expected. Solana is added by hand to the places that need it, for example `BR_EXPLORERS` (Solscan, so Bridge / Swap history never links a Solana signature to Etherscan) and the History explorer and name maps.
