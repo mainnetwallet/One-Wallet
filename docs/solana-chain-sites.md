@@ -1,0 +1,109 @@
+# Solana chain-list call sites (`getAllChains()`)
+
+Solana is a *chain family* (see `docs/adding-a-chain.md`): it is never part of `getAllChains()` because EVM-only code iterates that
+list with ethers providers, balances and RPC loops. Every call site of `getAllChains()` is therefore classified:
+
+- **A** list shown to the user (picker, filter, tabs) → switch to `getPickerChains()` (EVM list + registered family chains).
+- **B** lookup by chain id for name / logo / explorer / native symbol → switch to `getChainInfo()` (family-aware).
+- **C** EVM iteration or EVM-only feature (RPC, providers, delegation, saved contracts, Chainlist) → leave on `getAllChains()`;
+  Solana must never appear there. Where a Solana branch is needed it is an early `if (ChainFamilies.isFamilyChain(id))` in the caller.
+
+Counted by `grep -rn "getAllChains()" frontend/scripts` on `main` after PR #12: **77** call sites in code (the brief said 85; comments, the
+definition and `sol-core.js` are not counted) — A: 14, B: 36, C: 27.
+
+Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the phase named in the Phase column.
+
+| Done | Class | Phase | Site | Note |
+|---|---|---|---|---|
+| [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-chain-picker.js:24` | swap chain picker list |
+| [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-key-input-init-and-token-box.js:47` | swap token box chain list |
+| [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-window-exports-and-init.js:74` | swap init chain list |
+| [ ] | A | P12 | `features/wallet/app-main/browser-wallet-drawer.js:90` | chain list handed to InAppBrowserActivity |
+| [ ] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | Home chain picker list (replaces the special Solana row) |
+| [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:176` | chain picker modal (same list as Home) |
+| [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:209` | chain picker modal (same list as Home) |
+| [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:261` | chain picker modal (same list as Home) |
+| [ ] | A | P5 | `features/wallet/app-main/send-token-sheet.js:117` | Send token sheet chain tabs |
+| [ ] | A | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:8` | Send chain picker list |
+| [ ] | A | P11 | `features/wallet/app-main/token-chain-picker-modal.js:25` | add-token chain choices (EVM platform lookup; Solana mint handled in P11) |
+| [ ] | A | P11 | `features/wallet/app-main/token-manager.js:99` | token manager chain list |
+| [ ] | A | P11 | `shared/custom-rpc/custom-rpc-drawer.js:61` | Custom RPC drawer chain list |
+| [ ] | A | P11 | `shared/rpc-manager/rpc-manager.js:359` | RPC manager chain list |
+| [ ] | B | P9 | `features/bridge/history/bridge-history-dropdown.js:97` | bridge history chain name |
+| [ ] | B | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:30` | bridge picker chain lookup |
+| [ ] | B | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:286` | bridge picker chain lookup |
+| [ ] | B | P7 | `features/swap/swap-wallet-drawer/swap-get-tokens-and-set-chain.js:91` | swap set-chain lookup |
+| [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part1.js:292` | chain def for added token |
+| [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part2.js:54` | token manager selected chain |
+| [ ] | B | P11 | `features/wallet/app-main/add-token-on-chain.js:256` | row id lookup |
+| [ ] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:15` | Home pill name / logo |
+| [ ] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | Home pill name / logo |
+| [ ] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part2.js:346` | All Networks card chain badge |
+| [ ] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part3.js:78` | empty-state chain emoji |
+| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:152` | Send fee row symbol / chain |
+| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:180` | Send fee row symbol / chain |
+| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:50` | Send confirm chain name / explorer link |
+| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:521` | Send confirm chain name / explorer link |
+| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:523` | Send confirm chain name / explorer link |
+| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:524` | Send confirm chain name / explorer link |
+| [ ] | B | P5 | `features/wallet/app-main/send-token-sheet.js:90` | chain name map |
+| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:35` | Send chain name / native symbol / logo |
+| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:79` | Send chain name / native symbol / logo |
+| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:159` | Send chain name / native symbol / logo |
+| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:213` | Send chain name / native symbol / logo |
+| [ ] | B | P7 | `features/wallet/app-main/token-chart-swap-navigation.js:39` | chart -> swap navigation chain name |
+| [ ] | B | P11 | `features/wallet/app-main/token-manager.js:15` | selected chain header |
+| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:18` | token manager chain lookup |
+| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:125` | token manager chain lookup |
+| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:139` | token manager chain lookup |
+| [ ] | B | P7 | `features/wallet/app-main/token-swap-sheet.js:41` | token swap sheet chain name |
+| [ ] | B | P11 | `features/wallet/app-main/tx-history-render.js:58` | History row chain name / explorer |
+| [ ] | B | P11 | `features/wallet/app-main/tx-history-render.js:79` | History row chain name / explorer |
+| [ ] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:221` | emoji / name lookup for the in-app browser chain |
+| [ ] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:231` | emoji / name lookup for the in-app browser chain |
+| [ ] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:127` | chain lookup in drawer |
+| [ ] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:158` | chain lookup in drawer |
+| [ ] | B | P11 | `shared/custom-rpc/custom-rpc-store.js:29` | chain name for RPC store key |
+| [ ] | B | P11 | `shared/rpc-manager/rpc-manager.js:392` | RPC manager lookup |
+| [x] | C | P10 | `features/bridge/execute/bridge-wallet-panel-and-execute-part1.js:129` | EVM source RPC lookup; Solana branch added before it |
+| [x] | C | P10 | `features/bridge/execute/bridge-wallet-panel-and-execute-part1.js:150` | EVM source RPC lookup; Solana branch added before it |
+| [x] | C | P9 | `features/bridge/providers/bridge-quote-fetch-and-token-button-part2.js:274` | EVM custom-chain RPC fallback for quotes |
+| [x] | C | P14 | `features/transfer/transfer-hub/core-contracts-and-wake-lock-part3.js:75` | saved contracts are EVM-only |
+| [x] | C | P14 | `features/transfer/transfer-hub/multikey-native-saved-contracts.js:181` | saved contracts are EVM-only |
+| [x] | C | P14 | `features/transfer/transfer-hub/token-saved-contracts.js:252` | saved contracts are EVM-only |
+| [x] | C | - | `features/wallet/app-main/chain-config-and-rpc-fallback.js:93` | getChainRpcs: EVM RPC list |
+| [x] | C | - | `features/wallet/app-main/chainlist-rpc-import.js:24` | adding EVM chains from Chainlist: duplicate check against EVM ids only |
+| [x] | C | - | `features/wallet/app-main/chainlist-rpc-import.js:43` | adding EVM chains from Chainlist: duplicate check against EVM ids only |
+| [x] | C | - | `features/wallet/app-main/chainlist-rpc-import.js:183` | adding EVM chains from Chainlist: duplicate check against EVM ids only |
+| [x] | C | - | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:205` | custom chain add: duplicate id check against EVM ids |
+| [x] | C | P5 | `features/wallet/app-main/send-state-and-chain-config.js:64` | EVM RPC-failure message |
+| [x] | C | P14 | `features/wallet/delegation-modal/delegation-chain-picker.js:34` | delegation is EVM-only: Solana never listed |
+| [x] | C | P14 | `features/wallet/delegation-modal/delegation-chain-picker.js:91` | delegation is EVM-only: Solana never listed |
+| [x] | C | P14 | `features/wallet/delegation-modal/delegation-steps-and-chain-sync.js:99` | delegation is EVM-only |
+| [x] | C | P13 | `features/walletconnect/wc-engine.js:72` | WalletConnect eip155 chains; Solana namespace is separate (sol-walletconnect.js) |
+| [x] | C | P13 | `features/walletconnect/wc-engine.js:75` | WalletConnect eip155 chains; Solana namespace is separate (sol-walletconnect.js) |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-handle-request.js:125` | EVM injected provider (wallet_switch/addEthereumChain); Solana uses sol-provider.js |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-handle-request.js:166` | EVM injected provider (wallet_switch/addEthereumChain); Solana uses sol-provider.js |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-handle-request.js:633` | EVM injected provider (wallet_switch/addEthereumChain); Solana uses sol-provider.js |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-handle-request.js:667` | EVM injected provider (wallet_switch/addEthereumChain); Solana uses sol-provider.js |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-handle-request.js:1366` | EVM injected provider (wallet_switch/addEthereumChain); Solana uses sol-provider.js |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:104` | EVM dapp RPC / native symbol / logo lookup |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:156` | EVM dapp RPC / native symbol / logo lookup |
+| [x] | C | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:191` | EVM dapp RPC / native symbol / logo lookup |
+| [x] | C | - | `shared/chain-families.js:24` | registry collision check: must stay EVM-only |
+| [x] | C | P14 | `shared/delegated-stat-click.js:41` | delegation stat (EIP-7702, EVM only) |
+
+## Direct `BUILTIN_CHAINS` readers (same rule)
+
+| Done | Class | Phase | Site | Note |
+|---|---|---|---|---|
+| [ ] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | fallback `BUILTIN_CHAINS[0]` stays; the lookup becomes `getChainInfo()` |
+| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:155` | token manager sub line chain name |
+| [ ] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | `_walletReady ? getAllChains() : BUILTIN_CHAINS` → `getPickerChains()` when ready |
+
+## Helpers (P1)
+
+`frontend/scripts/shared/chain-pickers.js` (loaded right after `chain-families.js`): `getPickerChains()`, `getChainInfo(chainId)`,
+`isFamilyChain(chainId)`, `familyOf(chainId)`; the registry also exposes `ChainFamilies.isFamilyChain` / `ChainFamilies.familyOf`.
+Family rows sit after the built-in EVM chains and before custom chains; with `localStorage.one_solana_enabled = '0'` no family is
+registered, so `getPickerChains()` equals `getAllChains()` and every branch is off.

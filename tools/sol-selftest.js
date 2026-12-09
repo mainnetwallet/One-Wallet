@@ -17,7 +17,7 @@ global.localStorage = {
 const load = f => vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 for (const f of [
   'vendor/ethers.umd.min.js', 'vendor/solana-web3.iife.min.js', 'scripts/features/wallet/app-main/one-crypto.js',
-  'scripts/shared/chain-families.js',
+  'scripts/shared/chain-families.js', 'scripts/shared/chain-pickers.js',
   'scripts/features/solana/sol-core.js', 'scripts/features/solana/sol-base58.js', 'scripts/features/solana/sol-derive.js',
   'scripts/features/solana/sol-rpc.js', 'scripts/features/solana/sol-store.js', 'scripts/features/solana/sol-wallets.js', 'scripts/features/solana/sol-family.js',
 ]) load(f);
@@ -162,6 +162,45 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     load('scripts/features/solana/sol-family.js');
     assert.strictEqual(called, 0, 'flag off must not register'); assert.strictEqual(SOL.family, undefined);
     delete backing.one_solana_enabled; window.ChainFamilies = saved; SOL.family = CF.get('svm'); }
+  // ══ P1 picker list: getPickerChains() / getChainInfo() / isFamilyChain() / familyOf() ══
+  { const evmList = [
+      { id: 'all', chainId: null, name: 'All Networks', builtIn: true, rpcs: [] },
+      { id: 'base', chainId: 8453, name: 'Base', nativeSym: 'ETH', builtIn: true, rpcs: ['https://mainnet.base.org'] },
+      { id: 'eth', chainId: 1, name: 'Ethereum', nativeSym: 'ETH', builtIn: true, rpcs: [] },
+      { id: 'custom-1', chainId: 31337, name: 'My Chain', nativeSym: 'ETH', rpcs: ['http://x'] }];
+    const snapshot = JSON.stringify(evmList);
+    global.getAllChains = () => evmList.slice();
+    const picker = getPickerChains();
+    // Solana is listed once, after the built-in EVM chains and before custom chains, in the shape pickers already read
+    eq(picker.map(c => c.chainId), [null, 8453, 1, SOL.CHAIN_ID, 31337]);
+    const solRow = picker.find(c => c.chainId === SOL.CHAIN_ID);
+    for (const k of ['id', 'chainId', 'name', 'nativeSym', 'emoji', 'color', 'logoURI', 'rpcs', 'builtIn', 'explorerTx', 'explorerAddr']) assert.ok(k in solRow, 'picker row has ' + k);
+    eq([solRow.name, solRow.nativeSym, solRow.family, solRow.builtIn, solRow.rpcs], ['Solana', 'SOL', 'svm', true, []]);
+    assert.ok(/^https:\/\/solscan\.io\//.test(solRow.explorerTx) && /^https:\/\/solscan\.io\//.test(solRow.explorerAddr));
+    // getAllChains() stays EVM-only and is never mutated
+    assert.strictEqual(JSON.stringify(evmList), snapshot); assert.ok(!getAllChains().some(c => c.chainId === SOL.CHAIN_ID));
+    picker.length = 0; assert.strictEqual(evmList.length, 4, 'the picker list is a new array, not the EVM list itself');
+    // lookups
+    eq(getChainInfo(8453).name, 'Base'); eq(getChainInfo(31337).name, 'My Chain'); eq(getChainInfo(null).name, 'All Networks');
+    eq(getChainInfo(SOL.CHAIN_ID).name, 'Solana'); eq(getChainInfo('1151111081099710').nativeSym, 'SOL');
+    assert.strictEqual(getChainInfo(999999), null); assert.strictEqual(getChainInfo(undefined), null);
+    assert.strictEqual(getChainInfo('8453'), null, 'EVM lookup stays strict (same as the old getAllChains().find)');
+    // branch helpers: true for Solana only, never for EVM ids / null / junk
+    assert.ok(isFamilyChain(SOL.CHAIN_ID) && isFamilyChain('1151111081099710') && CF.isFamilyChain(SOL.CHAIN_ID));
+    for (const id of [1, 8453, 137, 42161, 31337, null, undefined, '', 0, NaN, 'abc']) assert.ok(!isFamilyChain(id) && !CF.isFamilyChain(id), 'not a family chain: ' + id);
+    eq(familyOf(SOL.CHAIN_ID), 'svm'); eq(familyOf(8453), 'evm'); eq(CF.familyOf(1), 'evm');
+    for (const id of [null, undefined, '', 0, NaN, 'abc']) assert.strictEqual(familyOf(id), null, 'familyOf ' + id);
+    // flag off: nothing registered, so the picker list is exactly the EVM list and no helper claims a Solana id
+    { const savedCF = window.ChainFamilies; const savedFam = SOL.family;
+      delete window.ChainFamilies; backing.one_solana_enabled = '0'; load('scripts/shared/chain-families.js'); load('scripts/features/solana/sol-family.js');
+      eq(window.ChainFamilies.list().length, 0, 'flag off registers nothing');
+      eq(getPickerChains().map(c => c.chainId), [null, 8453, 1, 31337]); assert.strictEqual(getChainInfo(SOL.CHAIN_ID), null);
+      assert.ok(!isFamilyChain(SOL.CHAIN_ID)); eq(familyOf(SOL.CHAIN_ID), 'evm', 'unregistered id is just an unknown numeric id');
+      delete backing.one_solana_enabled; window.ChainFamilies = savedCF; SOL.family = savedFam; }
+    // no getAllChains at all (early boot): still safe
+    delete global.getAllChains; eq(getPickerChains().map(c => c.chainId), [SOL.CHAIN_ID]); assert.strictEqual(getChainInfo(1), null);
+  }
+
   CF.register(fake({ id: 'test', isAddress: s => s === 'zzz' }));
   eq(CF.list().map(f => f.id), ['svm', 'test']); eq(CF.classifyAddress('zzz'), 'test'); assert.ok(CF.isFamilyChainId(4242424242));
 
