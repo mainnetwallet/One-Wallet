@@ -2,7 +2,8 @@
 // ONE WALLET — SOLANA FAMILY: SEND SCREENS (P3)
 // SOL.send: the Send page (token, amount, recipient, fee tier), pickers, confirm sheet, result handling.
 // All chain work and every signature go through SOL.tx (this file never touches a secret). Everything that came
-// from the network or a QR code is written with textContent. Own overlays only: the EVM send flow is not reused.
+// from the network or a QR code is written with textContent. The page, token sheet, wallet drawers and confirm sheet use
+// the EVM send markup / classes (send-*, sw-tp-*, WDU wallet list, #send-confirm-sheet via showSendConfirmShell).
 // Markup: html-src/partials/solana/sol-send-overlays.html, styles: styles/features/solana/sol-send.css.
 // ══════════════════════════════════════════════════════════════════════════════
 (function () {
@@ -130,18 +131,18 @@
   }
   function renderUsd() {
     var u = $('sol-send-usd'); if (!u) return;
-    u.textContent = (isLoaded() && S.amountRaw != null) ? usdText(S.tok, S.amountRaw) : '';
+    u.textContent = ((isLoaded() && S.amountRaw != null) ? usdText(S.tok, S.amountRaw) : '') || '≈ $0.00';
   }
   function renderTiers() {
     var box = $('sol-send-tiers'), hint = $('sol-send-tier-hint'); if (!box) return;
     clear(box);
     var defs = S && S.plan ? S.plan.tiers : SOL.tx.TIER_DEFS.map(function (d) { return { id: d.id, label: d.label, hint: d.hint, totalLamports: null }; });
     defs.forEach(function (t) {
-      var b = el('button', 'sol-tier' + (S && S.tier === t.id ? ' on' : ''));
+      var b = el('button', 'send-gas-pill' + (S && S.tier === t.id ? ' on' : ''), t.label);
       b.type = 'button';
       b.setAttribute('aria-label', t.label + ' fee');
-      b.appendChild(el('span', 'sol-tier-n', t.label));
-      b.appendChild(el('span', 'sol-tier-c', t.totalLamports == null ? '—' : fmtSol(t.totalLamports, 6)));
+      b.setAttribute('aria-pressed', S && S.tier === t.id ? 'true' : 'false');
+      b.title = t.totalLamports == null ? t.label : t.label + ' · ' + fmtSol(t.totalLamports, 6) + ' SOL';
       b.onclick = function () { setTier(t.id); };
       box.appendChild(b);
     });
@@ -337,47 +338,167 @@
     window._qrSolSend = true;
     window.openSendQrScanner(false);
   }
-  function openRecipients() {
-    var ov = $('sol-send-to-overlay'), box = $('sol-send-to-list'); if (!ov || !box || !S) return;
-    clear(box);
-    var mine = [];
-    SOL.store.getGroups().forEach(function (g) {
-      g.wallets.forEach(function (w, i) { if (w.address !== S.from) mine.push({ addr: w.address, name: g.name + ' · ' + (w.label ? w.label : 'Wallet ' + (i + 1)) }); });
+  // ── wallet drawers (FROM / TO): the EVM right-hand drawer + the shared wallet list (WDU) ──
+  function walletGroups() {
+    return SOL.store.getGroups().map(function (g) {
+      return { id: g.id, name: g.name, emoji: g.emoji, keys: g.wallets.map(function (w) { return w.address; }), labels: g.wallets.map(function (w) { return w.label || ''; }) };
     });
-    var rec = recents().filter(function (a) { return a !== S.from && !mine.some(function (m) { return m.addr === a; }); });
-    function row(name, addr) {
-      var r = el('div', 'sol-wp-row'); var t = el('div', 'sol-wp-txt');
-      t.appendChild(el('div', 'sol-wp-name', name)); t.appendChild(el('div', 'sol-wp-addr', shortAddr(addr)));
-      r.appendChild(t);
-      r.onclick = function () { setTo(addr); closeRecipients(); buzz(); };
-      box.appendChild(r);
+  }
+  function drawer(idp, open) {
+    var ov = $(idp + '-overlay'), md = $(idp + '-modal');
+    if (ov) { ov.style.opacity = open ? '1' : '0'; ov.style.pointerEvents = open ? 'all' : 'none'; }
+    if (md) md.style.transform = open ? 'translateX(0)' : 'translateX(100%)';
+    if (open && md && !md._swipe && typeof window.attachDrawerSwipeClose === 'function') {
+      md._swipe = true;
+      window.attachDrawerSwipeClose(md, { closeFn: idp === 'sol-send-from' ? closeFrom : closeRecipients, overlay: ov });
     }
-    if (mine.length) { box.appendChild(el('div', 'sol-sub', 'My wallets')); mine.forEach(function (m) { row(m.name, m.addr); }); }
-    if (rec.length) { box.appendChild(el('div', 'sol-sub', 'Recent')); rec.forEach(function (a) { row(shortAddr(a), a); }); }
-    if (!mine.length && !rec.length) box.appendChild(el('div', 'sol-sheet-text', 'No other Solana wallets or recent recipients yet. Paste or scan an address.'));
-    ov.classList.add('open'); buzz();
   }
-  function closeRecipients() { var ov = $('sol-send-to-overlay'); if (ov) ov.classList.remove('open'); }
+  function wduOpts(extra) {
+    var o = {
+      mode: 'single', values: false,
+      emptyHtml: '<div class="wdu-empty">No Solana wallet groups<br><span style="font-size:11px;opacity:.6;">Add them in Settings \u2192 Wallet Groups</span></div>',
+      addrOf: function (a) { return a; }
+    };
+    Object.keys(extra).forEach(function (k) { o[k] = extra[k]; });
+    o.keyInfo = function (gi, ki, a) { return { title: o.groups[gi].labels[ki] || ('Wallet ' + (ki + 1)), sub: shortAddr(a) }; };
+    return o;
+  }
+  function groupIndexOf(groups, addr) {
+    for (var i = 0; i < groups.length; i++) { if (groups[i].keys.indexOf(addr) >= 0) return i; }
+    return -1;
+  }
 
-  // ── token sheet ──
-  function openTokens() {
-    var ov = $('sol-send-token-overlay'), box = $('sol-send-token-list'); if (!ov || !box || !isLoaded() || S.sending) return;
-    clear(box);
-    S.tokens.forEach(function (t) {
-      var r = el('div', 'sol-wp-row' + (S.tok.mint === t.mint ? ' on' : ''));
-      r.appendChild(makeIcon(t, 30));
-      var tx = el('div', 'sol-wp-txt');
-      tx.appendChild(el('div', 'sol-wp-name', sym(t) + (t.unknown ? ' · unverified' : '')));
-      tx.appendChild(el('div', 'sol-wp-addr', fmtUi(t.amountRaw, t.decimals, 6) + ' ' + sym(t)));
-      r.appendChild(tx);
-      if (S.tok.mint === t.mint) r.appendChild(icon('check'));
-      r.onclick = function () { selectToken(t); closeTokens(); };
-      box.appendChild(r);
-    });
-    if (S.tokenFail) box.appendChild(el('div', 'sol-sheet-text', 'Some tokens may be missing: the token list could not be loaded completely.'));
-    ov.classList.add('open'); buzz();
+  function renderFromList() {
+    var list = $('sol-send-from-list'); if (!list || !S || !window.WDU) return;
+    var groups = walletGroups();
+    window.WDU.renderList(list, wduOpts({
+      groups: groups,
+      isOpen: function (gi) { return gi === S.fromOpen; },
+      isKeySel: function (gi, ki) { return groups[gi].keys[ki] === S.from; },
+      onExpand: function (gi) { S.fromOpen = (S.fromOpen === gi) ? -1 : gi; renderFromList(); },
+      onKey: function (gi, ki) {
+        var g = groups[gi];
+        if (g.keys[ki] !== S.from && SOL.store.setSelected(g.id, ki)) toast((g.name || 'Solana') + ' #' + (ki + 1) + ' selected', 'key');
+        closeFrom();
+      }
+    }));
   }
-  function closeTokens() { var ov = $('sol-send-token-overlay'); if (ov) ov.classList.remove('open'); }
+  function pickFrom() {
+    if (!S || S.sending || !window.WDU) return;
+    S.fromOpen = groupIndexOf(walletGroups(), S.from);
+    renderFromList(); drawer('sol-send-from', true); buzz();
+  }
+  function closeFrom() { drawer('sol-send-from', false); if (S) S.fromOpen = -1; buzz(); }
+
+  function renderToList() {
+    var list = $('sol-send-to-list'); if (!list || !S || !window.WDU) return;
+    var groups = walletGroups();
+    var rec = recents();
+    var top = '';
+    if (rec.length) {
+      top = '<div class="wdu-hint"><span class="wdu-chip">Recent</span><span>Addresses you sent to before.</span></div>';
+      rec.forEach(function (a) {
+        top += '<div class="wdu-key sol-recent" role="button" data-sol-recent="' + window.WDU.esc(a) + '" data-copy-addr="' + window.WDU.esc(a) + '" data-copy-name="Recent">'
+          + '<i class="material-icons-round wdu-kn">history</i><span class="wdu-ktxt"><span class="wdu-ktitle">' + window.WDU.esc(shortAddr(a)) + '</span><span class="wdu-ksub">Recent recipient</span></span></div>';
+      });
+    }
+    window.WDU.renderList(list, wduOpts({
+      groups: groups, hint: false, topHtml: top,
+      isOpen: function (gi) { return gi === S.toOpen; },
+      isKeySel: function (gi, ki) { return !!S.to && groups[gi].keys[ki] === S.to; },
+      onExpand: function (gi) { S.toOpen = (S.toOpen === gi) ? -1 : gi; renderToList(); },
+      onKey: function (gi, ki) {
+        var a = groups[gi].keys[ki];
+        if (a === S.to) { var inp = $('sol-send-to'); if (inp) inp.value = ''; onTo(''); } else setTo(a);   // tapping the selected address clears it, like EVM
+        closeRecipients();
+      }
+    }));
+    if (!list._solRecentBound && typeof list.addEventListener === 'function') {
+      list._solRecentBound = true;
+      list.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target.closest('[data-sol-recent]') : null;
+        if (!t) return;
+        var a = t.getAttribute('data-sol-recent');
+        if (a && SOL.isAddress(a)) { setTo(a); closeRecipients(); buzz(); }
+      });
+    }
+  }
+  function openRecipients() {
+    if (!S || !window.WDU) return;
+    S.toOpen = S.to ? groupIndexOf(walletGroups(), S.to) : -1;
+    renderToList(); drawer('sol-send-to', true); buzz();
+  }
+  function closeRecipients() { drawer('sol-send-to', false); if (S) S.toOpen = -1; }
+
+  // ── token sheet: the EVM "Select token" sheet (sw-tp-* rows, All/network chips, highest value first) ──
+  function usdValue(t) {
+    var p = priceOf(t); if (p === null) return 0;
+    var v = Number(SOL.formatUnits(t.amountRaw, t.decimals)) * p;
+    return isFinite(v) ? v : 0;
+  }
+  function fmtCurrency(v) {
+    try { if (typeof window._formatCurrencyDisplay === 'function') return window._formatCurrencyDisplay(v); } catch (e) { /* ignore */ }
+    return '$' + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function renderTokenSheet() {
+    var chips = $('sol-send-sheet-chains'), list = $('sol-send-sheet-list'); if (!chips || !list || !S) return;
+    clear(chips);
+    var chip = el('div', 'send-sheet-chip on', 'Solana'); chip.setAttribute('role', 'button'); chips.appendChild(chip);
+    var prevTop = list.scrollTop; clear(list);
+    var q = String(S.tokQuery || '').toLowerCase();
+    var rows = S.tokens.filter(function (t) {
+      if (!q) return true;
+      return (sym(t) + ' ' + String(t.name || '') + ' ' + String(t.mint || '')).toLowerCase().indexOf(q) !== -1;
+    }).map(function (t) { return { t: t, usd: usdValue(t) }; });
+    rows.sort(function (a, b) { return (b.usd - a.usd) || (a.t.native ? -1 : b.t.native ? 1 : 0); });
+    if (!rows.length) { list.appendChild(el('div', 'sw-tp-empty', q ? 'No tokens found' : 'No tokens on this network yet.')); return; }
+    rows.forEach(function (r) {
+      var t = r.t, isSel = S.tok && S.tok.mint === t.mint;
+      var row = el('div', 'sw-tp-row' + (isSel ? ' sel' : '')); row.setAttribute('role', 'button');
+      var ico = el('div', 'sw-tp-ico'); ico.appendChild(makeIcon(t, 36));
+      var info = el('div', 'sw-tp-row-main');
+      info.appendChild(el('div', 'sw-tp-sym', sym(t)));
+      info.appendChild(el('div', 'sw-tp-name', (t.name ? SOL.tokens.cleanText(t.name, 24) : sym(t)) + (t.unknown ? ' · unverified' : '')));
+      var has = t.amountRaw > ZERO;
+      var right = el('div', 'sw-tp-right');
+      right.appendChild(el('div', 'sw-tp-bal' + (has ? ' has' : ''), has ? fmtUi(t.amountRaw, t.decimals, 4) : '0'));
+      right.appendChild(el('div', 'sw-tp-usd' + (has ? ' has' : ''), has && r.usd > 0 ? fmtCurrency(r.usd) : ''));
+      row.appendChild(ico); row.appendChild(info); row.appendChild(right);
+      if (isSel) row.appendChild(el('span', 'material-icons-round sw-tp-check', 'check'));
+      row.onclick = function () { selectToken(t); closeTokens(); };
+      list.appendChild(row);
+    });
+    if (S.tokenFail) list.appendChild(el('div', 'sw-tp-empty', 'Some tokens may be missing: the token list could not be loaded completely.'));
+    list.scrollTop = prevTop;
+  }
+  function openTokens() {
+    var sheet = $('sol-send-token-sheet'), back = $('sol-send-sheet-backdrop'); if (!sheet || !isLoaded() || S.sending) return;
+    S.tokQuery = '';
+    var inp = $('sol-send-sheet-search'); if (inp) inp.value = '';
+    if (!sheet._swipe && typeof window.attachSheetSwipeClose === 'function') {
+      sheet._swipe = true;
+      window.attachSheetSwipeClose(sheet, { closeFn: closeTokens, scroller: 'sol-send-sheet-list' });
+      if (typeof window.attachBackdropSwipeClose === 'function') window.attachBackdropSwipeClose(back, closeTokens);
+    }
+    if (sheet._sheetSwipe) sheet._sheetSwipe.reset(); else { sheet.style.transform = ''; sheet.style.transition = ''; }
+    renderTokenSheet();
+    sheet.classList.add('open'); if (back) back.classList.add('open'); buzz();
+  }
+  function closeTokens() {
+    var sheet = $('sol-send-token-sheet'), back = $('sol-send-sheet-backdrop');
+    try { var ae = document.activeElement; if (ae && ae.id === 'sol-send-sheet-search') ae.blur(); } catch (e) { /* ignore */ }
+    if (sheet) sheet.classList.remove('open');
+    if (back) back.classList.remove('open');
+  }
+  function tokenFilter(v) { if (!S) return; S.tokQuery = String(v || '').trim(); renderTokenSheet(); }
+  async function tokenPaste() {
+    var inp = $('sol-send-sheet-search'); if (!inp) return;
+    try {
+      var txt = (typeof window.oneReadClipboard === 'function') ? await window.oneReadClipboard() : await navigator.clipboard.readText();
+      if (txt) { inp.value = String(txt).trim(); tokenFilter(inp.value); return; }
+    } catch (e) { /* fall through to focus */ }
+    inp.focus();
+  }
   function selectToken(t) {
     if (!S) return;
     S.tok = t; S.amountStr = ''; S.amountRaw = null; S.maxMode = false; S.maxTries = 0;
@@ -386,7 +507,6 @@
   }
 
   // ── open / close ──
-  function pickFrom() { if (S && !S.sending && SOL.home && SOL.home.openPicker) SOL.home.openPicker(); }
   function selection() {
     if (!SOL.store.isLoaded()) return null;
     var sel = SOL.store.getSelected();
@@ -420,11 +540,22 @@
   }
   function close() {
     if (S && S.sending) { toast('Sending… please wait', 'info'); return; }
-    ['sol-send-overlay', 'sol-send-token-overlay', 'sol-send-to-overlay', 'sol-send-confirm-overlay'].forEach(function (id) { var o = $(id); if (o) o.classList.remove('open'); });
+    var ov = $('sol-send-overlay'); if (ov) ov.classList.remove('open');
+    closeTokens(); drawer('sol-send-from', false); drawer('sol-send-to', false);
+    window.SendConfirmOwner = null;
+    if (typeof window.closeSendConfirmSheet === 'function') window.closeSendConfirmSheet();
     if (S) clearTimeout(S.timer);
     S = null;
   }
   function isOpen() { return !!S; }
+  // Android Back: close the topmost Send surface first (drawers, token sheet), then the page itself
+  function back() {
+    var fo = $('sol-send-from-overlay'), to = $('sol-send-to-overlay'), sh = $('sol-send-token-sheet');
+    if (fo && fo.style.pointerEvents === 'all') { closeFrom(); return; }
+    if (to && to.style.pointerEvents === 'all') { closeRecipients(); return; }
+    if (sh && sh.classList.contains('open')) { closeTokens(); return; }
+    close();
+  }
 
   // QR result routed here by the scanner (see qr-scanner.js). `res` comes from qrClassify with family 'svm'.
   function applyScan(res) {
@@ -443,46 +574,63 @@
     openWithAddress(res.address, { mint: res.token, amount: res.amount });
   }
 
-  // ── confirm sheet ──
+  // ── confirm sheet: the EVM #send-confirm-sheet (csheet-* fields); rent / total / notes go in its extra block ──
   function setCfStatus(text, kind) {
-    var s = $('sol-cf-status'); if (!s) return;
-    s.textContent = text || ''; s.className = 'send-status' + (text ? ' show ' + (kind || '') : '');
+    var x = $('csheet-xstatus'); if (!x) return;
+    x.textContent = text || ''; x.className = 'csheet-xstatus' + (kind ? ' ' + kind : '');
+    var ex = $('csheet-extra'); if (ex && text) ex.style.display = '';
   }
   function setCfLink(sig) {
-    var a = $('sol-cf-link'); if (!a) return;
-    if (sig && /^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(sig)) { a.href = SOL.CHAIN.explorerTx + sig; a.style.display = ''; } else { a.removeAttribute('href'); a.style.display = 'none'; }
+    var a = $('csheet-xlink'); if (!a) return;
+    if (sig && /^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(sig)) { a.href = SOL.CHAIN.explorerTx + sig; a.textContent = 'View on Solscan'; a.style.display = ''; } else { a.removeAttribute('href'); a.textContent = ''; a.style.display = 'none'; }
   }
+  function cfRow(box, label, value, id) {
+    var r = el('div', 'csheet-xrow'); if (id) r.id = id;
+    r.appendChild(el('span', '', label)); r.appendChild(el('span', '', value)); box.appendChild(r);
+  }
+  function cfBtn(label, disabled) {
+    var b = $('confirm-send-btn'); if (!b) return;
+    b.disabled = !!disabled;
+    clear(b);
+    var ic = el('span', 'material-icons-round', 'send'); ic.style.fontSize = '18px'; b.appendChild(ic);
+    b.appendChild(el('span', '', label));
+  }
+  function shortMid(a, h, t) { a = String(a || ''); return a.length > h + t + 1 ? a.slice(0, h) + '…' + a.slice(-t) : a; }
   function review() {
     if (!S || S.sending) return;
     var st = computeLabel();
-    if (!st.ok || !S.plan) return;
+    if (!st.ok || !S.plan || typeof window.showSendConfirmShell !== 'function') return;
     var plan = S.plan, tok = S.tok, tier = tierObj();
-    $('sol-cf-amount').textContent = fmtUi(plan.amountRaw, tok.decimals) + ' ' + sym(tok);
-    $('sol-cf-usd').textContent = usdText(tok, plan.amountRaw);
-    $('sol-cf-from').textContent = S.from;
-    $('sol-cf-to').textContent = S.to;
     var own = walletName(S.to);
-    $('sol-cf-to-tag').textContent = own ? 'Your wallet: ' + own : (S.to === S.from ? 'Your own address' : '');
-    $('sol-cf-fee').textContent = fmtSol(tier.totalLamports, 9) + ' SOL · ' + tier.label;
-    var rentRow = $('sol-cf-rent-row');
-    if (rentRow) rentRow.style.display = plan.createAta ? '' : 'none';
-    $('sol-cf-rent').textContent = plan.createAta ? '+' + fmtSol(plan.rentLamports, 6) + ' SOL' : '';
+    // csheet-* fields of the shared EVM sheet
+    var amt = $('csheet-amount'); if (amt) amt.textContent = fmtUi(plan.amountRaw, tok.decimals);
+    var usd = $('csheet-usd'); if (usd) usd.textContent = usdText(tok, plan.amountRaw) || '≈ $0.00';
+    var ts = $('csheet-token-sym'); if (ts) ts.textContent = sym(tok);
+    var ti = $('csheet-token-icon'); if (ti) { clear(ti); ti.style.background = 'transparent'; ti.appendChild(makeIcon(tok, 24)); }
+    var fr = $('csheet-from'); if (fr) fr.textContent = shortMid(S.from, 8, 6);
+    var to = $('csheet-to'); if (to) to.textContent = shortMid(S.to, 10, 8);
+    var nw = $('csheet-network'); if (nw) nw.textContent = 'Solana';
+    var gas = $('csheet-gas'); if (gas) { gas.textContent = fmtSol(tier.totalLamports, 9) + ' SOL · ' + tier.label; gas.style.color = ''; }
+    // extra block
+    var rows = $('csheet-xrows'), notes = $('csheet-xnotes');
+    clear(rows); clear(notes);
+    if (plan.createAta) cfRow(rows, 'Token account rent', '+' + fmtSol(plan.rentLamports, 6) + ' SOL', 'csheet-xrent');
     var total = tier.totalLamports + plan.rentLamports + (tok.mint ? ZERO : plan.amountRaw);
-    $('sol-cf-total').textContent = fmtSol(total, 9) + ' SOL';
-    var w = $('sol-cf-warn'); clear(w);
-    if (plan.createAta) addNote(w, '', 'info', 'The recipient doesn’t hold this token yet, so a token account is created for them. The rent is a one-time cost.');
-    plan.warnings.forEach(function (x) { addNote(w, 'warn', 'warning_amber', x); });
-    if (!own && S.to !== S.from && recents().indexOf(S.to) < 0) addNote(w, 'warn', 'help_outline', 'You haven’t sent to this address before. Check every character: transfers can’t be reversed.');
+    cfRow(rows, 'Total SOL used', fmtSol(total, 9) + ' SOL', 'csheet-xtotal');
+    if (own) addNote(notes, '', 'account_balance_wallet', 'Your wallet: ' + own);
+    else if (S.to === S.from) addNote(notes, '', 'account_balance_wallet', 'Your own address');
+    if (plan.createAta) addNote(notes, '', 'info', 'The recipient doesn’t hold this token yet, so a token account is created for them. The rent is a one-time cost.');
+    plan.warnings.forEach(function (x) { addNote(notes, 'warn', 'warning_amber', x); });
+    if (!own && S.to !== S.from && recents().indexOf(S.to) < 0) addNote(notes, 'warn', 'help_outline', 'You haven’t sent to this address before. Check every character: transfers can’t be reversed.');
     setCfStatus(''); setCfLink(null);
-    var b = $('sol-cf-btn'); if (b) b.disabled = false;
-    var l = $('sol-cf-btn-label'); if (l) l.textContent = 'Confirm and send';
-    var c = $('sol-cf-cancel'); if (c) c.disabled = false;
-    var ov = $('sol-send-confirm-overlay'); if (ov) ov.classList.add('open');
-    buzz();
+    var ex = $('csheet-extra'); if (ex) ex.style.display = '';
+    window.SendConfirmOwner = { canClose: function () { return !(S && S.sending); }, onClose: function () { if (ex) ex.style.display = 'none'; } };
+    window.showSendConfirmShell(confirm);
+    if (S.unknown) cfBtn('Close', false);   // an earlier attempt may still land: this button only closes
   }
   function closeConfirm() {
     if (S && S.sending) return;
-    var ov = $('sol-send-confirm-overlay'); if (ov) ov.classList.remove('open');
+    if (typeof window.closeSendConfirmSheet === 'function') window.closeSendConfirmSheet();
   }
 
   function recordHistory(snap, res, failed) {
@@ -510,12 +658,11 @@
     var plan = S.plan, tok = S.tok, tier = tierObj();
     var snap = { from: S.from, to: S.to, ui: SOL.formatUnits(plan.amountRaw, tok.decimals), sym: sym(tok), native: !tok.mint, tok: tok, color: '#' + (safeColor(tok.color).slice(1)), tierLabel: tier.label };
     S.sending = true;
-    var b = $('sol-cf-btn'), l = $('sol-cf-btn-label'), c = $('sol-cf-cancel');
-    if (b) b.disabled = true; if (c) c.disabled = true;
+    cfBtn('Signing…', true);
     setCfStatus(''); setCfLink(null);
     var labels = { signing: 'Signing…', sending: 'Sending…', confirming: 'Confirming…' };
     try {
-      var res = await SOL.tx.send(plan, S.tier, function (stage) { if (l && labels[stage]) l.textContent = labels[stage]; });
+      var res = await SOL.tx.send(plan, S.tier, function (stage) { if (labels[stage]) cfBtn(labels[stage], true); });
       S.sending = false;
       if (res.status === 'confirmed') {
         recordHistory(snap, res, false); addRecent(snap.to);
@@ -532,19 +679,19 @@
         return;
       }
       if (res.status === 'expired') {
-        if (l) l.textContent = 'Try again'; if (b) b.disabled = false; if (c) c.disabled = false;
+        cfBtn('Try again', false);
         setCfStatus('The network didn’t confirm it in time, so nothing was sent. You can try again.', 'error');
         return;
       }
       // unknown: it may still land. Keep the sheet open with a link so the person can check before sending again.
       S.unknown = true;
-      if (l) l.textContent = 'Close'; if (b) b.disabled = false; if (c) c.disabled = true;
+      cfBtn('Close', false);
       setCfStatus('Couldn’t confirm it yet. It may still go through. Check Solscan before sending again.', 'error');
       setCfLink(res.signature);
       try { if (SOL.home && SOL.home.refresh) setTimeout(function () { SOL.home.refresh(true); }, 8000); } catch (e) { /* ignore */ }
     } catch (e) {
       S.sending = false;
-      if (l) l.textContent = 'Try again'; if (b) b.disabled = false; if (c) c.disabled = false;
+      cfBtn('Try again', false);
       setCfStatus(SOL.tx.friendlyError(e, plan), 'error');
       if (e && e.signature) setCfLink(null);
     }
@@ -560,8 +707,9 @@
   SOL.on('store:locked', function () { if (S && !S.sending) close(); });
 
   SOL.send = {
-    open: open, openWithAddress: openWithAddress, close: close, isOpen: isOpen, applyScan: applyScan,
-    pickFrom: pickFrom, openTokens: openTokens, closeTokens: closeTokens, openRecipients: openRecipients, closeRecipients: closeRecipients,
+    open: open, openWithAddress: openWithAddress, close: close, back: back, isOpen: isOpen, applyScan: applyScan,
+    pickFrom: pickFrom, closeFrom: closeFrom, openTokens: openTokens, closeTokens: closeTokens, tokenFilter: tokenFilter, tokenPaste: tokenPaste,
+    openRecipients: openRecipients, closeRecipients: closeRecipients,
     onAmount: onAmount, setPct: setPct, onTo: onTo, paste: paste, scan: scan, review: review, closeConfirm: closeConfirm, confirm: confirm
   };
 })();

@@ -21,6 +21,7 @@
 //     hint:      string | false                   optional, false hides the hint row
 //     topHtml:   string                           optional html shown above the hint row
 //     emptyHtml: string                           optional
+//     addrOf:    function (pk) -> address         optional, for families whose "keys" are not EVM private keys (long-press copy)
 //     values:    false                            optional, hides the USD value of each group and wallet
 //   });
 //
@@ -500,7 +501,7 @@
     var g = o && o.groups ? o.groups[gi] : null;
     if (!g || !g.keys || !g.keys[ki]) return null;
     var t = el.querySelector('.wdu-ktitle');
-    return { addr: addressOf(g.keys[ki]), name: t ? t.textContent : '' };
+    return { addr: (o && typeof o.addrOf === 'function') ? o.addrOf(g.keys[ki]) : addressOf(g.keys[ki]), name: t ? t.textContent : '' };
   }
 
   function holdPoint(e) { return (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e; }
