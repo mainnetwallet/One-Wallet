@@ -12,14 +12,18 @@ function openAddrListModal() {
     ? allGroups.filter(g => selectedGroupIds.includes(g.id))
     : [];
 
+  const _solIds = [];
   if (activeGroups.length > 0) {
     const seen = new Set();
     activeGroups.forEach(g => {
       const selSet = _cwGetSelectedKeys(g.id);
       const keys = selSet.size > 0 ? g.keys.filter((_, i) => selSet.has(i)) : g.keys;
+      if (selSet.size === 0) _solIds.push(g.id); // Solana wallets come with whole groups (a key selection is by EVM key)
       keys.forEach(k => { if (!seen.has(k)) { seen.add(k); keysToShow.push(k); } });
     });
   }
+  let _solItems = [];
+  try { if (window.SOL && SOL.ui && SOL.ui.addressesForGroups) _solItems = SOL.ui.addressesForGroups(_solIds); } catch (_) {}
 
   if (keysToShow.length === 0) {
     showToast('Select a group or key from Connected Wallets', 'folder');
@@ -27,7 +31,8 @@ function openAddrListModal() {
   }
   const container = document.getElementById('addr-list-container');
   const badge = document.getElementById('addr-list-count-badge');
-  if (badge) badge.textContent = keysToShow.length + ' WALLET' + (keysToShow.length !== 1 ? 'S' : '');
+  const _nAll = keysToShow.length + _solItems.length;
+  if (badge) badge.textContent = _nAll + ' WALLET' + (_nAll !== 1 ? 'S' : '');
   if (container) container.innerHTML = '';
 
   const _kl = WDU.keyLabeler();
@@ -69,6 +74,7 @@ function openAddrListModal() {
     item.addEventListener('touchend', () => item.style.background = 'var(--bg-glass)');
     container.appendChild(item);
   });
+  try { if (_solItems.length && SOL.ui.appendAddrItems) SOL.ui.appendAddrItems(container, _solItems, keysToShow.length); } catch (_) {}
 
   document.getElementById('addr-list-overlay')?.classList.add('open');
   haptic();

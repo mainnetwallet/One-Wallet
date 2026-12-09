@@ -1,20 +1,4 @@
-<!-- ══════ SOLANA WALLET SCREENS: receive, confirm / rename sheet (group list / detail live in the existing wallet-group screens) ══════ -->
-<div class="send-overlay sol-ov" id="sol-receive-overlay" role="dialog" aria-modal="true" aria-label="Receive SOL" style="z-index:830;">
-  <div class="send-modal" data-no-swipe="1">
-    <div class="send-header">
-      <div class="send-back-btn" onclick="SOL.ui.closeReceive()"><span class="material-icons-round" aria-hidden="true">arrow_back</span></div>
-      <div class="send-header-title">Receive on Solana</div>
-    </div>
-    <div class="send-body" style="padding:12px 16px 40px;display:flex;flex-direction:column;align-items:center;gap:14px;">
-      <div class="sol-sub" id="sol-rcv-name"></div>
-      <div class="sol-qr" id="sol-rcv-qr"></div>
-      <div class="wg-mono sol-rcv-addr" id="sol-rcv-addr"></div>
-      <button type="button" class="sol-act" onclick="SOL.ui.copyReceive()"><span class="material-icons-round" aria-hidden="true">content_copy</span>Copy address</button>
-      <div class="sol-note">Send only SOL and Solana (SPL) tokens to this address. Assets sent on other networks can be lost.</div>
-    </div>
-  </div>
-</div>
-
+<!-- ══════ SOLANA WALLET SCREENS: the shared confirm / rename sheet (group list, detail and Receive live in the existing screens) ══════ -->
 <div class="send-overlay sol-ov sol-sheet-ov" id="sol-sheet-overlay" role="dialog" aria-modal="true" aria-label="Confirm" style="z-index:840;" onclick="if(event.target===this)SOL.ui.sheetCancel()">
   <div class="sol-sheet" data-no-swipe="1">
     <div class="sol-sheet-title" id="sol-sheet-title"></div>

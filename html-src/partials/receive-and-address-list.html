@@ -22,6 +22,17 @@
       <!-- Wallet selector -->
       <div id="receive-wallet-section" style="display:none;">
 
+        <!-- Network picker (only when there are EVM and Solana wallets) -->
+        <div id="receive-net-wrap" class="rcv-pick-row" style="display:none;">
+          <div class="rcv-pick">
+            <div class="rcv-label">NETWORK</div>
+            <div class="rcv-select-wrap">
+              <select id="receive-net-select" class="rcv-select" onchange="receiveOnNetworkChange()"></select>
+              <span class="material-icons-round">expand_more</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Group + Wallet picker row -->
         <div class="rcv-pick-row">
           <div class="rcv-pick">
@@ -49,7 +60,7 @@
 
         <!-- Address display -->
         <div class="rcv-addr-card">
-          <div class="rcv-label">EVM ADDRESS</div>
+          <div id="receive-addr-label" class="rcv-label">EVM ADDRESS</div>
           <div id="receive-addr-text" class="rcv-addr"></div>
         </div>
 
@@ -62,7 +73,7 @@
             <span class="material-icons-round">share</span><span>SHARE</span>
           </div>
         </div>
-        <div class="rcv-note">Same address works on Base, Ethereum, Arbitrum and other EVM networks.</div>
+        <div id="receive-note" class="rcv-note">Same address works on Base, Ethereum, Arbitrum and other EVM networks.</div>
 
       </div>
     </div>

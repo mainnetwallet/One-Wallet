@@ -510,10 +510,10 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     const store = {}, toasts = [], copied = []; let qrOpts = null;
     const els = new Proxy(store, { get: (t, k) => t[k] || mk(k) });
     const cl = () => ({ _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { (f === undefined ? !this._s.has(c) : f) ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } });
-    const mk = id => (store[id] = store[id] || { id, value: '', textContent: '', _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this.children.length = 0; }, style: {}, dataset: {}, children: [], placeholder: '', maxLength: 0, className: '', classList: cl(),
-      appendChild(c) { this.children.push(c); }, addEventListener(ev, fn) { this._h = fn; }, focus() {}, select() {}, setAttribute(k, v) { (this._attrs = this._attrs || {})[k] = v; }, getAttribute(k) { return (this._attrs || {})[k] || null; },
+    const mk = id => (store[id] = store[id] || { id, value: '', textContent: '', _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this.children.length = 0; if (/select/.test(this.id)) this.value = ''; }, style: {}, dataset: {}, children: [], placeholder: '', maxLength: 0, className: '', classList: cl(),
+      appendChild(c) { this.children.push(c); if (/select/.test(this.id) && this.value === '' && c.value) this.value = c.value; /* like a <select>: the first option is selected */ }, addEventListener(ev, fn) { this._h = fn; }, focus() {}, select() {}, setAttribute(k, v) { (this._attrs = this._attrs || {})[k] = v; }, getAttribute(k) { return (this._attrs || {})[k] || null; },
       querySelector(sel) { this._q = this._q || {}; return this._q[sel] = this._q[sel] || mk(this.id + '|' + sel); } });
-    global.document = { getElementById: mk, readyState: 'complete', addEventListener() {}, createElement: () => mk('el' + Math.random()) };
+    global.document = { getElementById: mk, readyState: 'complete', addEventListener() {}, createElement: () => mk('el' + Math.random()), querySelector: () => null };
     global.showToast = (m) => { toasts.push(String(m)); }; global.haptic = () => {};
     global.loadWalletGroups = () => JSON.parse(backing.one_wallet_groups || '[]'); // the EVM store the lists read
     Object.defineProperty(global, 'navigator', { value: { clipboard: { writeText: t => { copied.push(t); return Promise.resolve(); } } }, configurable: true, writable: true });
@@ -651,9 +651,49 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       fire('.wgd-copy-pk'); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); assert.ok(!els['sol-sheet-text'].textContent.includes(S.revealSecret(addr))); U.sheetCancel(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 0, 'cancel copies nothing');
       fire('.wgd-copy-pk'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied, [S.revealSecret(addr)]); assert.ok(/Secret key copied/.test(last()));
       S.clearCache(); fire('.wgd-copy-pk'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 1, 'locked: nothing copied'); assert.ok(/Unlock/.test(last()));
-      // Receive sheet (moves into the existing Receive modal in P4)
-      U.openReceive(addr, 'Main'); eq(qrOpts.text, addr, 'QR holds the bare address'); eq(els['sol-rcv-addr'].textContent, addr); assert.ok(els['sol-receive-overlay'].classList.contains('open'));
-      U.copyReceive(); await new Promise(r => setTimeout(r, 10)); eq(copied[1], addr); U.closeReceive(); assert.ok(!els['sol-receive-overlay'].classList.contains('open'));
+      await S.loadAsync();
+
+      // existing Receive modal (receive-modal.js): a Network selector (EVM networks | Solana), QR of the bare address
+      load('scripts/features/wallet/app-main/receive-modal.js');
+      const evmKey = '0x' + '11'.repeat(32), evmAddr = new ethers.Wallet(evmKey).address;
+      backing.one_wallet_groups = JSON.stringify([{ id: 'wg-ui-1', name: 'UI Phrase', keys: [evmKey] }]);
+      const net = els['receive-net-select'], opts = () => net.children.map(o => o.textContent);
+      openReceiveModal();
+      eq(els['receive-net-wrap'].style.display, '', 'EVM + Solana wallets: the selector shows'); eq(opts(), ['EVM networks', 'Solana']); eq(net.value, 'evm');
+      eq(els['receive-addr-text'].textContent, evmAddr); eq(qrOpts.text, evmAddr); eq(els['receive-addr-label'].textContent, 'EVM ADDRESS'); assert.ok(/Base, Ethereum/.test(els['receive-note'].textContent));
+      assert.ok(els['receive-overlay'].classList.contains('open')); eq(els['receive-no-wallet'].style.display, 'none');
+      net.value = 'sol'; receiveOnNetworkChange();
+      { const cur = S.getSelected(), gs = S.getGroups().filter(g => g.count > 0);
+        eq(els['receive-group-select'].children.length, gs.length); eq(els['receive-group-select'].value, cur.groupId, 'opens on the selected Solana wallet'); eq(els['receive-wallet-select'].value, cur.address);
+        eq(els['receive-addr-text'].textContent, cur.address); eq(qrOpts.text, cur.address, 'QR holds the bare address'); eq(els['receive-addr-label'].textContent, 'SOLANA ADDRESS'); assert.ok(/SPL/.test(els['receive-note'].textContent));
+        const g2 = gs.find(g => g.id !== cur.groupId); els['receive-group-select'].value = g2.id; receiveOnGroupChange(); eq(els['receive-wallet-select'].value, S.getGroup(g2.id).wallets[0].address); eq(els['receive-addr-text'].textContent, S.getGroup(g2.id).wallets[0].address);
+        const w2 = S.getGroup(lg.id).wallets[1].address; els['receive-group-select'].value = lg.id; receiveOnGroupChange(); els['receive-wallet-select'].value = w2; receiveOnWalletChange(); eq(qrOpts.text, w2);
+        copied.length = 0; receiveCopyAddress(); await new Promise(r => setTimeout(r, 10)); eq(copied, [w2], 'Copy takes the shown Solana address'); }
+      net.value = 'evm'; receiveOnNetworkChange(); eq(els['receive-addr-text'].textContent, evmAddr); eq(els['receive-addr-label'].textContent, 'EVM ADDRESS');
+      SOL.home = { isActive: () => true }; openReceiveModal(); eq(net.value, 'sol', 'Home pill on Solana: the Receive modal opens on Solana'); eq(els['receive-addr-text'].textContent, S.getSelected().address); delete SOL.home;
+      openReceiveForGroup('wg-ui-1'); eq(net.value, 'evm'); eq(els['receive-addr-text'].textContent, evmAddr); await new Promise(r => setTimeout(r, 260)); // its delayed open runs while the DOM mock still exists
+      backing.one_wallet_groups = '[]'; openReceiveModal(); eq(els['receive-net-wrap'].style.display, 'none', 'Solana wallets only: no selector'); eq(net.value, 'sol'); eq(els['receive-no-wallet'].style.display, 'none'); eq(els['receive-addr-text'].textContent, S.getSelected().address);
+      backing.one_wallet_groups = JSON.stringify([{ id: 'wg-ui-1', name: 'UI Phrase', keys: [evmKey] }]); backing.one_solana_enabled = '0';
+      openReceiveModal(); eq(els['receive-net-wrap'].style.display, 'none', 'flag off: EVM only, as before'); eq(els['receive-addr-text'].textContent, evmAddr); eq(els['receive-addr-label'].textContent, 'EVM ADDRESS');
+      backing.one_wallet_groups = '[]'; openReceiveModal(); eq(els['receive-no-wallet'].style.display, 'block'); eq(els['receive-wallet-section'].style.display, 'none'); delete backing.one_solana_enabled;
+      backing.one_wallet_groups = JSON.stringify([{ id: 'wg-ui-1', name: 'UI Phrase', keys: [evmKey] }]);
+
+      // existing address lists: Copy all (Settings + Connected wallets) and the Wallet Addresses modal take linked Solana wallets along
+      { load('scripts/features/wallet/app-main/copy-all-addresses.js');
+        global._cwExpandedGroupId = null; global.selectedGroupIds = ['wg-ui-1']; global._cwGetSelectedKeys = () => new Set(); global.settingsKeys = [evmKey];
+        const solAddrs = lg.wallets.map(w => w.address); copied.length = 0;
+        eq(U.addressesForGroups(['wg-ui-1']).map(x => x.address), solAddrs); eq(U.addressesForGroups(['wg-none']), []); eq(U.addressesForGroups(['wg-ui-1', 'wg-ui-1']).length, solAddrs.length, 'no duplicates');
+        cwCopyAll(); eq(copied[0], [evmAddr].concat(solAddrs).join('\n'), 'Connected wallets: Copy all = EVM + Solana of the selected group');
+        global._cwGetSelectedKeys = () => new Set([0]); cwCopyAll(); eq(copied[1], evmAddr, 'a per-key (EVM) selection keeps EVM only');
+        copyAllAddresses(); eq(copied[2], [evmAddr].concat(solAddrs).join('\n'), 'Settings: Copy all addresses');
+        backing.one_solana_enabled = '0'; cwCopyAll(); eq(copied[3], evmAddr, 'flag off: EVM only'); copyAllAddresses(); eq(copied[4], evmAddr); delete backing.one_solana_enabled;
+        const box = mk('t-addr-box'); box.children.length = 0; U.appendAddrItems(box, U.addressesForGroups(['wg-ui-1']), 1); eq(box.children.length, solAddrs.length);
+        eq(box.children[0].getAttribute('data-copy-addr'), solAddrs[0]); assert.ok(!box.children[0]._html.includes(solAddrs[0]), 'address goes through textContent'); assert.ok(/>2</.test(box.children[0]._html), 'numbering continues after the EVM rows');
+        copied.length = 0; box.children[0]._h(); await new Promise(r => setTimeout(r, 10)); eq(copied, [solAddrs[0]]);
+        for (const k of ['_cwExpandedGroupId', 'selectedGroupIds', '_cwGetSelectedKeys', 'settingsKeys']) delete global[k];
+        const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), A = 'scripts/features/wallet/app-main/';
+        assert.ok(rd(A + 'addr-list-modal-and-cw-key-selection.js').includes('SOL.ui.addressesForGroups') && rd(A + 'addr-list-modal-and-cw-key-selection.js').includes('SOL.ui.appendAddrItems'), 'address list modal hooks');
+        const rm = rd(A + 'receive-modal.js'); assert.ok(rm.includes('SOL.ui.rcvGroups') && !/SOL\.home\.openReceive/.test(rm), 'receive modal: Solana through the selector, no separate Solana Receive'); }
       // no toast, DOM text or markup ever carried a secret or a phrase
       const all = toasts.join('\n') + Object.values(els).map(e => e.textContent + e._html + e.value + e.placeholder).join('\n');
       assert.ok(!all.includes(secA) && !all.includes(secB) && !all.includes(PHRASE) && !all.includes(P2), 'no secret reached the DOM or a toast');
@@ -670,7 +710,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       for (const x of ['SOL.ui.onEvmDetailOpened', 'SOL.ui.isSolOnlyGroup', 'SOL.ui.openSolOnlyDetail', 'SOL.ui.appendLinkedRows', 'SOL.ui.addressList', 'SOL.ui.secretsText', 'SOL.ui.phrasesText']) assert.ok(det.includes(x), 'detail hook ' + x);
       assert.ok(rd(A + 'wg-manager-modal.js').includes('SOL.ui.appendManagerItems') && rd(A + 'wg-manager-modal.js').includes('SOL.ui.extraCounts'), 'manager hooks');
       const gen = rd('index.html'); // P3: no Solana-only list / detail screens any more
-      for (const gone of ['sol-wgd-overlay', 'sol-wg-section', 'sol-wg-stats', 'wgd-sol-btn', 'sol-stat-groups']) assert.ok(!gen.includes(gone), 'removed: ' + gone);
+      for (const gone of ['sol-wgd-overlay', 'sol-wg-section', 'sol-wg-stats', 'wgd-sol-btn', 'sol-stat-groups', 'sol-receive-overlay', 'sol-rcv-qr']) assert.ok(!gen.includes(gone), 'removed: ' + gone);
       for (const re of [/sol-wallets-ui\.js/g, /styles\/features\/solana\/sol-wallets\.css/g, /partials\/solana\/sol-wallet-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
       const uiSrc = rd('scripts/features/solana/sol-wallets-ui.js'); eq((uiSrc.match(/reveal(Secret|Phrase)\(/g) || []).length, 4, 'secrets leave the store only in the export helpers (copy one key, copy all keys, copy all phrases)'); }
     await S.wipe(); OneCrypto.setSecret('one:master:test-A'); delete global.document; delete global.loadWalletGroups; delete global.open; }
@@ -763,7 +803,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     vm.runInThisContext('var activeHomeChainId = ' + SOL.CHAIN_ID + '; var _portfolioTotalUsd = 0; var _portfolioLastDisplayed = "x"; var _loadTokensSession = 5; var _totals = []; function updatePortfolioTotal() { _totals.push(_portfolioTotalUsd); }');
     const toasts2 = []; global.showToast = m => { toasts2.push(String(m)); }; global.haptic = () => {};
     const copied2 = []; Object.defineProperty(global, 'navigator', { value: { clipboard: { writeText: t => { copied2.push(t); return Promise.resolve(); } } }, configurable: true, writable: true });
-    let recv = null; SOL.ui = SOL.ui || {}; SOL.ui.openReceive = (a, n) => { recv = [a, n]; }; let sheetAnswer = { ok: true }; SOL.ui.sheet = async () => sheetAnswer;
+    let recv = 0; SOL.ui = SOL.ui || {}; global.openReceiveModal = () => { recv++; }; let sheetAnswer = { ok: true }; SOL.ui.sheet = async () => sheetAnswer;
     load('scripts/features/solana/sol-home.js'); const H = SOL.home; assert.ok(H && H.load);
     const settle2 = () => new Promise(r => setTimeout(r, 30));
 
@@ -802,7 +842,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // tapping the icon copies the mint (native: the wallet address)
     { list.querySelector('#token-card-sol-' + USDC).querySelector('.token-icon').onclick({ stopPropagation() {} }); list.querySelector('#token-card-sol-native').querySelector('.token-icon').onclick({ stopPropagation() {} }); await settle2(); eq(copied2, [USDC, addrs[0]]); assert.ok(/Token address copied/.test(toasts2[toasts2.length - 2])); }
     // head: copy + receive buttons
-    { const head = list.firstChild; head.children[2].onclick({ stopPropagation() {} }); await settle2(); eq(copied2[2], addrs[0]); head.children[3].onclick({ stopPropagation() {} }); eq(recv, [addrs[0], 'SolHome · first']); }
+    { const head = list.firstChild; head.children[2].onclick({ stopPropagation() {} }); await settle2(); eq(copied2[2], addrs[0]); head.children[3].onclick({ stopPropagation() {} }); eq(recv, 1, 'the head Receive button opens the existing Receive modal'); delete global.openReceiveModal; }
     // RPC down: saved balances stay, with a retry note; nothing is blanked
     { rpc.getBalance = async () => { throw new Error('down'); }; rpc.getTokenAccountsByOwner = async () => { throw new Error('down'); };
       await H.load(5); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '2.5'); assert.ok(/saved balances/.test(list.querySelector('.sol-home-note').textContent)); }
@@ -898,7 +938,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       const bar = rd(A + 'home-chain-bar-and-boot.js'); assert.ok(bar.includes('SOL.CHAIN_ID && !SOL.family') && bar.includes('getChainInfo(chainId) || BUILTIN_CHAINS[0]') && !bar.includes('? SOL.CHAIN'), 'setActiveChain reads the family-aware lookup');
       const pick = rd(A + 'home-chain-picker-and-custom-chain.js'); assert.ok(pick.includes('getPickerChains()') && pick.includes('_fam.home.tokenCount()') && pick.includes('chain.sub ? chain.sub') && !/SOL\.CHAIN|SOL\.home|'svm'/.test(pick.slice(pick.indexOf('function renderHcpList'), pick.indexOf('function renderHcpList') + 6000)), 'Home chain picker has no Solana special row');
       const ptot = rd(A + 'portfolio-total-and-token-refresh-part1.js'); assert.ok(ptot.includes('SOL.home.refresh(false)') && ptot.includes('SOL.home.afterLoad') && ptot.includes('SOL.home.isAll()') && ptot.includes('.token-card[data-sol]'), 'loadTokens / silent refresh / card order know the All Networks Solana cards');
-      assert.ok(part3.includes("card.dataset.sol && activeHomeChainId === null"), 'EVM cleanup keeps Solana cards only on All Networks'); assert.ok(rd(A + 'token-manager.js').includes('card.dataset.sol') && rd(A + 'token-manager.js').includes('card.dataset.search'), 'Home search filters Solana cards'); assert.ok(rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'));
+      assert.ok(part3.includes("card.dataset.sol && activeHomeChainId === null"), 'EVM cleanup keeps Solana cards only on All Networks'); assert.ok(rd(A + 'token-manager.js').includes('card.dataset.sol') && rd(A + 'token-manager.js').includes('card.dataset.search'), 'Home search filters Solana cards'); assert.ok(!rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'), 'P4: the Receive modal handles Solana itself');
       assert.ok(rd(A + 'token-chain-picker-and-send-selected-box-part2.js').includes('SOL.home.isActive()'), 'Send is guarded until P3');
       const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && guard.includes('SOL.home.openManage()'));
       assert.ok(rd('scripts/features/wallet/tokens/token-cache-storage.js').includes('!c.dataset.sol'), 'Solana cards are never snapshotted as EVM cards');

@@ -17,9 +17,11 @@ function cwCopyAll() {
     const activeGroups = selectedGroupIds.length > 0
       ? groups.filter(g => selectedGroupIds.includes(g.id))
       : groups;
+    const _solIds = [];
     activeGroups.forEach(g => {
       const selSet = _cwGetSelectedKeys(g.id);
       const keys = selSet.size > 0 ? g.keys.filter((_, i) => selSet.has(i)) : g.keys;
+      if (selSet.size === 0) _solIds.push(g.id); // a per-key selection is by EVM key: the Solana side only comes with whole groups
       keys.forEach(pk => {
         try {
           const addr = new ethers.Wallet(pk).address;
@@ -27,6 +29,7 @@ function cwCopyAll() {
         } catch {}
       });
     });
+    try { if (window.SOL && SOL.ui && SOL.ui.addressesForGroups) SOL.ui.addressesForGroups(_solIds).forEach(w => { if (!seen.has(w.address)) { seen.add(w.address); addrs.push(w.address); } }); } catch (_) {}
   }
   if (!addrs.length) return;
   const text = addrs.join('\n');
@@ -49,6 +52,8 @@ function copyAllAddresses() {
   keysToUse.forEach(pk => {
     try { addrs.push(new ethers.Wallet(pk).address); } catch {}
   });
+  // Linked Solana wallets of the groups selected in Settings
+  try { if (window.SOL && SOL.ui && SOL.ui.addressesForGroups && typeof selectedGroupIds !== 'undefined') SOL.ui.addressesForGroups(selectedGroupIds).forEach(w => addrs.push(w.address)); } catch (_) {}
   if (addrs.length === 0) return;
   const text = addrs.join('\n');
   navigator.clipboard?.writeText(text).catch(() => {

@@ -19,7 +19,6 @@
 
   var keyFamily = 'evm';       // 'evm' | 'sol' — only consulted inside the key tab
   var busy = false;            // one save at a time
-  var receiveAddr = '';
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -425,18 +424,48 @@
     secret = null;
   }
 
-  // ── Receive sheet (QR of the bare address) ────────────────────────────────
-  function openReceive(address, name) {
-    receiveAddr = address;
-    $('sol-rcv-name').textContent = name || 'Solana wallet';
-    $('sol-rcv-addr').textContent = address;
-    var q = $('sol-rcv-qr'); q.innerHTML = '';
-    try { new QRCode(q, { text: address, width: 200, height: 200, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M }); }
-    catch (e) { q.textContent = 'QR unavailable'; }
-    $('sol-receive-overlay').classList.add('open'); buzz();
+  // ── existing Receive modal (receive-modal.js): Solana side of its group / wallet selects ────────────────
+  function rcvGroups() {
+    if (!on()) return [];
+    try { return SOL.store.getGroups().filter(function (g) { return g.count > 0; }).map(function (g) { return { id: g.id, name: g.name, count: g.count }; }); } catch (e) { return []; }
   }
-  function closeReceive() { var o = $('sol-receive-overlay'); if (o) o.classList.remove('open'); }
-  function copyReceive() { if (receiveAddr) copy(receiveAddr, 'Address copied'); }
+  function rcvWallets(gid) {
+    var g = null; try { g = gid ? SOL.store.getGroup(gid) : null; } catch (e) { g = null; }
+    return g ? g.wallets.map(function (w, i) { return { address: w.address, label: w.label || ('Wallet ' + (i + 1)) }; }) : [];
+  }
+  function rcvSelected() { // the wallet the Home pill / Solana flows use
+    try { var s = SOL.store.getSelected(); return s ? { groupId: s.groupId, address: s.address } : null; } catch (e) { return null; }
+  }
+
+  // ── existing address lists (Copy all, Wallet Addresses modal): linked Solana wallets of the groups they show ──
+  // evmGroupIds: the EVM groups the list covers (only groups without a per-key selection: that selection is by EVM key)
+  function addressesForGroups(evmGroupIds) {
+    var out = [], seen = Object.create(null);
+    if (!on()) return out;
+    (evmGroupIds || []).forEach(function (id) {
+      var sg = null; try { sg = SOL.store.findByLinked(id); } catch (e) { sg = null; }
+      if (!sg) return;
+      sg.wallets.forEach(function (w, i) { if (seen[w.address]) return; seen[w.address] = 1; out.push({ address: w.address, label: w.label || ('Solana ' + sg.name + ' #' + (i + 1)) }); });
+    });
+    return out;
+  }
+  // Rows for the "Wallet Addresses" modal, same markup as its EVM rows (names through textContent, address text only).
+  function appendAddrItems(container, items, startNo) {
+    if (!container) return;
+    (items || []).forEach(function (it, k) {
+      var item = document.createElement('div');
+      item.setAttribute('data-copy-addr', it.address); item.setAttribute('data-copy-name', it.label);
+      item.style.cssText = 'display:flex;align-items:center;gap:12px;padding:13px 14px;background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:var(--radius-md);cursor:pointer;transition:all 0.2s;';
+      item.innerHTML = '<div style="width:32px;height:32px;border-radius:10px;background:rgba(153,69,255,0.15);border:1px solid rgba(153,69,255,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span style="font-size:11px;font-weight:800;color:#c4a1ff;font-family:var(--font-mono);">' + ((startNo || 0) + k + 1) + '</span></div>'
+        + '<div style="flex:1;min-width:0;"><div class="sol-ai-name" style="font-size:12px;font-weight:700;color:var(--text-secondary);font-family:var(--font-mono);"></div>'
+        + '<div class="sol-ai-addr" style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:2px;word-break:break-all;line-height:1.5;"></div></div>'
+        + '<div style="width:34px;height:34px;border-radius:10px;background:rgba(153,69,255,0.1);border:1px solid rgba(153,69,255,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span class="material-icons-round" style="font-size:16px;color:#c4a1ff;">content_copy</span></div>';
+      item.querySelector('.sol-ai-name').textContent = it.label;
+      item.querySelector('.sol-ai-addr').textContent = it.address;
+      item.addEventListener('click', function () { copy(it.address, it.label + ' copied!'); });
+      container.appendChild(item);
+    });
+  }
 
   // keep the existing lists in step with the store
   ['store:loaded', 'store:change', 'wallets-changed'].forEach(function (ev) { SOL.on(ev, refreshLists); });
@@ -450,7 +479,8 @@
   SOL.ui.appendLinkedRows = appendLinkedRows; SOL.ui.openSolOnlyDetail = openSolOnlyDetail;
   SOL.ui.addressList = addressList; SOL.ui.secretsText = secretsText; SOL.ui.phrasesText = phrasesText;
   SOL.ui.renameGroup = renameGroup; SOL.ui.deleteGroup = deleteGroup;
-  SOL.ui.openReceive = openReceive; SOL.ui.closeReceive = closeReceive; SOL.ui.copyReceive = copyReceive;
+  SOL.ui.rcvGroups = rcvGroups; SOL.ui.rcvWallets = rcvWallets; SOL.ui.rcvSelected = rcvSelected;
+  SOL.ui.addressesForGroups = addressesForGroups; SOL.ui.appendAddrItems = appendAddrItems;
   SOL.ui.sheetOk = sheetOk; SOL.ui.sheetCancel = sheetCancel;
   SOL.ui.sheet = sheet;
 })();

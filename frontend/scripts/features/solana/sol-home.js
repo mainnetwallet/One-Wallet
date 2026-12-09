@@ -433,11 +433,8 @@
     } catch (e) { /* ignore */ }
   }
 
-  function openReceive() {
-    var sel = ensureSelected();
-    if (!sel || !SOL.ui || !SOL.ui.openReceive) return;
-    var n = selectedNames(sel);
-    SOL.ui.openReceive(sel.address, n.count > 1 ? (n.group + ' · ' + n.wallet) : n.group);
+  function openReceive() { // the existing Receive modal opens on Solana while the Home pill is on Solana
+    try { if (typeof window.openReceiveModal === 'function') window.openReceiveModal(); } catch (e) { /* ignore */ }
   }
 
   // ── wallet picker ──
