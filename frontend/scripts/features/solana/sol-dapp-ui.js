@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   var SOL = window.SOL;
-  if (!SOL || !SOL.dapp || window.oneHandleSolanaRequest) return;
+  if (!SOL || !SOL.dapp || SOL.dappUi || window.oneHandleSolanaRequest) return;
   var D = SOL.dapp;
 
   function _label(addr) {
@@ -25,6 +25,80 @@
   }
   function _walletValue(addr) { return _label(addr) + '\n' + SOL.short(addr, 5); }
   function _sol(l) { return SOL.lamportsToSol(l); }
+
+
+  // ── sheet content (shared with WalletConnect, P7: sol-walletconnect.js builds the same sheets) ──────────────
+  // messageSheet(account, desc) -> { title, tone, approveLabel, spec }   desc = SOL.dapp.describeMessage(bytes)
+  function messageSheet(account, desc) {
+    var readable = desc.kind === 'text';
+    var tone = readable ? 'info' : 'warn';
+    return {
+      title: 'Sign message', tone: tone, approveLabel: readable ? 'Sign' : 'Sign anyway',
+      spec: {
+        ic: 'signature', tone: tone, ttl: 'Sign message',
+        sub: 'Proves you own this wallet. No fee and no transaction.', net: 'Solana',
+        rows: [['Signing as', _walletValue(account)],
+               [readable ? 'Message' : 'Message (hex)', readable ? desc.text : desc.hex, { code: 1 }]],
+        note: readable ? 'Only sign on sites you opened yourself.' : 'This is not readable text, so you cannot see what you are signing.',
+        nt: readable ? 'info' : 'warn'
+      }
+    };
+  }
+
+  // txSheet(account, txs, an, sims, send, batch) -> { title, tone, approveLabel, spec }
+  // txs = decoded transactions, an = SOL.dapp.analyze results (all ok), sims = SOL.dapp.simulate results
+  function txSheet(account, txs, an, sims, send, batch) {
+    var danger = false, warn = false, flags = [], solOut = BigInt(0), fee = BigInt(0), programs = [], unknown = 0, simBad = 0, simUnknown = 0, simErr = null;
+    an.forEach(function (a, k) {
+      a.flags.forEach(function (f) { if (f.level === 'danger') danger = true; else warn = true; if (flags.indexOf(f.text) < 0) flags.push(f.text); });
+      solOut += a.solOut; fee += a.feeLamports; unknown += a.unknown.length;
+      a.programs.forEach(function (p) { if (programs.indexOf(p) < 0) programs.push(p); });
+      if (sims[k].ok === false) { simBad++; simErr = simErr || sims[k].error; } else if (sims[k].ok === null) simUnknown++;
+    });
+    if (simBad) danger = true; else if (simUnknown) warn = true;
+    var tone = danger ? 'danger' : (warn ? 'warn' : 'info');
+    var n = txs.length;
+    var title = send ? 'Send transaction' : (n > 1 ? 'Sign ' + n + ' transactions' : 'Sign transaction');
+
+    var rows = [['Signing as', _walletValue(account)]];
+    if (solOut > BigInt(0)) {
+      var one = an.length === 1 && an[0].sol.length === 1 ? an[0].sol[0] : null;
+      rows.push(['Sends', _sol(solOut) + ' SOL' + (one && one.to ? '\nto ' + SOL.short(one.to, 5) : ''), { b: 1, c: 'red' }]);
+    }
+    an.forEach(function (a) {
+      a.tokens.slice(0, 4).forEach(function (t) {
+        var amt = t.decimals != null ? SOL.formatUnits(t.amount, t.decimals) : String(t.amount) + ' (raw units)';
+        rows.push(['Sends token', amt + (t.mint ? '\n' + SOL.short(t.mint, 5) : '') + (t.to ? '\nto ' + SOL.short(t.to, 5) : ''), { b: 1, c: 'red' }]);
+      });
+      a.approvals.slice(0, 3).forEach(function (p) {
+        rows.push(['Token access', 'Lets ' + (p.delegate ? SOL.short(p.delegate, 5) : 'another account') + ' spend ' + (p.amount === null ? 'tokens' : String(p.amount) + ' (raw units)'), { c: 'red' }]);
+      });
+    });
+    if (an.length === 1 && an[0].memo) rows.push(['Memo', an[0].memo, { code: 1 }]);
+    rows.push(['Programs', programs.slice(0, 6).join(', ') + (programs.length > 6 ? ' +' + (programs.length - 6) : '')]);
+    if (n > 1) rows.push(['Transactions', String(n)]);
+
+    var checks = [
+      [simBad === 0 && simUnknown === 0, simBad ? 'Simulation failed' : (simUnknown ? 'Could not be simulated' : 'Simulation succeeded')],
+      [unknown === 0, unknown === 0 ? 'Only programs One Wallet knows' : 'Includes programs One Wallet does not know']
+    ];
+    var noteParts = flags.slice(0, 4);
+    if (simBad && simErr) noteParts.unshift(simErr);
+    if (!noteParts.length) noteParts.push('Only sign on sites you opened yourself.');
+
+    return {
+      title: title, tone: tone,
+      approveLabel: tone === 'info' ? (send ? 'Send' : 'Sign') : (send ? 'Send anyway' : 'Sign anyway'),
+      spec: {
+        ic: 'arrows-exchange', tone: tone, ttl: title,
+        sub: send ? 'This sends the transaction to the network.' : 'You sign it; the site decides what to do with it.', net: 'Solana',
+        rows: rows, checks: checks, note: noteParts.join(' '), nt: tone === 'info' ? 'info' : (tone === 'danger' ? 'danger' : 'warn'),
+        fee: 'Network fee ≈ ' + _sol(fee) + ' SOL'
+      }
+    };
+  }
+
+  SOL.dappUi = { messageSheet: messageSheet, txSheet: txSheet, walletValue: _walletValue };
 
   function _present(opts) {
     var reject = function (m) { try { OneAndroid.web3Reject(opts.reqId, m); } catch (_) { /* ignore */ } };
@@ -87,18 +161,11 @@
         var bytes, desc;
         try { bytes = D.fromB64(p0.message); desc = D.describeMessage(bytes); }
         catch (e) { reject(D.friendlyError(e)); return; }
-        var readable = desc.kind === 'text';
+        var ms = messageSheet(account, desc);
         _present({
-          reqId: reqId, method: method, title: 'Sign message', actionLabel: 'Sign message', siteHost: host, tone: readable ? 'info' : 'warn',
-          approveLabel: readable ? 'Sign' : 'Sign anyway',
-          bodyHtml: _w3sBody({
-            ic: 'signature', tone: readable ? 'info' : 'warn', ttl: 'Sign message',
-            sub: 'Proves you own this wallet. No fee and no transaction.', net: 'Solana',
-            rows: [['Signing as', _walletValue(account)],
-                   [readable ? 'Message' : 'Message (hex)', readable ? desc.text : desc.hex, { code: 1 }]],
-            note: readable ? 'Only sign on sites you opened yourself.' : 'This is not readable text, so you cannot see what you are signing.',
-            nt: readable ? 'info' : 'warn'
-          }),
+          reqId: reqId, method: method, title: ms.title, actionLabel: ms.title, siteHost: host, tone: ms.tone,
+          approveLabel: ms.approveLabel,
+          bodyHtml: _w3sBody(ms.spec),
           onApprove: async function () {
             if (D.connectionFor(host) === null || D.connectionFor(host).address !== account) throw new Error('The site is no longer connected.');
             var sig; try { sig = await D.signMessage(account, bytes); } catch (e) { throw fail(e); }
@@ -125,53 +192,11 @@
         var send = method === 'sol_signAndSendTransaction';
         if (send && an[0].missing.length) { reject('This transaction still needs another signature, so it cannot be sent from here.'); return; }
 
-        var danger = false, warn = false, flags = [], solOut = BigInt(0), fee = BigInt(0), programs = [], unknown = 0, simBad = 0, simUnknown = 0, simErr = null;
-        an.forEach(function (a, k) {
-          a.flags.forEach(function (f) { if (f.level === 'danger') danger = true; else warn = true; if (flags.indexOf(f.text) < 0) flags.push(f.text); });
-          solOut += a.solOut; fee += a.feeLamports; unknown += a.unknown.length;
-          a.programs.forEach(function (p) { if (programs.indexOf(p) < 0) programs.push(p); });
-          if (sims[k].ok === false) { simBad++; simErr = simErr || sims[k].error; } else if (sims[k].ok === null) simUnknown++;
-        });
-        if (simBad) danger = true; else if (simUnknown) warn = true;
-        var tone = danger ? 'danger' : (warn ? 'warn' : 'info');
-        var n = txs.length;
-        var title = send ? 'Send transaction' : (n > 1 ? 'Sign ' + n + ' transactions' : 'Sign transaction');
-
-        var rows = [['Signing as', _walletValue(account)]];
-        if (solOut > BigInt(0)) {
-          var one = an.length === 1 && an[0].sol.length === 1 ? an[0].sol[0] : null;
-          rows.push(['Sends', _sol(solOut) + ' SOL' + (one && one.to ? '\nto ' + SOL.short(one.to, 5) : ''), { b: 1, c: 'red' }]);
-        }
-        an.forEach(function (a) {
-          a.tokens.slice(0, 4).forEach(function (t) {
-            var amt = t.decimals != null ? SOL.formatUnits(t.amount, t.decimals) : String(t.amount) + ' (raw units)';
-            rows.push(['Sends token', amt + (t.mint ? '\n' + SOL.short(t.mint, 5) : '') + (t.to ? '\nto ' + SOL.short(t.to, 5) : ''), { b: 1, c: 'red' }]);
-          });
-          a.approvals.slice(0, 3).forEach(function (p) {
-            rows.push(['Token access', 'Lets ' + (p.delegate ? SOL.short(p.delegate, 5) : 'another account') + ' spend ' + (p.amount === null ? 'tokens' : String(p.amount) + ' (raw units)'), { c: 'red' }]);
-          });
-        });
-        if (an.length === 1 && an[0].memo) rows.push(['Memo', an[0].memo, { code: 1 }]);
-        rows.push(['Programs', programs.slice(0, 6).join(', ') + (programs.length > 6 ? ' +' + (programs.length - 6) : '')]);
-        if (n > 1) rows.push(['Transactions', String(n)]);
-
-        var checks = [
-          [simBad === 0 && simUnknown === 0, simBad ? 'Simulation failed' : (simUnknown ? 'Could not be simulated' : 'Simulation succeeded')],
-          [unknown === 0, unknown === 0 ? 'Only programs One Wallet knows' : 'Includes programs One Wallet does not know']
-        ];
-        var noteParts = flags.slice(0, 4);
-        if (simBad && simErr) noteParts.unshift(simErr);
-        if (!noteParts.length) noteParts.push('Only sign on sites you opened yourself.');
-
+        var ts = txSheet(account, txs, an, sims, send, batch);
         _present({
-          reqId: reqId, method: method, title: title, actionLabel: title, siteHost: host, tone: tone,
-          approveLabel: tone === 'info' ? (send ? 'Send' : 'Sign') : (send ? 'Send anyway' : 'Sign anyway'),
-          bodyHtml: _w3sBody({
-            ic: 'arrows-exchange', tone: tone, ttl: title,
-            sub: send ? 'This sends the transaction to the network.' : 'You sign it; the site decides what to do with it.', net: 'Solana',
-            rows: rows, checks: checks, note: noteParts.join(' '), nt: tone === 'info' ? 'info' : (tone === 'danger' ? 'danger' : 'warn'),
-            fee: 'Network fee ≈ ' + _sol(fee) + ' SOL'
-          }),
+          reqId: reqId, method: method, title: ts.title, actionLabel: ts.title, siteHost: host, tone: ts.tone,
+          approveLabel: ts.approveLabel,
+          bodyHtml: _w3sBody(ts.spec),
           onApprove: async function () {
             var c = D.connectionFor(host);
             if (!c || c.address !== account) throw new Error('The site is no longer connected.');

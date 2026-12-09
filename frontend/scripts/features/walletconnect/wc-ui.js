@@ -44,6 +44,11 @@ function _wcChainChip(cid) {
     '</span>' + _wcEsc(name) + '</span>';
 }
 
+// A Solana network as a chip (only mainnet is offered)
+function _wcSolChip() {
+  return '<span class="wc-chip"><span class="wc-chip-ico"><span>◎</span></span>Solana</span>';
+}
+
 // ── sheet plumbing ──
 function _wcOpen(screen, html, state) {
   var ov = document.getElementById('wc-overlay'), sh = document.getElementById('wc-sheet');
@@ -92,7 +97,7 @@ function _wcUpdateRejectAll() {
 function _wcRejectCurrent() {
   var st = WCUI.state; if (!st) return null;
   if (WCUI.screen === 'connect') {
-    var proposal = st.proposal, unsupported = st.info && st.info.missingRequired && st.info.missingRequired.length > 0;
+    var proposal = st.proposal, unsupported = wcIsUnsupported(st.info);
     return function () { wcRejectProposal(proposal, unsupported); };
   }
   return null;
@@ -132,47 +137,73 @@ function wcHideConnecting(onlyIfShowing) {
 function wcShowConnectSheet(proposal, info) {
   _wcEnqueueOrRun(function () {
     if (WCUI.screen === 'connecting') { var ov = document.getElementById('wc-overlay'); if (ov) ov.classList.remove('open'); WCUI.screen = null; }
-    var all = _wcAllWallets();
+    var all = _wcAllWallets(), solAll = (typeof _wcSolWallets === 'function') ? _wcSolWallets() : [];
     var home = (typeof _wcHomeAddress === 'function') ? _wcHomeAddress() : null;
-    var st = { proposal: proposal, info: info, wallets: all, address: home || (all[0] && all[0].address) || null, picker: false };
+    var solHome = (typeof _wcSolHomeAddress === 'function') ? _wcSolHomeAddress() : null;
+    var st = { proposal: proposal, info: info, wallets: all, solWallets: solAll,
+               address: home || (all[0] && all[0].address) || null, solAddress: solHome || (solAll[0] && solAll[0].address) || null, picker: false };
     _wcOpen('connect', '', st);
     _wcRenderConnect();
-  }, function () { wcRejectProposal(proposal, info.missingRequired.length > 0); });
+  }, function () { wcRejectProposal(proposal, wcIsUnsupported(info)); });
+}
+// One wallet row (and its picker) for a family: 'evm' or 'sol'
+function _wcWalletCard(fam, st, title) {
+  var list = fam === 'sol' ? st.solWallets : st.wallets, addr = fam === 'sol' ? st.solAddress : st.address;
+  var w = list.filter(function (x) { return x.address === addr; })[0];
+  var open = st.picker === fam;
+  var row = w
+    ? '<div class="wc-card wc-tap" onclick="WCUI.togglePicker(\'' + fam + '\')"><div class="wc-wicon"><span class="material-icons-round">account_balance_wallet</span></div>' +
+      '<div class="wc-grow"><div class="wc-k">' + _wcEsc(title) + '</div><div class="wc-v">' + _wcEsc(w.group + ' · ' + w.label) + '</div><div class="wc-mono">' + _wcEsc(_wcShort(w.address)) + '</div></div>' +
+      '<span class="material-icons-round wc-chev">' + (open ? 'expand_less' : 'expand_more') + '</span></div>'
+    : '<div class="wc-card"><div class="wc-v">' + (fam === 'sol' ? 'No Solana wallet available' : 'No wallet available') + '</div></div>';
+  var picker = '';
+  if (open) {
+    picker = '<div class="wc-picker">' + list.map(function (x, i) {
+      return '<div class="wc-pick' + (x.address === addr ? ' sel' : '') + '" onclick="WCUI.pick(' + i + ',\'' + fam + '\')">' +
+        '<div class="wc-grow"><div class="wc-v">' + _wcEsc(x.group + ' · ' + x.label) + '</div><div class="wc-mono">' + _wcEsc(_wcShort(x.address)) + '</div></div>' +
+        (x.address === addr ? '<span class="material-icons-round">check</span>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+  return row + picker;
 }
 function _wcRenderConnect() {
   var st = WCUI.state; if (!st) return;
   var peer = st.proposal.params.proposer.metadata || {};
   var vb = _wcVerifyBadge(st.proposal.verifyContext && st.proposal.verifyContext.verified, peer);
   var info = st.info;
-  var blocked = info.missingRequired.length > 0 || info.unsupportedNamespaces.length > 0 || !st.address;
-  var w = st.wallets.filter(function (x) { return x.address === st.address; })[0];
+  var solApproved = info.solApprovedChains || [], solRequired = info.solRequiredChains || [], solMissing = info.solMissingRequired || [], solUnsup = info.solUnsupported || [];
+  var showSol = solApproved.length > 0 || solRequired.length > 0;
+  var showEvm = !showSol || info.approvedChains.length > 0 || info.requiredChains.length > 0;
+  var plan = wcPlanApproval(info, st.address, st.solAddress, _wcSupportedChainIds()[0]);
+  var blocked = !!plan.blocked;
 
   var chains = info.approvedChains.length ? info.approvedChains : [];
-  var chipHtml = chains.map(_wcChainChip).join('');
+  var chipHtml = chains.map(_wcChainChip).join('') + (showSol && solApproved.length ? _wcSolChip() : '');
   var missingHtml = info.missingRequired.map(function (c) {
     var id = parseInt(c.split(':')[1], 10); return '<span class="wc-chip miss"><span class="material-icons-round">error_outline</span>' + _wcEsc((typeof _getChainName === 'function') ? _getChainName(id) : c) + '</span>';
+  }).join('') + solMissing.map(function (c) {
+    return '<span class="wc-chip miss"><span class="material-icons-round">error_outline</span>Solana network ' + _wcEsc(_wcShort(String(c).split(':')[1] || c)) + '</span>';
   }).join('');
 
-  var walletRow = w
-    ? '<div class="wc-card wc-tap" onclick="WCUI.togglePicker()"><div class="wc-wicon"><span class="material-icons-round">account_balance_wallet</span></div>' +
-      '<div class="wc-grow"><div class="wc-k">Wallet</div><div class="wc-v">' + _wcEsc(w.group + ' · ' + w.label) + '</div><div class="wc-mono">' + _wcEsc(_wcShort(w.address)) + '</div></div>' +
-      '<span class="material-icons-round wc-chev">' + (st.picker ? 'expand_less' : 'expand_more') + '</span></div>'
-    : '<div class="wc-card"><div class="wc-v">No wallet available</div></div>';
-  var picker = '';
-  if (st.picker) {
-    picker = '<div class="wc-picker">' + st.wallets.map(function (x, i) {
-      return '<div class="wc-pick' + (x.address === st.address ? ' sel' : '') + '" onclick="WCUI.pick(' + i + ')">' +
-        '<div class="wc-grow"><div class="wc-v">' + _wcEsc(x.group + ' · ' + x.label) + '</div><div class="wc-mono">' + _wcEsc(_wcShort(x.address)) + '</div></div>' +
-        (x.address === st.address ? '<span class="material-icons-round">check</span>' : '') + '</div>';
-    }).join('') + '</div>';
-  }
+  var cards = '';
+  if (showEvm) cards += _wcWalletCard('evm', st, showSol ? 'EVM wallet' : 'Wallet');
+  if (showSol) cards += _wcWalletCard('sol', st, 'Solana wallet');
 
   var warn = '';
   if (vb.warn) warn = '<div class="wc-warn bad"><span class="material-icons-round">warning_amber</span><div>' + _wcEsc(vb.warn) + '</div></div>';
-  if (blocked && info.missingRequired.length) {
-    warn += '<div class="wc-warn"><span class="material-icons-round">info</span><div>This app needs a network that is not added in One Wallet. Add it from Home > network picker, then scan again.</div></div>';
-  } else if (info.unsupportedNamespaces.length) {
-    warn += '<div class="wc-warn"><span class="material-icons-round">info</span><div>This app needs a blockchain that One Wallet does not support (' + _wcEsc(info.unsupportedNamespaces.join(', ')) + ').</div></div>';
+  function note(t) { return '<div class="wc-warn"><span class="material-icons-round">info</span><div>' + _wcEsc(t) + '</div></div>'; }
+  if (plan.blocked === 'network') {
+    if (info.missingRequired.length) warn += note('This app needs a network that is not added in One Wallet. Add it from Home > network picker, then scan again.');
+    if (solMissing.length) warn += note('This app needs a Solana network that One Wallet does not offer. One Wallet supports Solana mainnet only.');
+  } else if (plan.blocked === 'unsupported') {
+    if (info.unsupportedNamespaces.length) warn += note('This app needs a blockchain that One Wallet does not support (' + info.unsupportedNamespaces.join(', ') + ').');
+    if (solUnsup.length) warn += note('This app needs Solana features that One Wallet does not support (' + solUnsup.join(', ') + ').');
+  } else if (plan.blocked === 'evmwallet') {
+    warn += note('This app needs an EVM wallet. Add one in One Wallet, then scan again.');
+  } else if (plan.blocked === 'solwallet' || (plan.blocked === 'nowallet' && showSol && !st.solAddress)) {
+    warn += note('Add a Solana wallet in One Wallet, then scan again.');
+  } else if (plan.blocked === 'nowallet') {
+    warn += note('Add a wallet in One Wallet first, then scan again.');
   }
 
   _wcRender(
@@ -181,7 +212,7 @@ function _wcRenderConnect() {
       '<div class="wc-sub">wants to connect to your wallet</div>' +
       '<div class="wc-host">' + _wcEsc(_wcHost(peer.url)) + '</div>' + vb.html +
     '</div>' + warn +
-    walletRow + picker +
+    cards +
     '<div class="wc-card col"><div class="wc-k">Networks</div><div class="wc-chips">' + (chipHtml || '<span class="wc-sub">Default network</span>') + missingHtml + '</div></div>' +
     '<div class="wc-card col"><div class="wc-k">This app will be able to</div>' +
       '<div class="wc-perm"><span class="material-icons-round ok">check_circle</span>See your wallet address</div>' +
@@ -192,11 +223,21 @@ function _wcRenderConnect() {
     (vb.level === 'bad' ? 'Connect anyway' : 'Connect') + '</button></div>');
   _wcUpdateRejectAll();
 }
-WCUI.togglePicker = function () { if (WCUI.state) { WCUI.state.picker = !WCUI.state.picker; _wcRenderConnect(); } };
-WCUI.pick = function (i) { var st = WCUI.state; if (!st) return; st.address = st.wallets[i].address; st.picker = false; _wcRenderConnect(); };
+// fam: 'evm' (default) or 'sol'
+WCUI.togglePicker = function (fam) {
+  var st = WCUI.state; if (!st) return;
+  fam = fam === 'sol' ? 'sol' : 'evm';
+  st.picker = (st.picker === fam ? false : fam); _wcRenderConnect();
+};
+WCUI.pick = function (i, fam) {
+  var st = WCUI.state; if (!st) return;
+  if (fam === 'sol') { if (st.solWallets[i]) st.solAddress = st.solWallets[i].address; }
+  else if (st.wallets[i]) st.address = st.wallets[i].address;
+  st.picker = false; _wcRenderConnect();
+};
 WCUI.reject = async function () {
   var st = WCUI.state; if (!st || WCUI.busy) return;
-  var unsupported = st.info.missingRequired.length > 0;
+  var unsupported = wcIsUnsupported(st.info);
   st._answered = true;
   wcCloseSheet();
   wcRejectProposal(st.proposal, unsupported);
@@ -206,7 +247,7 @@ WCUI.approve = async function () {
   WCUI.busy = true;
   var b = document.getElementById('wc-go'); if (b) { b.disabled = true; b.innerHTML = '<span class="wc-spin sm"></span>'; }
   try {
-    await wcApproveProposal(st.proposal, st.info, st.address);
+    await wcApproveProposal(st.proposal, st.info, st.address, st.solAddress);
     var name = (st.proposal.params.proposer.metadata || {}).name || 'app';
     st._answered = true;
     WCUI.busy = false; wcCloseSheet();
@@ -376,20 +417,22 @@ function _wcRenderSessions() {
   var st = WCUI.state || (WCUI.state = { pick: null });
   var sup = _wcSupportedChainIds();
   var items = wcListSessions().map(function (s) {
-    var p = (s.peer && s.peer.metadata) || {}, addr = wcSessionAddress(s);
+    var p = (s.peer && s.peer.metadata) || {}, evmA = wcSessionAddress(s), solA = wcSessionSolAddress(s);
+    var addr = [evmA, solA].filter(Boolean).map(_wcShort).join(' · ');
     var chains = wcSessionChains(s, sup), active = wcGetSessionChain(s), topic = _wcEsc(s.topic);
     var multi = chains.length > 1, open = multi && st.pick === s.topic;
     var net = active ? '<div class="wc-net' + (multi ? ' wc-tap' : '') + '"' + (multi ? ' onclick="WCUI.toggleChains(\'' + topic + '\')"' : '') + '>' +
       '<span class="wc-k">Network</span><span class="wc-net-r">' + _wcChainChip('eip155:' + active) +
       (multi ? '<span class="material-icons-round wc-chev">' + (open ? 'expand_less' : 'expand_more') + '</span>' : '') + '</span></div>' : '';
+    var solNet = solA ? '<div class="wc-net"><span class="wc-k">Network</span><span class="wc-net-r">' + _wcSolChip() + '</span></div>' : '';
     var picker = open ? '<div class="wc-picker">' + chains.map(function (id) {
       var nm = (typeof _getChainName === 'function') ? _getChainName(id) : ('Chain ' + id);
       return '<div class="wc-pick' + (id === active ? ' sel' : '') + '" onclick="WCUI.chooseChain(\'' + topic + '\',' + id + ')">' +
         '<div class="wc-grow"><div class="wc-v">' + _wcEsc(nm) + '</div></div>' + (id === active ? '<span class="material-icons-round">check</span>' : '') + '</div>';
     }).join('') + '</div>' : '';
     return '<div class="wc-card col"><div class="wc-srow">' + _wcDappIcon(p, 'sm') + '<div class="wc-grow"><div class="wc-v">' + _wcEsc(p.name || 'App') + '</div>' +
-      '<div class="wc-mono">' + _wcEsc(_wcHost(p.url)) + ' · ' + _wcEsc(_wcShort(addr)) + '</div></div>' +
-      '<button class="wc-mini" onclick="WCUI.disconnect(\'' + topic + '\')">Disconnect</button></div>' + net + picker + '</div>';
+      '<div class="wc-mono">' + _wcEsc(_wcHost(p.url)) + ' · ' + _wcEsc(addr) + '</div></div>' +
+      '<button class="wc-mini" onclick="WCUI.disconnect(\'' + topic + '\')">Disconnect</button></div>' + net + solNet + picker + '</div>';
   }).join('');
   _wcRender('<div class="wc-h left" style="margin:2px 0 12px">Connected apps</div>' +
     (items || '<div class="wc-empty"><span class="material-icons-round">link_off</span><div>No connected apps</div><div class="wc-sub">Scan a WalletConnect QR code from any app or website to connect.</div></div>') +

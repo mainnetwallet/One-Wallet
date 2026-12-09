@@ -24,11 +24,21 @@ jobs:
       - name: Check frontend assets
         run: python3 tools/check_assets.py
 
+      # the Solana self-tests read frontend/index.html (generated, git-ignored), so build it first
+      - name: Build frontend/index.html
+        run: python3 tools/build_html.py
+
       - name: WalletConnect self-test
         run: node tools/wc-selftest.js
 
       - name: Solana self-test
         run: node tools/sol-selftest.js
+
+      - name: Solana dApp browser self-test
+        run: node tools/sol-dapp-selftest.js
+
+      - name: Solana WalletConnect self-test
+        run: node tools/sol-wc-selftest.js
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
