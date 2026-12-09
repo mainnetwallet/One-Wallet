@@ -511,9 +511,11 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     const els = new Proxy(store, { get: (t, k) => t[k] || mk(k) });
     const cl = () => ({ _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { (f === undefined ? !this._s.has(c) : f) ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } });
     const mk = id => (store[id] = store[id] || { id, value: '', textContent: '', _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this.children.length = 0; }, style: {}, dataset: {}, children: [], placeholder: '', maxLength: 0, className: '', classList: cl(),
-      appendChild(c) { this.children.push(c); }, addEventListener(ev, fn) { this._h = fn; }, focus() {}, select() {}, setAttribute() {}, getAttribute() { return null; } });
+      appendChild(c) { this.children.push(c); }, addEventListener(ev, fn) { this._h = fn; }, focus() {}, select() {}, setAttribute(k, v) { (this._attrs = this._attrs || {})[k] = v; }, getAttribute(k) { return (this._attrs || {})[k] || null; },
+      querySelector(sel) { this._q = this._q || {}; return this._q[sel] = this._q[sel] || mk(this.id + '|' + sel); } });
     global.document = { getElementById: mk, readyState: 'complete', addEventListener() {}, createElement: () => mk('el' + Math.random()) };
     global.showToast = (m) => { toasts.push(String(m)); }; global.haptic = () => {};
+    global.loadWalletGroups = () => JSON.parse(backing.one_wallet_groups || '[]'); // the EVM store the lists read
     Object.defineProperty(global, 'navigator', { value: { clipboard: { writeText: t => { copied.push(t); return Promise.resolve(); } } }, configurable: true, writable: true });
     global.QRCode = function (el, o) { qrOpts = o; }; global.QRCode.CorrectLevel = { M: 1 };
     load('scripts/features/solana/sol-wallets-ui.js');
@@ -578,47 +580,82 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.strictEqual(U.createdLinkedSave('UI Created 3', [PHRASE, 'not a phrase'], () => 'x', () => {}), false); assert.ok(/skipped/i.test(last()));
       eq(S.getGroups().length, n); }
 
-    // lists: chip on linked EVM groups, stats, Solana-only section (names escaped)
+    // lists: chip on linked EVM groups; Solana-only groups join the EXISTING "Your groups" list and Manage modal (names escaped)
     assert.ok(/\+ SOL/.test(U.groupBadge('wg-ui-1'))); eq(U.groupBadge('wg-none'), ''); backing.one_solana_enabled = '0'; eq(U.groupBadge('wg-ui-1'), ''); delete backing.one_solana_enabled;
     els['wg-key-textarea'].value = SOL.b58.encode(solanaWeb3.Keypair.generate().secretKey); await U.saveKeys('<img src=x onerror=alert(1)>');
-    U.refresh();
-    { const c = S.counts(); eq(els['sol-stat-groups'].textContent, String(c.groups)); eq(els['sol-stat-wallets'].textContent, String(c.wallets)); eq(els['sol-wg-stats'].style.display, 'grid');
-      const only = els['sol-wg-list'].children; eq(only.length, W.unionGroups().filter(u => !u.evmId).length); eq(els['sol-wg-section'].style.display, 'flex');
-      const html = only.map(r => r.innerHTML).join(''); assert.ok(!html.includes('<img'), 'group name escaped'); assert.ok(html.includes('&lt;img')); }
+    { const sols = W.unionGroups().filter(u => !u.evmId && u.solId);
+      eq(U.extraCounts(), { groups: sols.length, wallets: sols.reduce((n, u) => n + u.solCount, 0) });
+      const list = mk('t-wg-list'); list.children.length = 0; U.appendGroupCards(list, 3); eq(list.children.length, sols.length);
+      const html = list.children.map(c => c._html).join(''); assert.ok(!html.includes('<img') && html.includes('&lt;img'), 'group name escaped'); assert.ok(html.includes('sol-chip') && html.includes('wg-gname'));
+      assert.ok(list.children.every(c => !c.dataset.gid), 'no data-gid: the EVM drag-reorder ignores these cards'); eq(list.children[0].className, 'wg-card');
+      const ml = mk('t-mgr'); ml.children.length = 0; U.appendManagerItems(ml); eq(ml.children.length, sols.length);
+      assert.ok(ml.children.map(c => c._html).join('').indexOf('<img') < 0, 'manager item: name goes through textContent');
+      backing.one_solana_enabled = '0'; eq(U.extraCounts(), { groups: 0, wallets: 0 }); const l2 = mk('t-wg-list2'); l2.children.length = 0; U.appendGroupCards(l2); eq(l2.children.length, 0); assert.ok(!U.isSolOnlyGroup(sols[0].solId)); delete backing.one_solana_enabled; }
 
-    // detail screen: addresses shown, never secrets; labels escaped; linked groups cannot be renamed / deleted here
-    { const sg = S.getGroups().find(x => x.name === 'UI Keys'); U.openDetail(sg.id);
-      eq(els['sol-wgd-title'].textContent, 'UI Keys'); eq(els['sol-wgd-list'].children.length, 2); assert.ok(els['sol-wgd-overlay'].classList.contains('open'));
+    // detail: the existing #wgd-overlay shows Solana wallets as more rows; a Solana-only group opens in the same overlay; secrets never on screen
+    { const sg = S.getGroups().find(x => x.name === 'UI Keys'), lg = S.findByLinked('wg-ui-1');
+      assert.ok(U.isSolOnlyGroup(sg.id) && !U.isSolOnlyGroup(lg.id) && !U.isSolOnlyGroup('nope') && !U.isSolOnlyGroup(''), 'linked groups are not Solana-only');
       await S.setLabel(sg.id, 0, '<script>x</script>'); await new Promise(r => setTimeout(r, 10));
-      const html = els['sol-wgd-list'].children.map(r => r.innerHTML).join('');
-      assert.ok(html.includes(kpA.publicKey.toBase58()) && !html.includes(secA) && !html.includes(secB) && !html.includes('<script>') && html.includes('&lt;script&gt;'));
-      assert.ok(!/Recovery phrase/.test(html), 'key-imported wallets have no phrase button'); eq(els['sol-wgd-rename'].style.display, 'flex');
-      U.openDetail(S.findByLinked('wg-ui-1').id); eq(els['sol-wgd-rename'].style.display, 'none'); eq(els['sol-wgd-delete'].style.display, 'none'); eq(els['sol-wgd-note'].style.display, 'block');
-      assert.ok(els['sol-wgd-list'].children.map(r => r.innerHTML).join('').includes('Recovery phrase'));
-      const n = S.getGroups().length; await U.deleteGroup(); eq(S.getGroups().length, n, 'linked group: delete refused here'); }
+      const ov = els['wgd-overlay']; U.openSolOnlyDetail(sg.id);
+      eq(els['wgd-title'].textContent, 'UI Keys'); eq(els['wgd-subtitle'].textContent, 'SOLANA WALLET GROUP'); eq(els['wgd-count-pill'].textContent, '2 WALLETS');
+      eq(els['wgd-wallet-list'].children.length, 2); assert.ok(ov.classList.contains('open')); eq(ov.style.display, 'flex'); eq(ov.dataset.solGroupId, sg.id); eq(ov.dataset.groupId, ''); eq(els['wgd-copy-phrase-btn'].style.display, 'none', 'key imports have no phrase');
+      const r0 = els['wgd-wallet-list'].children[0];
+      eq(r0.querySelector('.wgd-name').textContent, '<script>x</script>', 'label via textContent'); assert.ok(!r0._html.includes('<script>'));
+      assert.ok(r0.querySelector('.wgd-addr').textContent.startsWith(kpA.publicKey.toBase58().slice(0, 5)));
+      const all = els['wgd-wallet-list'].children.map(r => r._html + r.querySelector('.wgd-addr').textContent).join('');
+      assert.ok(!all.includes(secA) && !all.includes(secB) && /hidden/.test(all), 'the secret key is never shown, not even a prefix');
+      // linked group: rows appended below the EVM rows, numbering continues
+      const lst = mk('t-lk'); lst.children.length = 0; U.onEvmDetailOpened('wg-ui-1'); eq(ov.dataset.solGroupId, lg.id);
+      U.appendLinkedRows(lst, 'wg-ui-1', ov, 2); eq(lst.children.length, lg.count); assert.ok(/>3</.test(lst.children[0]._html), 'numbering continues after the EVM wallets'); eq(ov.dataset.solGroupId, lg.id);
+      const l3 = mk('t-lk3'); l3.children.length = 0; U.appendLinkedRows(l3, 'wg-none', ov, 0); eq(l3.children.length, 0, 'no Solana side: nothing added');
+      backing.one_solana_enabled = '0'; U.appendLinkedRows(l3, 'wg-ui-1', ov, 0); eq(l3.children.length, 0, 'flag off: nothing added'); U.onEvmDetailOpened('wg-ui-1'); eq(ov.dataset.solGroupId, '', 'flag off: no Solana group id'); delete backing.one_solana_enabled;
+      // copy-all helpers
+      eq(U.addressList(sg.id), sg.wallets.map(w => w.address)); eq(U.secretsText(sg.id), secA + '\n' + secB); eq(U.phrasesText(sg.id), ''); eq(U.phrasesText(lg.id), PHRASE + '\n' + P2, 'unique phrases of a linked group');
+      S.clearCache(); eq(U.secretsText(sg.id), null, 'locked: nothing'); eq(U.phrasesText(lg.id), null); await S.loadAsync(); }
 
-    // rename / delete of a Solana-only group go through the in-page sheet
-    { const sg = S.getGroups().find(x => x.name === 'UI Keys'); U.openDetail(sg.id);
-      let p = U.renameGroup(); els['sol-sheet-input'].value = 'Renamed Keys'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys'); eq(els['sol-wgd-title'].textContent, 'Renamed Keys');
-      p = U.renameGroup(); els['sol-sheet-input'].value = 'UI Phrase'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'name already used by a linked Solana group: refused'); assert.ok(/already exists/.test(last()));
-      p = U.renameGroup(); els['sol-sheet-input'].value = 'ui legacy'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'clash is case-insensitive'); assert.ok(/already exists/.test(last()));
-      p = U.renameGroup(); U.sheetCancel(); await p;
-      let q = U.deleteGroup(); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); U.sheetCancel(); await q; assert.ok(S.getGroup(sg.id), 'cancel keeps the group');
-      q = U.deleteGroup(); U.sheetOk(); await q; eq(S.getGroup(sg.id), null); assert.ok(!els['sol-wgd-overlay'].classList.contains('open')); }
+    // the existing copy-all buttons (wg-detail-ui.js) take the Solana side along; Solana-only phrase button; locked = refused
+    { load('scripts/features/wallet/app-main/wg-detail-ui.js');
+      const lg = S.findByLinked('wg-ui-1'), sg = S.getGroups().find(x => x.name === 'UI Keys'), ov = els['wgd-overlay'];
+      ov._wallets = [{ addr: '0xAAA', pk: '0xPK1' }]; ov._mnemonics = [PHRASE]; ov.dataset.groupId = 'wg-ui-1'; ov.dataset.solGroupId = lg.id; copied.length = 0;
+      wgdCopyAllAddresses(); eq(copied[0], ['0xAAA'].concat(lg.wallets.map(w => w.address)).join('\n'));
+      wgdCopyAllKeys(); eq(copied[1], ['0xPK1'].concat(lg.wallets.map(w => S.revealSecret(w.address))).join('\n'));
+      wgdCopyAllPhrases(); eq(copied[2], PHRASE, 'a linked group keeps copying its EVM phrases only (same phrases)');
+      ov.dataset.solGroupId = ''; wgdCopyAllKeys(); eq(copied[3], '0xPK1', 'EVM-only group: unchanged');
+      ov._wallets = []; ov._mnemonics = []; ov.dataset.groupId = ''; ov.dataset.solGroupId = sg.id;
+      wgdCopyAllKeys(); eq(copied[4], secA + '\n' + secB); wgdCopyAllAddresses(); eq(copied[5], sg.wallets.map(w => w.address).join('\n'));
+      ov.dataset.solGroupId = lg.id; wgdCopyAllPhrases(); eq(copied[6], PHRASE + '\n' + P2);
+      S.clearCache(); wgdCopyAllKeys(); eq(copied.length, 7, 'locked: no key copied'); assert.ok(/Unlock the app/.test(last())); wgdCopyAllPhrases(); eq(copied.length, 7); await S.loadAsync();
+      await new Promise(r => setTimeout(r, 5)); }
 
-    // export: confirm first, clipboard only, never on screen, nothing while locked
-    { const lg = S.findByLinked('wg-ui-1'); U.openDetail(lg.id);
-      const row = els['sol-wgd-list'].children[0], addr = lg.wallets[0].address, click = a => row._h({ target: { closest: () => ({ getAttribute: () => a }) }, stopPropagation() {} });
+    // rename / delete of a Solana-only group go through the in-page sheet (called from the existing Manage modal); linked groups refuse
+    { const sg = S.getGroups().find(x => x.name === 'UI Keys'), lg = S.findByLinked('wg-ui-1'), ov = els['wgd-overlay'];
+      let p = U.renameGroup(sg.id); els['sol-sheet-input'].value = 'Renamed Keys'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys');
+      p = U.renameGroup(sg.id); els['sol-sheet-input'].value = 'UI Phrase'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'name already used by a linked Solana group: refused'); assert.ok(/already exists/.test(last()));
+      p = U.renameGroup(sg.id); els['sol-sheet-input'].value = 'ui legacy'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'clash is case-insensitive'); assert.ok(/already exists/.test(last()));
+      p = U.renameGroup(sg.id); U.sheetCancel(); await p;
+      await U.renameGroup(lg.id); await U.deleteGroup(lg.id); assert.ok(S.getGroup(lg.id), 'linked group: renamed / deleted with its EVM group, not here');
+      let q = U.deleteGroup(sg.id); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); U.sheetCancel(); await q; assert.ok(S.getGroup(sg.id), 'cancel keeps the group');
+      U.openSolOnlyDetail(sg.id); assert.ok(ov.classList.contains('open'));
+      q = U.deleteGroup(sg.id); U.sheetOk(); await q; eq(S.getGroup(sg.id), null); assert.ok(!ov.classList.contains('open'), 'the detail overlay closes with its group'); }
+
+    // per-wallet actions on a row: rename, copy address, Solscan, secret key (confirm first, clipboard only, nothing while locked)
+    { const lg = S.findByLinked('wg-ui-1'), lst = mk('t-rows'); lst.children.length = 0; U.appendLinkedRows(lst, 'wg-ui-1', els['wgd-overlay'], 0);
+      const row = lst.children[0], addr = lg.wallets[0].address, q = sel => row.querySelector(sel), fire = sel => q(sel)._h({ stopPropagation() {} }), opened = [];
+      global.open = u => opened.push(u); copied.length = 0;
+      fire('.wgd-scan'); eq(opened, [SOL.CHAIN.explorerAddr + addr]);
+      fire('.wgd-copy-addr'); await new Promise(r => setTimeout(r, 10)); eq(copied, [addr]); assert.ok(/Address copied/.test(last()));
+      let p = (fire('.wgd-rename'), null); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); els['sol-sheet-input'].value = 'Trading'; U.sheetOk(); await new Promise(r => setTimeout(r, 10));
+      eq(S.getGroup(lg.id).wallets[0].label, 'Trading'); eq(q('.wgd-name').textContent, 'Trading', 'the row shows the new name'); assert.ok(/Wallet renamed/.test(last()));
+      fire('.wgd-rename'); els['sol-sheet-input'].value = ''; U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(q('.wgd-name').textContent, 'WALLET #1', 'empty = default name');
       copied.length = 0;
-      click('key'); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); assert.ok(!els['sol-sheet-text'].textContent.includes(S.revealSecret(addr))); U.sheetCancel(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 0, 'cancel copies nothing');
-      click('key'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied, [S.revealSecret(addr)]); assert.ok(/Secret key copied/.test(last()));
-      click('phrase'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied[1], PHRASE); assert.ok(/Recovery phrase copied/.test(last()));
-      click('copy'); await new Promise(r => setTimeout(r, 10)); eq(copied[2], addr);
-      click('qr'); eq(qrOpts.text, addr, 'QR holds the bare address'); eq(els['sol-rcv-addr'].textContent, addr); assert.ok(els['sol-receive-overlay'].classList.contains('open'));
-      U.copyReceive(); await new Promise(r => setTimeout(r, 10)); eq(copied[3], addr); U.closeReceive(); assert.ok(!els['sol-receive-overlay'].classList.contains('open'));
-      S.clearCache(); click('key'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 4, 'locked: nothing copied'); assert.ok(/Unlock/.test(last()));
+      fire('.wgd-copy-pk'); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); assert.ok(!els['sol-sheet-text'].textContent.includes(S.revealSecret(addr))); U.sheetCancel(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 0, 'cancel copies nothing');
+      fire('.wgd-copy-pk'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied, [S.revealSecret(addr)]); assert.ok(/Secret key copied/.test(last()));
+      S.clearCache(); fire('.wgd-copy-pk'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 1, 'locked: nothing copied'); assert.ok(/Unlock/.test(last()));
+      // Receive sheet (moves into the existing Receive modal in P4)
+      U.openReceive(addr, 'Main'); eq(qrOpts.text, addr, 'QR holds the bare address'); eq(els['sol-rcv-addr'].textContent, addr); assert.ok(els['sol-receive-overlay'].classList.contains('open'));
+      U.copyReceive(); await new Promise(r => setTimeout(r, 10)); eq(copied[1], addr); U.closeReceive(); assert.ok(!els['sol-receive-overlay'].classList.contains('open'));
       // no toast, DOM text or markup ever carried a secret or a phrase
-      const all = toasts.join('\n') + Object.values(els).map(e => e.textContent + e.innerHTML + e.value + e.placeholder).join('\n');
+      const all = toasts.join('\n') + Object.values(els).map(e => e.textContent + e._html + e.value + e.placeholder).join('\n');
       assert.ok(!all.includes(secA) && !all.includes(secB) && !all.includes(PHRASE) && !all.includes(P2), 'no secret reached the DOM or a toast');
       await S.loadAsync(); }
 
@@ -627,11 +664,16 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       const ed = rd(A + 'wallet-group-mnemonics-and-key-editing-part1.js');
       for (const s of ['SOL.ui.onImportOpen', 'SOL.ui.renderKeyPreview', 'SOL.ui.keyCount', 'SOL.ui.saveKeys', 'SOL.ui.phraseLinkedSave', 'SOL.ui.createdLinkedSave']) assert.ok(ed.includes(s), 'hook ' + s);
       assert.ok(/return newGroup\.id;/.test(ed), '_doSaveWalletGroup returns the group id');
-      assert.ok(rd(A + 'wg-drag-reorder-and-list.js').includes('SOL.ui.groupBadge') && rd(A + 'wg-drag-reorder-and-list.js').includes('SOL.ui.refresh'));
-      assert.ok(rd(A + 'wg-detail-ui.js').includes('SOL.ui.onEvmDetailOpened'));
+      const lst = rd(A + 'wg-drag-reorder-and-list.js');
+      for (const x of ['SOL.ui.groupBadge', 'SOL.ui.extraCounts', 'SOL.ui.appendGroupCards']) assert.ok(lst.includes(x), 'list hook ' + x);
+      const det = rd(A + 'wg-detail-ui.js');
+      for (const x of ['SOL.ui.onEvmDetailOpened', 'SOL.ui.isSolOnlyGroup', 'SOL.ui.openSolOnlyDetail', 'SOL.ui.appendLinkedRows', 'SOL.ui.addressList', 'SOL.ui.secretsText', 'SOL.ui.phrasesText']) assert.ok(det.includes(x), 'detail hook ' + x);
+      assert.ok(rd(A + 'wg-manager-modal.js').includes('SOL.ui.appendManagerItems') && rd(A + 'wg-manager-modal.js').includes('SOL.ui.extraCounts'), 'manager hooks');
+      const gen = rd('index.html'); // P3: no Solana-only list / detail screens any more
+      for (const gone of ['sol-wgd-overlay', 'sol-wg-section', 'sol-wg-stats', 'wgd-sol-btn', 'sol-stat-groups']) assert.ok(!gen.includes(gone), 'removed: ' + gone);
       for (const re of [/sol-wallets-ui\.js/g, /styles\/features\/solana\/sol-wallets\.css/g, /partials\/solana\/sol-wallet-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
-      const uiSrc = rd('scripts/features/solana/sol-wallets-ui.js'); eq((uiSrc.match(/reveal(Secret|Phrase)\(/g) || []).length, 2, 'secrets leave the store in exactly one place (export)'); }
-    await S.wipe(); OneCrypto.setSecret('one:master:test-A'); delete global.document; }
+      const uiSrc = rd('scripts/features/solana/sol-wallets-ui.js'); eq((uiSrc.match(/reveal(Secret|Phrase)\(/g) || []).length, 4, 'secrets leave the store only in the export helpers (copy one key, copy all keys, copy all phrases)'); }
+    await S.wipe(); OneCrypto.setSecret('one:master:test-A'); delete global.document; delete global.loadWalletGroups; delete global.open; }
 
   // ══ P2 Home: tokens, prices, Home list (sol-tokens.js / sol-prices.js / sol-home.js, mini DOM, mocked RPC + prices) ══
   { const S2 = SOL.store;

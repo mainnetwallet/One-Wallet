@@ -1,26 +1,4 @@
-<!-- ══════ SOLANA WALLET SCREENS: group detail, receive, confirm / rename sheet ══════ -->
-<div class="send-overlay sol-ov" id="sol-wgd-overlay" role="dialog" aria-modal="true" aria-label="Solana wallet group" style="z-index:815;">
-  <div class="send-modal" data-no-swipe="1">
-    <div class="send-header">
-      <div class="send-back-btn" onclick="SOL.ui.closeDetail()"><span class="material-icons-round" aria-hidden="true">arrow_back</span></div>
-      <div style="flex:1;min-width:0;">
-        <div class="send-header-title" id="sol-wgd-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
-        <div class="sol-sub" id="sol-wgd-sub"></div>
-      </div>
-      <div class="sol-pill" id="sol-wgd-count"></div>
-    </div>
-    <div class="send-body" style="padding:8px 16px 40px;display:flex;flex-direction:column;gap:14px;">
-      <div class="sol-acts">
-        <button type="button" class="sol-act" onclick="SOL.ui.copyAll()"><span class="material-icons-round" aria-hidden="true">content_copy</span>Copy addresses</button>
-        <button type="button" class="sol-act" id="sol-wgd-rename" onclick="SOL.ui.renameGroup()"><span class="material-icons-round" aria-hidden="true">edit</span>Rename</button>
-        <button type="button" class="sol-act danger" id="sol-wgd-delete" onclick="SOL.ui.deleteGroup()"><span class="material-icons-round" aria-hidden="true">delete</span>Delete</button>
-      </div>
-      <div class="sol-note" id="sol-wgd-note" style="display:none;">This group is linked to an EVM wallet group with the same name. Rename or delete it from the wallet group list; Solana wallets follow.</div>
-      <div id="sol-wgd-list" class="sol-wlist"></div>
-    </div>
-  </div>
-</div>
-
+<!-- ══════ SOLANA WALLET SCREENS: receive, confirm / rename sheet (group list / detail live in the existing wallet-group screens) ══════ -->
 <div class="send-overlay sol-ov" id="sol-receive-overlay" role="dialog" aria-modal="true" aria-label="Receive SOL" style="z-index:830;">
   <div class="send-modal" data-no-swipe="1">
     <div class="send-header">

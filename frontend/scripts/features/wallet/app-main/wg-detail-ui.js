@@ -1,5 +1,7 @@
 // ── Wallet Group Detail UI ──
 async function openWgDetailUI(groupId) {
+  // Solana-only group (key import): same overlay, Solana rows only
+  try { if (window.SOL && SOL.ui && SOL.ui.isSolOnlyGroup && SOL.ui.isSolOnlyGroup(groupId)) { SOL.ui.openSolOnlyDetail(groupId); return; } } catch (_) {}
   const groups = loadWalletGroups();
   const g = groups.find(g => g.id === groupId);
   if (!g) return;
@@ -118,11 +120,13 @@ async function openWgDetailUI(groupId) {
     });
     list.appendChild(row);
   });
+  // Linked Solana wallets of this group: more rows in the same list
+  try { if (window.SOL && SOL.ui && SOL.ui.appendLinkedRows) SOL.ui.appendLinkedRows(list, groupId, overlay, wallets.length); } catch (_) {}
 }
 
 function closeWgDetailUI() {
   const overlay = document.getElementById('wgd-overlay');
-  if (overlay) { overlay.style.display = 'none'; overlay.classList.remove('open'); overlay._wallets = null; overlay._mnemonics = null; }
+  if (overlay) { overlay.style.display = 'none'; overlay.classList.remove('open'); overlay._wallets = null; overlay._mnemonics = null; overlay.dataset.solGroupId = ''; }
   const phraseBtn = document.getElementById('wgd-copy-phrase-btn');
   if (phraseBtn) phraseBtn.style.display = 'none';
   // ── Return to Wallet Groups Manager ──
@@ -132,18 +136,27 @@ function closeWgDetailUI() {
 function wgdCopyAllAddresses() {
   const overlay = document.getElementById('wgd-overlay');
   if (!overlay || !overlay._wallets) return;
-  const text = overlay._wallets.map(w => w.addr).filter(Boolean).join('\n');
+  const sid = overlay.dataset.solGroupId;
+  const solAddrs = (sid && window.SOL && SOL.ui && SOL.ui.addressList) ? SOL.ui.addressList(sid) : [];
+  const text = overlay._wallets.map(w => w.addr).filter(Boolean).concat(solAddrs).join('\n');
   navigator.clipboard?.writeText(text).catch(() => {});
-  showToast && showToast('All addresses copied (' + overlay._wallets.length + ')', 'content_copy');
+  showToast && showToast('All addresses copied (' + (overlay._wallets.length + solAddrs.length) + ')', 'content_copy');
   haptic && haptic();
 }
 
 function wgdCopyAllKeys() {
   const overlay = document.getElementById('wgd-overlay');
   if (!overlay || !overlay._wallets) return;
-  const text = overlay._wallets.map(w => w.pk).join('\n');
+  const sid = overlay.dataset.solGroupId;
+  // Solana secret keys (base58) join the list only while the app is unlocked; the clipboard is the only place they go
+  let solKeys = '';
+  if (sid && window.SOL && SOL.ui && SOL.ui.secretsText) {
+    solKeys = SOL.ui.secretsText(sid);
+    if (solKeys === null) { showToast && showToast('Unlock the app to export Solana keys', 'error'); return; }
+  }
+  const text = overlay._wallets.map(w => w.pk).concat(solKeys ? solKeys.split('\n') : []).join('\n');
   navigator.clipboard?.writeText(text).catch(() => {});
-  showToast && showToast('All private keys copied (' + overlay._wallets.length + ')', 'vpn_key');
+  showToast && showToast('All private keys copied (' + (overlay._wallets.length + (solKeys ? solKeys.split('\n').length : 0)) + ')', 'vpn_key');
   haptic && haptic();
 }
 
@@ -151,6 +164,17 @@ function wgdCopyAllPhrases() {
   const overlay = document.getElementById('wgd-overlay');
   if (!overlay || !overlay._mnemonics) return;
   const phrases = overlay._mnemonics.filter(m => m && m.trim().length > 0);
+  // Solana-only groups keep their phrases in the Solana store (copied only while unlocked)
+  if (!phrases.length && overlay.dataset.solGroupId && window.SOL && SOL.ui && SOL.ui.phrasesText && !overlay.dataset.groupId) {
+    const solText = SOL.ui.phrasesText(overlay.dataset.solGroupId);
+    if (solText === null) { showToast && showToast('Unlock the app to export', 'error'); return; }
+    if (solText) {
+      navigator.clipboard?.writeText(solText).catch(() => {});
+      showToast && showToast('All phrases copied (' + solText.split('\n').length + ')', 'menu_book');
+      haptic && haptic();
+      return;
+    }
+  }
   if (!phrases.length) { showToast && showToast('No phrases stored in this group', 'error'); return; }
   navigator.clipboard?.writeText(phrases.join('\n')).catch(() => {});
   showToast && showToast('All phrases copied (' + phrases.length + ')', 'menu_book');

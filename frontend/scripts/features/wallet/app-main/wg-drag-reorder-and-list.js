@@ -154,8 +154,11 @@ function renderWalletGroupsList() {
   const list = document.getElementById('wg-list');
   const totalBadge = document.getElementById('wg-total-badge');
   const groups = loadWalletGroups();
-  const n = groups.length;
-  const totalWallets = groups.reduce((sum, g) => sum + ((g && g.keys && g.keys.length) || 0), 0);
+  // Solana-only groups (key imports) count as groups in this same list
+  let _solX = { groups: 0, wallets: 0 };
+  try { if (window.SOL && SOL.ui && SOL.ui.extraCounts) _solX = SOL.ui.extraCounts(); } catch (_) {}
+  const n = groups.length + _solX.groups;
+  const totalWallets = groups.reduce((sum, g) => sum + ((g && g.keys && g.keys.length) || 0), 0) + _solX.wallets;
 
   if (totalBadge) totalBadge.textContent = n + ' GROUP' + (n !== 1 ? 'S' : '');
   if (typeof refreshSettingsStatus === 'function') refreshSettingsStatus();
@@ -167,7 +170,6 @@ function renderWalletGroupsList() {
 
   // Update Manage button — enabled only when at least one group is selected
   _updateWgManageBtn();
-  try { if (window.SOL && SOL.ui && SOL.ui.refresh) SOL.ui.refresh(); } catch (_) {}
 
   if (!list) return;
   list.innerHTML = '';
@@ -233,4 +235,5 @@ function renderWalletGroupsList() {
 
     list.appendChild(card);
   });
+  try { if (window.SOL && SOL.ui && SOL.ui.appendGroupCards) SOL.ui.appendGroupCards(list, groups.length); } catch (_) {}
 }

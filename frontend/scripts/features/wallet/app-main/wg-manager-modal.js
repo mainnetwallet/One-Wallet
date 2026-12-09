@@ -15,10 +15,12 @@ function renderWgManagerList() {
   const empty = document.getElementById('wgm-empty');
   const badge = document.getElementById('wgm-count-badge');
   const groups = loadWalletGroups();
+  let _solX = 0;
+  try { if (window.SOL && SOL.ui && SOL.ui.extraCounts) _solX = SOL.ui.extraCounts().groups; } catch (_) {}
 
-  if (badge) badge.textContent = groups.length + ' GROUP' + (groups.length !== 1 ? 'S' : '');
+  if (badge) badge.textContent = (groups.length + _solX) + ' GROUP' + ((groups.length + _solX) !== 1 ? 'S' : '');
 
-  if (groups.length === 0) {
+  if (groups.length === 0 && _solX === 0) {
     if (list) list.style.display = 'none';
     if (empty) empty.style.display = 'block';
     return;
@@ -67,6 +69,8 @@ function renderWgManagerList() {
     `;
     list.appendChild(item);
   });
+  // Solana-only groups (key imports): rename / delete here, like the other groups
+  try { if (window.SOL && SOL.ui && SOL.ui.appendManagerItems) SOL.ui.appendManagerItems(list); } catch (_) {}
 }
 
 function wgmRename(id) {

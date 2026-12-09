@@ -8,7 +8,7 @@ and the phase is pushed; `partial` means the safe part is pushed and the gap is 
 |---|---|---|---|
 | P1 Chain-list foundation | done | see `git log` | `shared/chain-pickers.js` (`getPickerChains`, `getChainInfo`, `isFamilyChain`, `familyOf`), `ChainFamilies.isFamilyChain/familyOf`, `docs/solana-chain-sites.md` (77 sites: A 14, B 36, C 27), self-test cases in `tools/sol-selftest.js` |
 | P2 Home and balances through the existing list | partial | see `git log` | Home chain picker = `getPickerChains()` (special Solana row gone, token count / subtitle come from the family adapter: `SOL.family.home`, `chain.sub`); pill + boot use `getChainInfo()`; **All Networks now lists Solana cards below the EVM cards in the same `#token-list`, same total (`_recalcPortfolioTotal`), same chain badge, Home search filters them (`data-search`)**, Solana side follows the Home group's linked Solana group (`followEvmGroup`); hooks: `loadTokens` -> `SOL.home.afterLoad`, `silentPriceRefresh`, `_applyCardOrder`, EVM cleanup guard. Tests in `tools/sol-selftest.js` |
-| P3 Wallet screens merged into the existing ones | todo | | |
+| P3 Wallet screens merged into the existing ones | partial | see `git log` | Group list / detail / Manage modal: Solana-only groups are `wg-card`s in `#wg-list` and items in `#wgm-list` (`SOL.ui.appendGroupCards/appendManagerItems/extraCounts`), they open the existing `#wgd-overlay` (`SOL.ui.openSolOnlyDetail`), linked Solana wallets are extra rows under the EVM rows (`SOL.ui.appendLinkedRows`), Copy all addresses / keys / phrases include the Solana side (`SOL.ui.addressList/secretsText/phrasesText`, `overlay.dataset.solGroupId`); removed `sol-wgd-overlay`, `sol-wg-section`, `sol-wg-stats`, `wgd-sol-btn`. Wallet drawers (Home/Swap/Browser/Send/Bridge/Transfer): **not merged yet**, see open items |
 | P4 Receive and address lists | todo | | |
 | P5 Send, part 1 (SOL) | todo | | |
 | P6 Send, part 2 (SPL, QR, extras) | todo | | |
@@ -23,11 +23,15 @@ and the phase is pushed; `partial` means the safe part is pushed and the gap is 
 | P15 Cleanup, docs, final checks, ready PR | todo | | |
 
 ## Decisions made without asking
+- P3: the generic confirm / rename sheet (`sol-sheet-overlay`) stays: it is a small shared sheet, not a Solana page, and keeps the PR #12 rule that a secret key is copied only after an explicit confirmation (the EVM rows copy a key without asking; Solana rows never show any part of the key and ask first). The Receive sheet stays until P4.
+- P3: copy-all-keys for a linked group appends the Solana base58 secret keys after the EVM keys; copy-all-phrases for a linked group copies only the EVM phrases (a phrase import stores the same phrase on both sides). A Solana-only group copies its own phrases from the Solana store.
+- P3: Solana-only groups have no key editing (Edit / Add keys) in the Manage modal; only Rename and Delete.
 - P1: the brief says 85 `getAllChains()` call sites; the real count on `main` is 77 code sites (comments, the definition, `sol-core.js` and the new helper file excluded). The table in `docs/solana-chain-sites.md` lists all 77 plus 3 direct `BUILTIN_CHAINS` readers.
 - P1: `getChainInfo()` keeps the old strict `===` match for EVM ids (a numeric string id still returns `null`, exactly like the old `getAllChains().find(...)`); only registered family chains also match numeric strings.
 - P1: family rows are inserted after the last built-in EVM chain and before custom chains (same position the old Home Solana row had).
 
 ## Open items carried forward
+- P3 -> P5/P7/P9/P12: the WDU wallet drawers (`WDU.renderList`, group/key based) still list EVM groups only. Each flow that gets a Solana branch adds the Solana wallets to its own drawer (Send P5, Swap P7, Bridge P9, in-app browser P12); the Home pill keeps `sol-home-head` + `sol-wpick-overlay` until a Home drawer section exists (P5 builds a shared `SOL.ui.appendDrawerSection(container, opts)` helper and Home switches to it).
 - P2 -> P3: the Solana pill still shows the `.sol-home-head` strip (wallet name, copy, receive) and opens the `sol-wpick-overlay` wallet picker; both go away when the existing Home wallet drawer lists linked Solana wallets (P3), then `SOL.home.openPicker/renderPicker` and `sol-home-overlays.html` (wallet part) are deleted.
 - P2 -> P11: the Solana pill's MANAGE button still opens `sol-tm-overlay` (add / remove a mint); it moves into the existing token manager (P11), then the overlay and `SOL.home.openManage/addFromInput` are deleted.
 - P2 -> P7/P8: Solana cards are built by `SOL.home` with the same DOM and CSS classes as `renderTokenCard` (not by calling it: that function is bound to EVM token objects, `showTokenSwapSheet(t)` and the EVM delete sheet). Tapping a Solana card does nothing yet; the existing token swap sheet gets a family branch in P7.
