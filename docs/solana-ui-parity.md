@@ -32,7 +32,7 @@ To resume in a new chat: read this file and `git log`, take the first unchecked 
 ## Tasks
 
 - [x] T0  This file, branch, PR.
-- [ ] T1  Send: token sheet, recipient sheet, from-wallet picker and confirm sheet use the EVM ones; fee row looks like the EVM fee row (four Solana tiers inside); same success overlay.
+- [x] T1  Send: token sheet, recipient sheet, from-wallet picker and confirm sheet use the EVM ones; fee row looks like the EVM fee row (four Solana tiers inside); same success overlay.
 - [ ] T2  Swap: Solana swap uses the EVM swap page layout (FROM/TO boxes, header chain + wallet buttons, History, settings, token picker, confirm modal, tx-progress, success overlay). Engine stays `SOL.swap`.
 - [ ] T3  Bridge: same for Bridge (EVM bridge layout, route card, "all routes" sheet, confirm, success overlay). Engine stays `SOL.bridge`.
 - [ ] T4  Wallet pickers + Receive: Solana wallet / group picker and Receive sheet use the EVM wallet drawer and receive-modal designs.
@@ -44,3 +44,4 @@ To resume in a new chat: read this file and `git log`, take the first unchecked 
 ## Notes per finished task
 
 - T0: progress file created, PR opened.
+- T1: Solana Send page now uses the EVM pieces. Token sheet = EVM `send-sheet` / `sw-tp-*` rows (search, Paste, chip row, highest value first, swipe-to-close). FROM / TO pickers = the EVM right-hand drawers filled by the shared `WDU.renderList` (new optional `addrOf`); Solana recents sit above the groups. Confirm sheet = the EVM `#send-confirm-sheet` (new `showSendConfirmShell()` + `window.SendConfirmOwner` guard + `#csheet-extra` slot for rent / total / notes / status). Fee row = EVM `send-fee-row` with the four speeds as `send-gas-pill` chips. Success overlay was already `_sndSsoOpen`. Android Back closes Solana drawer / sheet / page in order. Assumption: wallet USD values in the drawers are off for Solana (`values:false`) until a Solana balance source feeds WUV.

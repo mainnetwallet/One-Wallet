@@ -1,6 +1,38 @@
 
+// ── Confirm bottom sheet shell (shared by every chain family) ──
+// Resets the confirm button, hides the optional extra block (#csheet-extra) and slides the sheet in. EVM calls it with
+// no argument (button runs confirmAndSend). A non-EVM family fills the csheet-* fields itself, then calls
+// showSendConfirmShell(onConfirm) and may set window.SendConfirmOwner = { canClose(), onClose() } so Back / swipe /
+// the Cancel button cannot close the sheet while its send is running.
+function showSendConfirmShell(onConfirm) {
+  const overlay = document.getElementById('send-confirm-overlay');
+  const sheet   = document.getElementById('send-confirm-sheet');
+  const extra   = document.getElementById('csheet-extra');
+  if (extra && !(window.SendConfirmOwner)) extra.style.display = 'none';
+
+  // ── Always reset confirm btn to original state on open ──
+  const _cBtnReset = document.getElementById('confirm-send-btn');
+  if (_cBtnReset) {
+    _cBtnReset.style.cssText = '';   // look comes from .csheet-confirm-btn
+    _cBtnReset.disabled = false;
+    _cBtnReset.innerHTML = '<span class="material-icons-round" style="font-size:18px;">send</span> Confirm and send';
+    _cBtnReset.onclick = onConfirm || confirmAndSend;
+  }
+  if (overlay) {
+    overlay.style.display = '';
+    overlay.style.pointerEvents = 'auto';
+    overlay.style.background    = 'rgba(0,0,0,0.6)';
+    overlay.style.backdropFilter = 'blur(4px)';
+    overlay.style.webkitBackdropFilter = 'blur(4px)';
+  }
+  if (sheet) sheet.style.transform = 'translateY(0%)';
+  haptic && haptic();
+}
+
 // ── Open Confirm Bottom Sheet ──
 async function openSendConfirmSheet() {
+  window.SendConfirmOwner = null;   // this is the EVM sheet
+  { const _x = document.getElementById('csheet-extra'); if (_x) _x.style.display = 'none'; }
   const to  = document.getElementById('send-to')?.value.trim();
   const _amtEl2 = document.getElementById('send-amount');
   let   amt = (_amtEl2?.dataset?.fullVal?.trim()) || (_amtEl2?.value?.trim()) || '';
@@ -52,26 +84,7 @@ async function openSendConfirmSheet() {
   if (gasEl) gasEl.textContent = 'Estimating…';
 
   // Open sheet first so the user sees it immediately
-  const overlay = document.getElementById('send-confirm-overlay');
-  const sheet   = document.getElementById('send-confirm-sheet');
-
-  // ── Always reset confirm btn to original state on open ──
-  const _cBtnReset = document.getElementById('confirm-send-btn');
-  if (_cBtnReset) {
-    _cBtnReset.style.cssText = '';   // look comes from .csheet-confirm-btn
-    _cBtnReset.disabled = false;
-    _cBtnReset.innerHTML = '<span class="material-icons-round" style="font-size:18px;">send</span> Confirm and send';
-    _cBtnReset.onclick = confirmAndSend;
-  }
-  if (overlay) {
-    overlay.style.display = '';
-    overlay.style.pointerEvents = 'auto';
-    overlay.style.background    = 'rgba(0,0,0,0.6)';
-    overlay.style.backdropFilter = 'blur(4px)';
-    overlay.style.webkitBackdropFilter = 'blur(4px)';
-  }
-  if (sheet) sheet.style.transform = 'translateY(0%)';
-  haptic && haptic();
+  showSendConfirmShell();
 
   // ── Check delegation (Base only) — if sponsored skip gas estimation entirely ──
   if (sendSelectedChainId === 8453 && sendWallet) {
@@ -227,6 +240,12 @@ async function openSendConfirmSheet() {
   }
 }
 function closeSendConfirmSheet() {
+  const _own = window.SendConfirmOwner;
+  if (_own) {
+    if (typeof _own.canClose === 'function' && !_own.canClose()) return;   // a send is running
+    window.SendConfirmOwner = null;
+    if (typeof _own.onClose === 'function') { try { _own.onClose(); } catch (_) {} }
+  }
   const overlay = document.getElementById('send-confirm-overlay');
   const sheet = document.getElementById('send-confirm-sheet');
   if (overlay) {

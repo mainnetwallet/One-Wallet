@@ -1,4 +1,9 @@
-/* Solana Send (P3): fee tiers, hints, notes, confirm sheet. Reuses the EVM send page classes; theme variables only. */
+/* Solana Send: the page, token sheet, wallet drawers and confirm sheet are the EVM ones (send-*, sw-tp-*, wdu-*, csheet-*).
+   Only the four fee speeds, hints and notes below are Solana-specific. Theme variables only. */
+.sol-fee-row { flex-wrap: wrap; gap: 8px; }
+.sol-fee-tiers { display: flex; gap: 6px; margin-left: auto; }
+.sol-fee-tiers .send-gas-pill { padding: 0 11px; height: 30px; color: var(--text-secondary); font-size: 12px; }
+.sol-fee-tiers .send-gas-pill.on { color: #a5a8ff; border-color: rgba(99, 102, 241, 0.55); background: rgba(99, 102, 241, 0.16); }
 .sol-tiers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sol-tier { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 4px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-raised); color: var(--text-primary); cursor: pointer; font-family: var(--font-ui); min-width: 0; }
 .sol-tier.on { border-color: rgba(153, 69, 255, 0.6); background: rgba(153, 69, 255, 0.12); }

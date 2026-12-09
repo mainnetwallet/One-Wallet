@@ -190,6 +190,19 @@
   }
   .csheet-confirm-btn:active { transform: scale(0.98); }
   .csheet-confirm-btn:disabled { opacity: 0.7; cursor: not-allowed; }
+  /* Optional extra block of the confirm sheet (#csheet-extra): filled by a non-EVM family, hidden for EVM */
+  .csheet-xbox { background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: 18px; padding: 2px 16px; }
+  .csheet-xbox:empty { display: none; }
+  .csheet-xrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+  .csheet-xrow + .csheet-xrow { border-top: 1px solid var(--border-subtle); }
+  .csheet-xrow > span:first-child { font-size: 13px; color: var(--text-muted); }
+  .csheet-xrow > span:last-child { font-family: var(--font-ui); font-size: 14px; color: var(--text-primary); text-align: right; min-width: 0; }
+  .csheet-xnotes { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .csheet-xnotes:empty { display: none; }
+  .csheet-xstatus { margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--text-secondary); text-align: center; }
+  .csheet-xstatus:empty { display: none; }
+  .csheet-xstatus.error { color: var(--accent-red); }
+  .csheet-xlink { display: block; margin-top: 8px; text-align: center; font-size: 13px; color: #a5a8ff; text-decoration: underline; }
 
   /* Send button */
   .send-btn {
@@ -284,9 +297,9 @@
     width: 34px; height: 34px; border-radius: 50%; border: none; font-size: 14px;
     background: rgba(99,102,241,0.22); color: #c7c9ff;
   }
-  #send-sel-wallet-item .send-key-addr { font-family: var(--font-ui); font-size: 15px; font-weight: 500; }
-  #send-sel-wallet-item .send-key-addr-full { white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
-  #send-sel-wallet-item .send-key-check .material-icons-round { opacity: 1; color: var(--text-secondary); font-size: 20px; }
+  #send-sel-wallet-item .send-key-addr, #sol-send-from .send-key-addr { font-family: var(--font-ui); font-size: 15px; font-weight: 500; }
+  #send-sel-wallet-item .send-key-addr-full, #sol-send-from .send-key-addr-full { white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
+  #send-sel-wallet-item .send-key-check .material-icons-round, #sol-send-from .send-key-check .material-icons-round { opacity: 1; color: var(--text-secondary); font-size: 20px; }
 
   /* Select token sheet */
   .send-sheet-backdrop {
@@ -315,7 +328,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   .send-sheet-chip.on { background: rgba(99,102,241,0.28); color: #c9cbff; }
-  #send-sheet-list { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
+  #send-sheet-list, #sol-send-sheet-list { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
 
 
   /* ══════════════ RECEIVE SCREEN ══════════════ */

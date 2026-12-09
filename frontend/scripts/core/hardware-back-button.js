@@ -90,6 +90,7 @@
     { id: 'br-chain-overlay',         close: () => typeof brCloseChainPicker     === 'function' && brCloseChainPicker()     },
     { id: 'br-token-overlay',         close: () => typeof brCloseTokenPicker     === 'function' && brCloseTokenPicker()     },
     { id: 'br-wallet-panel-overlay',  close: () => typeof brCloseWalletPanel     === 'function' && brCloseWalletPanel()     },
+    { id: 'sol-send-overlay',           close: () => window.SOL && SOL.send && typeof SOL.send.back === 'function' && SOL.send.back() },   // Solana Send page + its token sheet / wallet drawers
     { id: 'send-from-wg-overlay',     close: () => typeof closeSendFromWgPicker  === 'function' && closeSendFromWgPicker()   },
     { id: 'send-to-wg-overlay',       close: () => typeof closeSendToWgPicker    === 'function' && closeSendToWgPicker()     },
     { id: 'hcp-overlay',              close: () => typeof closeHomeChainPicker   === 'function' && closeHomeChainPicker()    },

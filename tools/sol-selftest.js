@@ -957,6 +957,13 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms));
       const toastsS = []; global.showToast = m => { toastsS.push(String(m)); }; global.haptic = () => {};
       const hist = [], sso = []; global.saveTxToHistory = e => { hist.push(e); }; global._sndSsoOpen = o => { sso.push(o); };
+      // the shared EVM confirm shell + its owner hook (real code: send-flow-pickers-and-confirm-part3.js), and the WDU wallet list
+      const shell = { open: false, onConfirm: null };
+      global.showSendConfirmShell = f => { shell.open = true; shell.onConfirm = f; };
+      global.closeSendConfirmSheet = () => { const o = global.SendConfirmOwner; if (o) { if (o.canClose && !o.canClose()) return; global.SendConfirmOwner = null; if (o.onClose) o.onClose(); } shell.open = false; };
+      global.WDU = { esc: v => String(v), renderList: (c, o) => { c._opts = o; } };
+      { const p3 = fs.readFileSync(path.join(root, 'scripts/features/wallet/app-main/send-flow-pickers-and-confirm-part3.js'), 'utf8');
+        assert.ok(/function showSendConfirmShell\(/.test(p3) && /window\.SendConfirmOwner/.test(p3) && /canClose/.test(p3), 'EVM confirm shell + owner hook exist'); }
       load('scripts/features/solana/sol-send.js'); const SD = SOL.send; assert.ok(SD && SD.open);
       const acct3 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
       const USDC = SOL.MINTS.usdc; let held = [];
@@ -973,14 +980,14 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       // open: balance, token pill, fee tiers, button state
       eq(SD.open(), true); assert.ok($$('sol-send-overlay').classList.contains('open')); await wait(80);
       eq(txt('sol-send-bal'), 'Balance 5 SOL'); eq(txt('sol-send-pill-sym'), 'SOL'); eq(txt('sol-send-from-addr'), FROM); assert.ok(/TxGroup/.test(txt('sol-send-from-name')));
-      eq(txt('sol-send-btn-label'), 'Enter an amount'); eq($$('sol-send-btn').disabled, true); eq($$('sol-send-tiers').all('sol-tier').length, 4);
+      eq(txt('sol-send-btn-label'), 'Enter an amount'); eq($$('sol-send-btn').disabled, true); eq($$('sol-send-tiers').all('send-gas-pill').length, 4);
       SD.onAmount({ value: '0,5' }); eq(txt('sol-send-btn-label'), 'Enter a recipient');
       SD.onTo('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'); eq(txt('sol-send-btn-label'), 'Invalid address'); assert.ok(/Ethereum-style/.test(txt('sol-send-to-hint'))); assert.ok($$('sol-send-to-hint').className.includes('err'));
       SD.onTo('1'.repeat(40)); assert.ok(/Not a valid Solana address/.test(txt('sol-send-to-hint')));
       SD.onTo(TO); eq(txt('sol-send-to-hint'), ''); eq(txt('sol-send-btn-label'), 'Checking…'); eq($$('sol-send-btn').disabled, true);
       await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Review'); eq($$('sol-send-btn').disabled, false); assert.ok(/≈ \$75\.00/.test(txt('sol-send-usd')), txt('sol-send-usd'));
-      { const tiers = $$('sol-send-tiers').all('sol-tier'); eq(tiers.map(t => t.children[0].textContent), ['Slow', 'Standard', 'Fast', 'Turbo']); eq(tiers[0].children[1].textContent, '0.000005'); eq(tiers.filter(t => t.className.includes(' on')).length, 1); assert.ok(tiers[1].className.includes(' on'), 'standard is the default');
-        tiers[3].onclick(); assert.ok($$('sol-send-tiers').all('sol-tier')[3].className.includes(' on')); eq(backing.one_sol_fee_tier_v1, 'turbo', 'tier choice is remembered'); $$('sol-send-tiers').all('sol-tier')[1].onclick(); }
+      { const tiers = $$('sol-send-tiers').all('send-gas-pill'); eq(tiers.map(t => t.textContent), ['Slow', 'Standard', 'Fast', 'Turbo']); assert.ok(/0\.000005 SOL/.test(tiers[0].title)); eq(tiers.filter(t => t.className.includes(' on')).length, 1); assert.ok(tiers[1].className.includes(' on'), 'standard is the default'); eq(tiers[1].attrs['aria-pressed'], 'true');
+        tiers[3].onclick(); assert.ok($$('sol-send-tiers').all('send-gas-pill')[3].className.includes(' on')); eq(backing.one_sol_fee_tier_v1, 'turbo', 'tier choice is remembered'); $$('sol-send-tiers').all('send-gas-pill')[1].onclick(); }
       // validation messages
       SD.onAmount({ value: '999' }); eq(txt('sol-send-btn-label'), 'Not enough SOL'); SD.onAmount({ value: '0.0000000001' }); eq(txt('sol-send-btn-label'), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('sol-send-status')));
       { const o = { value: 'a1b.2.3' }; SD.onAmount(o); eq(o.value, '1.23', 'letters and extra dots are stripped'); }
@@ -990,12 +997,12 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       SD.onAmount({ value: '0.5' }); await wait(PLAN_WAIT);
 
       // review -> confirm sheet
-      SD.review(); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq(txt('sol-cf-amount'), '0.5 SOL'); eq(txt('sol-cf-to'), TO); eq(txt('sol-cf-from'), FROM); assert.ok(/Standard/.test(txt('sol-cf-fee')));
-      assert.ok(/haven.t sent to this address before/.test(txt('sol-cf-warn'))); eq($$('sol-cf-rent-row').style.display, 'none');
-      eq(txt('sol-cf-total'), SOL.formatUnits(500000000n + X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 500000000n }), 'standard').totalLamports, 9) + ' SOL'); // same fee model
+      SD.review(); assert.ok(shell.open); eq(shell.onConfirm, SD.confirm); eq(txt('csheet-amount'), '0.5'); eq(txt('csheet-token-sym'), 'SOL'); eq(txt('csheet-to'), TO.slice(0, 10) + '…' + TO.slice(-8)); eq(txt('csheet-from'), FROM.slice(0, 8) + '…' + FROM.slice(-6)); eq(txt('csheet-network'), 'Solana'); assert.ok(/Standard/.test(txt('csheet-gas')));
+      eq($$('csheet-extra').style.display, ''); assert.ok(/haven.t sent to this address before/.test(txt('csheet-xnotes')));
+      { const xr = $$('csheet-xrows').all('csheet-xrow'); eq(xr.length, 1, 'no rent row for a SOL transfer'); eq(xr[0].children[1].textContent, SOL.formatUnits(500000000n + X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 500000000n }), 'standard').totalLamports, 9) + ' SOL'); } // same fee model
       // success path: history, recents, success overlay, everything closed
       chain.statuses = [{ confirmationStatus: 'confirmed', slot: 31337, err: null }]; chain.sent = [];
-      await SD.confirm(); eq(chain.sent.length >= 1, true); eq(SD.isOpen(), false); assert.ok(!$$('sol-send-overlay').classList.contains('open') && !$$('sol-send-confirm-overlay').classList.contains('open'));
+      await SD.confirm(); eq(chain.sent.length >= 1, true); eq(SD.isOpen(), false); assert.ok(!$$('sol-send-overlay').classList.contains('open') && !shell.open && !global.SendConfirmOwner);
       eq(sso.length, 1); eq([sso[0].failed, sso[0].sym, sso[0].amt, sso[0].chainName, sso[0].explorerBase, sso[0].toAddr, sso[0].block], [false, 'SOL', '0.5', 'Solana', 'https://solscan.io/tx/', TO, 31337]); assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash), 'base58 signature');
       eq([hist[0].type, hist[0].chainId, hist[0].hash, hist[0].wallet, hist[0].fromToken, hist[0].failed], ['send', SOL.CHAIN_ID, sso[0].hash, FROM, 'SOL', false]); assert.ok(/^0\.5 SOL → /.test(hist[0].pair));
       eq(JSON.parse(backing.one_sol_recent_v1), [TO], 'recipient remembered (public address only)');
@@ -1006,29 +1013,40 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       eq(sso.length, 2); eq(sso[1].failed, true); assert.ok(/Not enough SOL/.test(sso[1].failMsg)); eq(hist[1].failed, true);
       // expired blockhash: nothing sent, sheet stays so the person can retry
       SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); chain.height = 100; chain.bh = { blockhash: chain.bh.blockhash, lastValidBlockHeight: 102 }; chain.statuses = [];
-      await SD.confirm(); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq(txt('sol-cf-btn-label'), 'Try again'); assert.ok(/nothing was sent/.test(txt('sol-cf-status'))); eq($$('sol-cf-btn').disabled, false); eq(sso.length, 2);
+      await SD.confirm(); assert.ok(shell.open); assert.ok(/Try again/.test(txt('confirm-send-btn'))); assert.ok(/nothing was sent/.test(txt('csheet-xstatus'))); eq($$('confirm-send-btn').disabled, false); eq(sso.length, 2);
       // unknown outcome: link to the explorer, and a second tap only closes (never double-sends)
-      X.configure({ timeoutMs: 0 }); chain.bh.lastValidBlockHeight = 10000; chain.sent = []; await SD.confirm(); X.configure({ timeoutMs: 60000 }); assert.ok(/Check Solscan/.test(txt('sol-cf-status'))); assert.ok($$('sol-cf-link').href.startsWith('https://solscan.io/tx/')); const sentN = chain.sent.length;
+      X.configure({ timeoutMs: 0 }); chain.bh.lastValidBlockHeight = 10000; chain.sent = []; await SD.confirm(); X.configure({ timeoutMs: 60000 }); assert.ok(/Check Solscan/.test(txt('csheet-xstatus'))); assert.ok($$('csheet-xlink').href.startsWith('https://solscan.io/tx/')); assert.ok(/Close/.test(txt('confirm-send-btn'))); const sentN = chain.sent.length;
       await SD.confirm(); eq(SD.isOpen(), false); eq(chain.sent.length, sentN, 'no second broadcast');
+      // while a send runs, Back / swipe / Cancel cannot close the shared sheet (owner hook)
+      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); { const ow = global.SendConfirmOwner; assert.ok(ow && typeof ow.canClose === 'function'); eq(ow.canClose(), true); const pend = SD.confirm(); eq(global.SendConfirmOwner.canClose(), false); global.closeSendConfirmSheet(); assert.ok(shell.open, 'sheet stays while sending'); await pend; } if (SD.isOpen()) SD.close();
       // locked wallet while sending reports an error and keeps the sheet
-      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SD.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sol-cf-status'))); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq($$('sol-cf-btn').disabled, false); SD.close();
+      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SD.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('csheet-xstatus'))); assert.ok(shell.open); eq($$('confirm-send-btn').disabled, false); SD.close(); assert.ok(!shell.open);
       // closing is refused while a send runs; a lock event closes an idle page
       SD.open(); await wait(50); assert.ok(SD.isOpen()); SOL.emit('store:locked'); eq(SD.isOpen(), false);
 
       // tokens: pick USDC (no token account at the recipient yet -> rent notice), unknown extension warnings flow through
       held = [acct3(USDC, '2500000', 6)]; chain.mints[USDC] = mintAcct(TOK, 6); chain.tokenAccounts = [tokAcct(X.ataAddress(FROM, USDC, TOK), TOK, 2500000)]; chain.bh.lastValidBlockHeight = 10000;
-      SD.open({ to: TO }); await wait(80); SD.openTokens(); { const rows = $$('sol-send-token-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/USDC/.test(rows[1].textContent) && /2\.5 USDC/.test(rows[1].textContent)); rows[1].onclick(); }
+      SD.open({ to: TO }); await wait(80); SD.openTokens(); assert.ok($$('sol-send-token-sheet').classList.contains('open') && $$('sol-send-sheet-backdrop').classList.contains('open')); { const rows = $$('sol-send-sheet-list').all('sw-tp-row'); eq(rows.length, 2); assert.ok(/SOL/.test(rows[0].textContent) && /USDC/.test(rows[1].textContent) && /2\.5/.test(rows[1].textContent)); eq($$('sol-send-sheet-chains').all('send-sheet-chip').length, 1);
+        SD.tokenFilter('usd'); eq($$('sol-send-sheet-list').all('sw-tp-row').length, 1); SD.tokenFilter('zzz'); eq($$('sol-send-sheet-list').all('sw-tp-empty').length, 1); SD.tokenFilter(''); $$('sol-send-sheet-list').all('sw-tp-row')[1].onclick(); assert.ok(!$$('sol-send-token-sheet').classList.contains('open')); }
       eq(txt('sol-send-pill-sym'), 'USDC'); eq(txt('sol-send-bal'), 'Balance 2.5 USDC'); SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Review');
       assert.ok(/\+0\.002039 SOL rent for the recipient.s token account/.test(txt('sol-send-notes')), txt('sol-send-notes')); assert.ok(/≈ \$1\.00/.test(txt('sol-send-usd')));
       SD.setPct(100); eq($$('sol-send-amount').value, '2.5'); await wait(PLAN_WAIT); SD.onAmount({ value: '3' }); eq(txt('sol-send-btn-label'), 'Not enough USDC');
-      SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); SD.review(); eq(txt('sol-cf-amount'), '1 USDC'); eq($$('sol-cf-rent-row').style.display, ''); assert.ok(/^\+0\.002039 SOL$/.test(txt('sol-cf-rent'))); assert.ok(/token account is created/.test(txt('sol-cf-warn')));
+      SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); SD.review(); eq([txt('csheet-amount'), txt('csheet-token-sym')], ['1', 'USDC']); { const xr = $$('csheet-xrows').all('csheet-xrow'); eq(xr.length, 2); eq(xr[0].children[1].textContent, '+0.002039 SOL'); } assert.ok(/token account is created/.test(txt('csheet-xnotes')));
       chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: null }]; chain.sent = []; await SD.confirm(); { const t = solanaWeb3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(t.verifySignatures()); eq(t.instructions[t.instructions.length - 1].data[9], 6); }
       eq([sso[sso.length - 1].sym, sso[sso.length - 1].amt], ['USDC', '1']);
       // a plan the chain rejects keeps the button disabled with the reason
       chain.simOk = { err: 'AccountNotFound' }; SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Can’t send'); eq($$('sol-send-btn').disabled, true); assert.ok(/no SOL yet/.test(txt('sol-send-status'))); chain.simOk = { err: null, unitsConsumed: 450 }; SD.close();
       // wallets sheet + recents
-      SD.open(); await wait(80); SD.openRecipients(); { const rows = $$('sol-send-to-list').all('sol-wp-row'); assert.ok(rows.length >= 3, 'other wallets of the group + the recent recipient'); const own = S3.getGroup(g3.id).wallets[1].address; assert.ok(rows.some(r => r.children[0].children[1].textContent === own.slice(0, 5) + '…' + own.slice(-5))); rows[0].onclick(); }
-      assert.ok(SOL.isAddress($$('sol-send-to').value) && $$('sol-send-to').value !== FROM); assert.ok(!$$('sol-send-to-overlay').classList.contains('open')); SD.close();
+      SD.open(); await wait(80); SD.openRecipients(); eq($$('sol-send-to-overlay').style.pointerEvents, 'all'); eq($$('sol-send-to-modal').style.transform, 'translateX(0)');
+      { const o = $$('sol-send-to-list')._opts; assert.ok(o && o.mode === 'single' && o.values === false); const gi = o.groups.findIndex(g => g.id === g3.id); assert.ok(gi >= 0 && o.groups[gi].keys.length >= 2, 'the Solana wallet groups'); assert.ok(o.topHtml.includes(TO), 'recent recipient listed'); eq(o.addrOf('abc'), 'abc');
+        const own = S3.getGroup(g3.id).wallets[1].address; eq(o.keyInfo(gi, 1, own).sub, own.slice(0, 5) + '…' + own.slice(-5)); o.onExpand(gi); eq($$('sol-send-to-list')._opts.isOpen(gi), true);
+        o.onKey(gi, 1); eq($$('sol-send-to').value, own); eq($$('sol-send-to-overlay').style.pointerEvents, 'none'); eq($$('sol-send-to-modal').style.transform, 'translateX(100%)');
+        SD.openRecipients(); $$('sol-send-to-list')._opts.onKey(gi, 1); eq($$('sol-send-to').value, '', 'tapping the selected address again clears it'); }
+      // FROM drawer: picks the selected Solana wallet (same store event as the Home picker)
+      SD.pickFrom(); eq($$('sol-send-from-overlay').style.pointerEvents, 'all');
+      { const o = $$('sol-send-from-list')._opts, gi = o.groups.findIndex(g => g.id === g3.id); eq(o.isKeySel(gi, 0), true); const was = S3.getSelected().address; o.onKey(gi, 1); eq(S3.getSelected().address, S3.getGroup(g3.id).wallets[1].address); eq($$('sol-send-from-overlay').style.pointerEvents, 'none'); S3.setSelected(g3.id, 0); eq(S3.getSelected().address, was); await wait(80); }
+      // Android Back peels one layer at a time: drawer, then token sheet, then the page
+      SD.pickFrom(); SD.back(); eq($$('sol-send-from-overlay').style.pointerEvents, 'none'); assert.ok(SD.isOpen()); SD.openTokens(); SD.back(); assert.ok(!$$('sol-send-token-sheet').classList.contains('open')); assert.ok(SD.isOpen()); SD.back(); eq(SD.isOpen(), false);
       // QR: scan button flags the Solana flow; a Solana Pay scan fills recipient, token and amount
       let scanned = 0; global.openSendQrScanner = f => { scanned++; eq(f, false); }; SD.open(); await wait(80); SD.scan(); eq(scanned, 1); eq(global._qrSolSend, true); global._qrSolSend = false;
       SD.applyScan({ type: 'address', family: 'svm', address: TO, token: USDC, amount: '0.25' }); await wait(PLAN_WAIT); eq([txt('sol-send-pill-sym'), $$('sol-send-amount').value, $$('sol-send-to').value], ['USDC', '0.25', TO]); eq(txt('sol-send-btn-label'), 'Review');
