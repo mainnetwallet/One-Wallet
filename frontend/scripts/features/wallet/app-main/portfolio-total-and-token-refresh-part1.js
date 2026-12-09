@@ -8,7 +8,9 @@ var loadTokens = function() {
   clearTimeout(_loadTokensDebounceTimer);
   _loadTokensDebounceTimer = setTimeout(function() {
     _loadTokensDebounceTimer = null;
-    _loadTokensImpl();
+    var _ltp = _loadTokensImpl();
+    // Chain families (Solana) add their cards to the All Networks list after the EVM render (no-op for an EVM chain)
+    try { if (window.SOL && SOL.home && SOL.home.afterLoad) Promise.resolve(_ltp).then(SOL.home.afterLoad, SOL.home.afterLoad); } catch (_e) {}
   }, 0);
 };
 
@@ -239,12 +241,14 @@ function _smoothSet(el, newText) {
 function _applyCardOrder(listEl, ordered) {
   if (!listEl || !ordered) return;
   var current = Array.prototype.filter.call(listEl.children, function(c) {
-    return c.classList && c.classList.contains('token-card');
+    return c.classList && c.classList.contains('token-card') && !c.dataset.sol;
   });
   var same = current.length === ordered.length;
   for (var i = 0; same && i < ordered.length; i++) { if (current[i] !== ordered[i]) same = false; }
   if (same) return;
   ordered.forEach(function(c) { listEl.appendChild(c); });
+  // Chain-family cards (Solana, All Networks) stay below the EVM cards
+  Array.prototype.slice.call(listEl.querySelectorAll('.token-card[data-sol]')).forEach(function(c) { listEl.appendChild(c); });
 }
 // ── _directSet — instant text update, no animation (cache restores, initial render) ──
 function _directSet(el, newText) {
@@ -271,6 +275,7 @@ let _silentPriceRefreshBusy = false;
 
 async function silentPriceRefresh() {
   if (window.SOL && SOL.home && SOL.home.isActive()) return SOL.home.refresh(false); // Solana pill: its own refresh
+  if (window.SOL && SOL.home && SOL.home.isAll && SOL.home.isAll()) { try { SOL.home.refresh(false); } catch (_e) {} } // All Networks: Solana rows refresh next to the EVM ones
   // BUG FIX 8: Already running — skip duplicate call
   if (_silentPriceRefreshBusy) return;
   _silentPriceRefreshBusy = true;

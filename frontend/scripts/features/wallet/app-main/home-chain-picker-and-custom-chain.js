@@ -78,13 +78,8 @@ function renderHcpList() {
   if (addFooter) addFooter.style.display = (_walletReady && _hcpActiveTab === 'chainlist') ? '' : 'none';
 
   // When no wallet: only show builtin chains (no custom, no delete btn)
-  let allChains = _walletReady ? getAllChains() : BUILTIN_CHAINS;
-  // Solana row: after the built-ins, before custom chains (never part of getAllChains())
-  if (_rcpHasSol) {
-    allChains = allChains.slice();
-    const _solAt = allChains.findIndex(c => c.chainId !== null && !c.builtIn);
-    allChains.splice(_solAt < 0 ? allChains.length : _solAt, 0, Object.assign({}, SOL.CHAIN, { builtIn: true }));
-  }
+  // Picker list = EVM chains + registered chain families (Solana), see shared/chain-pickers.js
+  let allChains = _walletReady ? getPickerChains() : BUILTIN_CHAINS;
 
   // Network count on the tab (without the "All networks" row)
   const _myCount = document.getElementById('hcp-my-count');
@@ -106,8 +101,9 @@ function renderHcpList() {
   allChains.forEach(chain => {
     const isSelected = (chain.chainId === null && activeHomeChainId === null) ||
                        (chain.chainId !== null && chain.chainId === activeHomeChainId);
-    const tokenCount = chain.family === 'svm'
-      ? SOL.home.tokenCount()
+    const _fam = chain.family && window.ChainFamilies ? ChainFamilies.get(chain.family) : null;
+    const tokenCount = (_fam && _fam.home && _fam.home.tokenCount)
+      ? _fam.home.tokenCount()
       : chain.chainId === null
       ? loadSavedTokens().length
       : loadSavedTokens().filter(t => (t.chainId || 8453) === chain.chainId).length;
@@ -123,7 +119,7 @@ function renderHcpList() {
       }</div>
       <div class="hcp-chain-info">
         <div class="hcp-chain-name">${chain.name}</div>
-        <div class="hcp-chain-sub">${chain.family === 'svm' ? 'Solana \u00b7 SOL & SPL tokens' : chain.chainId ? 'ID ' + chain.chainId : 'All chains combined'}${!chain.builtIn && chain.rpcs ? ' · ' + chain.rpcs.length + ' RPC' : ''}</div>
+        <div class="hcp-chain-sub">${chain.sub ? chain.sub : chain.chainId ? 'ID ' + chain.chainId : 'All chains combined'}${!chain.builtIn && chain.rpcs ? ' · ' + chain.rpcs.length + ' RPC' : ''}</div>
       </div>
       <span class="hcp-pill">${tokenCount} token${tokenCount !== 1 ? 's' : ''}</span>
       ${isSelected ? '<span class="material-icons-round" style="font-size:18px;color:var(--accent-primary);flex-shrink:0;">check_circle</span>' : '<span style="width:18px;flex-shrink:0;"></span>'}

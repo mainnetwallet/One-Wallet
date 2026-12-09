@@ -12,7 +12,7 @@ function _swSyncChainBar(chainId, chain) {
   const barEl   = document.getElementById('sw-chain-bar');
   if (!emojiEl || !nameEl) return;
 
-  const displayChain = chain || (typeof getAllChains === 'function' ? getAllChains().find(c => c.chainId === chainId) : null);
+  const displayChain = chain || (typeof getChainInfo === 'function' ? getChainInfo(chainId) : null);
   const color = displayChain ? (displayChain.color || '#6366f1') : '#6366f1';
 
   if (displayChain && displayChain.logoURI) {
@@ -50,9 +50,7 @@ function setActiveChain(chainId) {
   }
 
   // Update button
-  const chain = (window.SOL && SOL.family && chainId === SOL.CHAIN_ID)
-    ? SOL.CHAIN
-    : (getAllChains().find(c => c.chainId === chainId) || BUILTIN_CHAINS[0]);
+  const chain = getChainInfo(chainId) || BUILTIN_CHAINS[0];
   const emojiEl = document.getElementById('home-chain-emoji');
   if (emojiEl) {
     if (chain.logoURI) {

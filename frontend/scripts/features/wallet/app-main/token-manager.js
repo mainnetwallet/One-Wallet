@@ -209,6 +209,13 @@ function _renderFilteredTokenCards() {
   const cards = document.querySelectorAll('#token-list .token-card');
   let visibleCount = 0;
   cards.forEach(card => {
+    // Chain-family (Solana) cards carry their own searchable text (name, symbol, mint)
+    if (card.dataset.sol) {
+      const fmatch = !q || (card.dataset.search || '').includes(q);
+      card.style.display = fmatch ? '' : 'none';
+      if (fmatch) visibleCount++;
+      return;
+    }
     const id = card.id.replace('token-card-', '');
     const tok = TOKEN_CONFIG.find(t => t.id === id);
     if (!tok) { card.style.display = ''; visibleCount++; return; }

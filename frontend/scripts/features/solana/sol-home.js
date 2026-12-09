@@ -1,7 +1,8 @@
 // ══════════════════════════════════════════════════════════════════════════════
 // ONE WALLET — SOLANA FAMILY: HOME (P2)
-// Renders SOL + SPL balances into #token-list when the Home chain pill is on Solana, using the same CSS
-// classes as renderTokenCard so the list looks identical. Everything from chain / price APIs is written with
+// Renders SOL + SPL balances into #token-list when the Home chain pill is on Solana, and below the EVM cards when the
+// pill is on All Networks (one list, one portfolio total), using the same CSS classes as renderTokenCard so the list
+// looks identical. Everything from chain / price APIs is written with
 // textContent (never innerHTML). Cards carry data-sol="1" so EVM snapshot / restore code can tell them apart.
 // Public data only: balances come from the selected Solana address, no secret is touched here.
 // ══════════════════════════════════════════════════════════════════════════════
@@ -35,6 +36,10 @@
   function active() {
     try { return !!(SOL.family && typeof activeHomeChainId !== 'undefined' && Number(activeHomeChainId) === SOL.CHAIN_ID); } catch (e) { return false; }
   }
+  // "All Networks" pill: the EVM list is rendered by the existing code, Solana cards are added below it (afterLoad)
+  function allActive() {
+    try { return !!(SOL.family && typeof activeHomeChainId !== 'undefined' && activeHomeChainId === null); } catch (e) { return false; }
+  }
   function fmtUsd(v) {
     try { if (typeof _formatCurrencyDisplay === 'function') return _formatCurrencyDisplay(v); } catch (e) { /* fall through */ }
     return '$' + v.toFixed(2);
@@ -46,8 +51,10 @@
     if (n < 0.0001) return n.toExponential(3);
     return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
   }
-  function setTotal(usd) {
+  function setTotal(usd, all) {
     try {
+      // All Networks: the total is the sum of every card in the list (EVM + Solana), computed by the existing code
+      if (all && typeof _recalcPortfolioTotal === 'function') { _recalcPortfolioTotal(); return; }
       if (typeof _portfolioTotalUsd !== 'undefined') _portfolioTotalUsd = usd;
       if (typeof updatePortfolioTotal === 'function') updatePortfolioTotal();
     } catch (e) { /* ignore */ }
@@ -108,6 +115,19 @@
     var g = SOL.store.getGroup(sel.groupId), w = g && g.wallets[sel.idx];
     var wname = (w && w.label) ? w.label : ('Wallet ' + (sel.idx + 1));
     return { group: g ? g.name : 'Solana', wallet: wname, count: g ? g.count : 1 };
+  }
+
+  // All Networks shows the selected wallet GROUP: when the Home group has a linked Solana group (phrase import adds both),
+  // the Solana side follows it, like every other screen (docs/adding-a-chain.md rule 4). The Solana pill keeps its own pick.
+  function followEvmGroup() {
+    try {
+      var gid = (typeof _resolveActiveGroupId === 'function') ? _resolveActiveGroupId() : null;
+      if (!gid || !SOL.store.isLoaded()) return;
+      var linked = SOL.store.findByLinked(gid);
+      var cur = SOL.store.getSelected();
+      if (!linked || (cur && cur.groupId === linked.id)) return;
+      SOL.wallets.selectForEvmGroup(gid, 0);
+    } catch (e) { /* keep the current Solana selection */ }
   }
 
   // ── model ──
@@ -206,7 +226,20 @@
     if (r && r.ok) { SOL.tokens.removeMint(c.mint); }
   }
 
-  function updateCard(card, c) {
+  // Same chain badge the EVM cards show on the All Networks list
+  function setBadge(card, on) {
+    var sub = card.querySelector('.token-sub'), b = card.querySelector('.sol-chain-badge');
+    if (!sub) return;
+    if (!on) { if (b) b.remove(); return; }
+    if (b) return;
+    b = el('span', 'sol-chain-badge', SOL.CHAIN.name);
+    b.style.cssText = 'font-size:9px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:var(--text-muted);';
+    sub.appendChild(b);
+  }
+
+  function updateCard(card, c, all) {
+    card.dataset.search = [c.name, c.symbol, c.mint].join(' ').toLowerCase();
+    setBadge(card, !!all);
     var amt = card.querySelector('.token-amount'), usd = card.querySelector('.token-usd');
     var pr = card.querySelector('.tlp-price'), chg = card.querySelector('.tlp-change');
     if (amt) amt.textContent = c.amountUi === null ? '—' : fmtAmount(c.amountUi);
@@ -257,29 +290,39 @@
   function paint(sel, lamports, rows, priceMap, flags) {
     var list = listEl(); if (!list) return;
     flags = flags || {};
+    var all = !!flags.all;
     _ctx = { sel: sel, lamports: lamports, rows: rows, prices: priceMap };
     var m = buildModel(lamports, rows, priceMap);
-    renderHead(list, sel);
     var want = Object.create(null);
-    var after = list.querySelector('.sol-home-head');
+    var after;
+    if (all) {
+      // All Networks: no Solana header; cards sit after the last EVM card
+      var evmCards = Array.prototype.filter.call(list.querySelectorAll('.token-card'), function (n) { return !n.dataset.sol; });
+      after = evmCards.length ? evmCards[evmCards.length - 1] : null;
+    } else {
+      renderHead(list, sel);
+      after = list.querySelector('.sol-home-head');
+    }
     m.cards.forEach(function (c) {
       var id = 'token-card-sol-' + c.key;
       want[id] = 1;
       var card = document.getElementById(id);
       if (!card) card = makeCard(c);
-      updateCard(card, c);
+      updateCard(card, c, all);
       // keep DOM order = model order without recreating nodes
       if (card.previousSibling !== after || card.parentNode !== list) list.insertBefore(card, after ? after.nextSibling : list.firstChild);
       after = card;
     });
-    Array.prototype.slice.call(list.querySelectorAll('.token-card')).forEach(function (n) { if (!want[n.id]) n.remove(); });
+    Array.prototype.slice.call(list.querySelectorAll('.token-card')).forEach(function (n) { if (!want[n.id] && (!all || n.dataset.sol)) n.remove(); });
     var oldEmpty = list.querySelector('.sol-home-empty'); if (oldEmpty) oldEmpty.remove();
     var msg = '';
     if (flags.error) msg = 'Couldn\u2019t load Solana balances. Tap to retry.';
     else if (flags.partial) msg = 'Some tokens may be missing. Tap to refresh.';
-    else if (m.hidden > 0) msg = m.hidden + ' unrecognised token' + (m.hidden !== 1 ? 's' : '') + ' hidden (no known price). Add one by its address with MANAGE.';
+    else if (m.hidden > 0 && !all) msg = m.hidden + ' unrecognised token' + (m.hidden !== 1 ? 's' : '') + ' hidden (no known price). Add one by its address with MANAGE.';
     renderNote(list, msg, !!(flags.error || flags.partial));
-    setTotal(m.total);
+    setTotal(m.total, all);
+    // an active Home search also filters the Solana cards
+    try { if (all && typeof _homeTokenSearchQuery !== 'undefined' && _homeTokenSearchQuery && typeof _renderFilteredTokenCards === 'function') _renderFilteredTokenCards(); } catch (e) { /* ignore */ }
   }
 
   function renderEmpty(list, kind) {
@@ -302,25 +345,40 @@
   }
 
   // ── load / refresh ──
-  async function load(mySession) {
+  // Drops every Solana card / note from the list (All Networks with no Solana wallet, or left for an EVM chain)
+  function dropCards(list) {
+    var had = false;
+    Array.prototype.slice.call(list.querySelectorAll('.token-card')).forEach(function (n) { if (n.dataset.sol) { n.remove(); had = true; } });
+    var note = list.querySelector('.sol-home-note'); if (note) note.remove();
+    if (had) setTotal(0, true);
+  }
+
+  async function loadMode(all, mySession) {
     var gen = ++_gen;
     var list = listEl(); if (!list) return;
     function stale() {
-      if (gen !== _gen || !active()) return true;
+      if (gen !== _gen || !(all ? allActive() : active())) return true;
       try { if (mySession != null && typeof _loadTokensSession !== 'undefined' && mySession !== _loadTokensSession) return true; } catch (e) { /* ignore */ }
       return false;
     }
-    var sel = ensureSelected();
-    if (!sel) { _addr = ''; _ctx = null; renderEmpty(list, SOL.store.isLoaded() ? 'none' : 'locked'); return; }
-    prepareList(list);
+    if (all) followEvmGroup();
+    var sel = (all && !SOL.store.isLoaded()) ? null : ensureSelected();
+    if (!sel) {
+      _addr = ''; _ctx = null;
+      if (all) { dropCards(list); return; }
+      renderEmpty(list, SOL.store.isLoaded() ? 'none' : 'locked'); return;
+    }
+    if (!all) {
+      prepareList(list);
+      list.dataset.nxWallet = 'sol:' + sel.address.slice(-8);
+    }
     var addr = sel.address;
     _addr = addr;
-    list.dataset.nxWallet = 'sol:' + addr.slice(-8);
 
     var cache = loadCache(addr);
     var pc = SOL.prices.cached();
-    if (cache) paint(sel, cache.lamports, cache.rows, pc.map, {});
-    else paint(sel, null, SOL.tokens.buildRows(Object.create(null)), pc.map, {});
+    if (cache) paint(sel, cache.lamports, cache.rows, pc.map, { all: all });
+    else paint(sel, null, SOL.tokens.buildRows(Object.create(null)), pc.map, { all: all });
 
     var err = null;
     var res = await Promise.all([
@@ -329,22 +387,34 @@
     ]);
     if (stale()) return;
     var lamports = res[0], acc = res[1];
-    if (lamports === null && acc === null) { if (!cache) paint(sel, null, _ctx ? _ctx.rows : [], pc.map, { error: true }); else renderNote(list, 'Showing saved balances. Tap to retry.', true); return; }
+    if (lamports === null && acc === null) { if (!cache) paint(sel, null, _ctx ? _ctx.rows : [], pc.map, { error: true, all: all }); else renderNote(list, 'Showing saved balances. Tap to retry.', true); return; }
     var rows = acc ? SOL.tokens.buildRows(acc.byMint) : (cache ? cache.rows : SOL.tokens.buildRows(Object.create(null)));
     var lam = lamports !== null ? lamports : (cache ? cache.lamports : null);
-    paint(sel, lam, rows, pc.map, { partial: !!(acc && acc.partial) || lamports === null || !acc });
+    paint(sel, lam, rows, pc.map, { partial: !!(acc && acc.partial) || lamports === null || !acc, all: all });
     if (lam !== null && acc && !acc.partial) saveCache(addr, lam, rows);
 
     var held = rows.filter(function (r) { return r.amountRaw > BigInt(0) || r.isDefault || r.isUser; }).map(function (r) { return r.mint; });
     var pr = await SOL.prices.get(held.concat([SOL.MINTS.wsol]));
     if (stale()) return;
-    paint(sel, lam, rows, pr.map, { partial: !!(acc && acc.partial) || lamports === null || !acc });
+    paint(sel, lam, rows, pr.map, { partial: !!(acc && acc.partial) || lamports === null || !acc, all: all });
+  }
+  function load(mySession) { return loadMode(false, mySession); }
+
+  // Called after every EVM list render (loadTokens): All Networks gets the Solana cards below the EVM ones, an EVM chain
+  // gets none, the Solana pill is handled by load() itself.
+  function afterLoad() {
+    var list = listEl(); if (!list) return Promise.resolve();
+    if (active()) return Promise.resolve();
+    if (allActive()) return loadMode(true, null);
+    ++_gen; dropCards(list); // an EVM chain: a Solana request still in flight must not paint
+    return Promise.resolve();
   }
 
   function refresh(force) {
-    if (!active()) return Promise.resolve();
+    var all = allActive();
+    if (!all && !active()) return Promise.resolve();
     if (force) { try { SOL.prices._reset(); } catch (e) { /* ignore */ } }
-    return load(null);
+    return loadMode(all, null);
   }
 
   // ── clipboard ──
@@ -461,13 +531,13 @@
   // ── events ──
   function guardRefresh() { try { if (typeof window.homeWalletGuardRefresh === 'function') window.homeWalletGuardRefresh(); } catch (e) { /* ignore */ } }
   ['store:loaded', 'store:change', 'store:locked'].forEach(function (n) { SOL.on(n, guardRefresh); });
-  function rerenderIfActive() { if (active() && typeof window.loadTokens === 'function') window.loadTokens(); }
+  function rerenderIfActive() { if ((active() || allActive()) && typeof window.loadTokens === 'function') window.loadTokens(); }
   SOL.on('store:selected', rerenderIfActive);
   SOL.on('store:change', rerenderIfActive);
   SOL.on('store:loaded', rerenderIfActive);
   SOL.on('store:locked', rerenderIfActive);
   SOL.on('tokens:change', function () {
-    if (!active() || !_ctx) return;
+    if (!(active() || allActive()) || !_ctx) return;
     // re-run (the rows depend on the user-added list)
     rerenderIfActive();
   });
@@ -483,9 +553,12 @@
 
   SOL.home = {
     notYet: notYet,
-    isActive: active, load: load, refresh: refresh, tokenCount: tokenCount,
+    isActive: active, isAll: allActive, load: load, loadAll: function () { return loadMode(true, null); }, afterLoad: afterLoad, refresh: refresh, tokenCount: tokenCount,
     buildModel: buildModel, copyText: copyText, openReceive: openReceive,
     openPicker: openPicker, closePicker: closePicker, setPickFilter: setPickFilter,
     openManage: openManage, closeManage: closeManage, addFromInput: addFromInput
   };
+
+  // The Home chain list asks the family adapter for its token count (no Solana special case in renderHcpList)
+  if (SOL.family) SOL.family.home = { tokenCount: tokenCount };
 })();

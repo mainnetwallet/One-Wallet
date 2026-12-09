@@ -799,6 +799,52 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       await T.addMint(NEW); await H.load(5); const cardEl = list.querySelector('#token-card-sol-' + NEW); assert.ok(cardEl, 'added token listed'); cardEl._on.contextmenu[0]({ preventDefault() {} }); await settle2(); eq(T.userMints(), [], 'confirmed removal');
       list.querySelector('#token-card-sol-' + USDC)._on.contextmenu[0]({ preventDefault() {} }); await settle2(); assert.ok(/can.t be removed/.test(toasts2[toasts2.length - 1])); rpc.getAccountInfo = orig2; }
 
+    // ── P2 All Networks: Solana cards sit below the EVM cards in the SAME list and feed the SAME portfolio total ──
+    { const mkEvm = (id, usd) => { const c = new N('div'); c.className = 'token-card'; c.id = id; c.dataset.usdValue = usd; return c; };
+      vm.runInThisContext('var _homeTokenSearchQuery = ""; function _recalcPortfolioTotal() { var t = 0; document.getElementById("token-list").querySelectorAll(".token-card").forEach(function (c) { t += parseFloat(c.dataset.usdValue || "0") || 0; }); _portfolioTotalUsd = t; _totals.push(t); return t; }');
+      assert.ok(SOL.family.home && SOL.family.home.tokenCount() === H.tokenCount(), 'the family adapter exposes the token count to the Home chain list');
+      S2.setSelected(g.id, 0); P._reset(); list.innerHTML = ''; delete list.dataset.solFamily; const evm1 = mkEvm('token-card-eth-1', '10.000000'), evm2 = mkEvm('token-card-eth-2', '0.500000');
+      list.appendChild(evm1); list.appendChild(evm2);
+      vm.runInThisContext('activeHomeChainId = null;');
+      eq([H.isActive(), H.isAll()], [false, true]);
+      await H.afterLoad();
+      { const cards = list.querySelectorAll('.token-card'), sol = cards.filter(c => c.dataset.sol === '1'), evm = cards.filter(c => !c.dataset.sol);
+        assert.ok(cards[0] === evm1 && cards[1] === evm2, 'EVM cards keep their place');
+        assert.ok(sol.length >= 5 && cards.slice(2).every(c => c.dataset.sol === '1'), 'Solana cards come after every EVM card');
+        eq(sol[0].id, 'token-card-sol-native'); assert.ok(!list.querySelector('.sol-home-head'), 'no Solana header on All Networks');
+        assert.ok(sol.every(c => c.querySelector('.sol-chain-badge') && c.querySelector('.sol-chain-badge').textContent === 'Solana'), 'same chain badge the EVM cards show on All Networks');
+        const want = evm.reduce((a, c) => a + parseFloat(c.dataset.usdValue), 0) + sol.reduce((a, c) => a + parseFloat(c.dataset.usdValue), 0);
+        assert.ok(Math.abs(_totals[_totals.length - 1] - want) < 1e-6 && want > 10.5, 'one total: EVM + Solana ' + JSON.stringify({ last: _totals.slice(-3), want, usd: sol.map(c => c.dataset.usdValue) }));
+        assert.ok(sol[0].dataset.search.includes('solana') && sol[0].dataset.search.includes('sol'), 'native card is searchable');
+        const usdcCard = sol.find(c => c.id === 'token-card-sol-' + USDC); assert.ok(usdcCard.dataset.search.includes('usdc') && usdcCard.dataset.search.includes(USDC.toLowerCase()), 'SPL card is searchable by symbol and mint');
+        // a second pass reuses nodes (no flicker) and keeps the order
+        const ids = cards.map(c => c.id); await H.afterLoad(); const again = list.querySelectorAll('.token-card'); eq(again.map(c => c.id), ids); assert.ok(again.every((c, i) => c === cards[i])); }
+      // EVM cards that arrive later (appended by the EVM renderer) do not break the order once afterLoad runs again
+      const evm3 = mkEvm('token-card-eth-3', '1.000000'); list.appendChild(evm3); await H.afterLoad();
+      { const cards = list.querySelectorAll('.token-card'); eq(cards.slice(0, 3).map(c => c.id), ['token-card-eth-1', 'token-card-eth-2', 'token-card-eth-3']); assert.ok(cards.slice(3).every(c => c.dataset.sol === '1')); }
+      // refresh() works on All Networks too
+      await H.refresh(false); assert.ok(list.querySelectorAll('.token-card').filter(c => c.dataset.sol).length >= 5);
+      // Solana pill: afterLoad leaves the list to load() and paints nothing itself
+      vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID + ';'); { const n = list.querySelectorAll('.token-card').length; await H.afterLoad(); eq(list.querySelectorAll('.token-card').length, n); }
+      // back on an EVM chain: every Solana card is gone, the EVM cards and the total stay
+      vm.runInThisContext('activeHomeChainId = 8453;'); await H.afterLoad();
+      { const cards = list.querySelectorAll('.token-card'); eq(cards.map(c => c.id), ['token-card-eth-1', 'token-card-eth-2', 'token-card-eth-3']); assert.ok(Math.abs(_totals[_totals.length - 1] - 11.5) < 1e-9, 'total is the EVM total again'); }
+      // All Networks follows the Home group: a linked Solana group is selected for it (the Solana pill keeps its own pick)
+      { const g2 = await S2.addGroup(Object.assign(spec('Linked'), { linkedGroupId: 'evm-group-7' })); S2.getGroup(g2.id).wallets.forEach(w => { lam[w.address] = 1000000000n; });
+        vm.runInThisContext('var _resolveActiveGroupId = function () { return "evm-group-7"; }; activeHomeChainId = null;'); eq(S2.getSelected().groupId, g.id);
+        await H.afterLoad(); eq(S2.getSelected().groupId, g2.id, 'the linked Solana group follows the Home group'); eq(S2.getSelected().address, S2.getGroup(g2.id).wallets[0].address);
+        vm.runInThisContext('_resolveActiveGroupId = function () { return "evm-group-none"; };'); S2.setSelected(g.id, 0); await H.afterLoad(); eq(S2.getSelected().groupId, g.id, 'no linked group: the Solana selection is left alone');
+        vm.runInThisContext('_resolveActiveGroupId = function () { return "evm-group-7"; }; activeHomeChainId = ' + SOL.CHAIN_ID + ';'); await H.load(5); eq(S2.getSelected().groupId, g.id, 'Solana pill: no follow');
+        vm.runInThisContext('_resolveActiveGroupId = function () { return null; }; activeHomeChainId = null;'); await S2.removeGroup(g2.id); }
+      // All Networks with no Solana wallet selected: nothing is added
+      { const savedSel = S2.getSelected(); S2.clearSelected && S2.clearSelected(); vm.runInThisContext('activeHomeChainId = null;'); const before = list.querySelectorAll('.token-card').length; await H.afterLoad();
+        const g0 = S2.getGroups(); if (S2.getSelected() === null && !g0.length) eq(list.querySelectorAll('.token-card').filter(c => c.dataset.sol).length, 0); if (savedSel) S2.setSelected(savedSel.groupId, savedSel.idx); }
+      // flag off: no family registered, nothing is painted on All Networks and stray Solana cards are cleaned up
+      { const saved = SOL.family; vm.runInThisContext('activeHomeChainId = null;'); delete SOL.family; const stray = new N('div'); stray.className = 'token-card'; stray.id = 'token-card-sol-x'; stray.dataset.sol = '1'; list.appendChild(stray);
+        eq(H.isAll(), false); await H.afterLoad(); assert.ok(!list.querySelectorAll('.token-card').some(c => c.dataset.sol), 'flag off: no Solana card'); SOL.family = saved; }
+      list.innerHTML = ''; vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID + ';');
+      eq(htmlSets.filter(h => /sol-/.test(h)), [], 'All Networks cards are built with DOM calls, never innerHTML'); }
+
     // wallets removed: back to the empty state
     await S2.wipe(); await H.load(5); assert.ok(list.querySelector('.sol-home-empty')); eq(list.querySelectorAll('.token-card').length, 0);
     rpc.getBalance = orig.b; rpc.getTokenAccountsByOwner = orig.t; P.configure({ fetchJson: null, now: null });
@@ -807,9 +853,10 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), A = 'scripts/features/wallet/app-main/', idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8');
       const part3 = rd(A + 'price-cache-rpc-fallback-and-token-loading-part3.js'); assert.ok(part3.indexOf('SOL.home.load(_mySession)') > 0 && part3.indexOf('SOL.home.load(_mySession)') < part3.indexOf('NO WALLET GUARD'), 'Solana branch runs before the EVM wallet guard');
       assert.ok(/dataset\.solFamily === '1'/.test(part3), 'leaving Solana wipes its cards');
-      const bar = rd(A + 'home-chain-bar-and-boot.js'); assert.ok(bar.includes('SOL.CHAIN_ID && !SOL.family') && bar.includes('? SOL.CHAIN'), 'setActiveChain knows Solana');
-      const pick = rd(A + 'home-chain-picker-and-custom-chain.js'); assert.ok(pick.includes('SOL.CHAIN') && pick.includes('SOL.home.tokenCount()') && pick.includes("chain.family === 'svm'"));
-      assert.ok(rd(A + 'portfolio-total-and-token-refresh-part1.js').includes('SOL.home.refresh(false)')); assert.ok(rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'));
+      const bar = rd(A + 'home-chain-bar-and-boot.js'); assert.ok(bar.includes('SOL.CHAIN_ID && !SOL.family') && bar.includes('getChainInfo(chainId) || BUILTIN_CHAINS[0]') && !bar.includes('? SOL.CHAIN'), 'setActiveChain reads the family-aware lookup');
+      const pick = rd(A + 'home-chain-picker-and-custom-chain.js'); assert.ok(pick.includes('getPickerChains()') && pick.includes('_fam.home.tokenCount()') && pick.includes('chain.sub ? chain.sub') && !/SOL\.CHAIN|SOL\.home|'svm'/.test(pick.slice(pick.indexOf('function renderHcpList'), pick.indexOf('function renderHcpList') + 6000)), 'Home chain picker has no Solana special row');
+      const ptot = rd(A + 'portfolio-total-and-token-refresh-part1.js'); assert.ok(ptot.includes('SOL.home.refresh(false)') && ptot.includes('SOL.home.afterLoad') && ptot.includes('SOL.home.isAll()') && ptot.includes('.token-card[data-sol]'), 'loadTokens / silent refresh / card order know the All Networks Solana cards');
+      assert.ok(part3.includes("card.dataset.sol && activeHomeChainId === null"), 'EVM cleanup keeps Solana cards only on All Networks'); assert.ok(rd(A + 'token-manager.js').includes('card.dataset.sol') && rd(A + 'token-manager.js').includes('card.dataset.search'), 'Home search filters Solana cards'); assert.ok(rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'));
       assert.ok(rd(A + 'token-chain-picker-and-send-selected-box-part2.js').includes('SOL.home.isActive()'), 'Send is guarded until P3');
       const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && guard.includes('SOL.home.openManage()'));
       assert.ok(rd('scripts/features/wallet/tokens/token-cache-storage.js').includes('!c.dataset.sol'), 'Solana cards are never snapshotted as EVM cards');

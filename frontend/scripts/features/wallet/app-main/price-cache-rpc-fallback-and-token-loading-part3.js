@@ -75,7 +75,7 @@ async function _loadTokensImpl() {
     list.innerHTML = '';
     const empty = document.createElement('div');
     empty.style.cssText = 'text-align:center;padding:40px 20px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);';
-    const chainInfo = getAllChains().find(c => c.chainId === activeHomeChainId);
+    const chainInfo = getChainInfo(activeHomeChainId);
     if (empty) empty.innerHTML = `<div style="font-size:32px;margin-bottom:12px;">${chainInfo ? chainInfo.emoji : '🔗'}</div><div style="font-size:13px;font-weight:700;color:var(--text-secondary);margin-bottom:6px;">No tokens on ${chainInfo ? chainInfo.name : 'this chain'}</div><div style="font-size:10px;color:var(--text-muted);line-height:1.6;">Add tokens via <strong style="color:var(--accent-primary);">MY TOKENS → MANAGE</strong></div>`;
     list.appendChild(empty);
     return;
@@ -138,6 +138,8 @@ async function _loadTokensImpl() {
     // Remove cards that no longer belong (e.g. chain filter changed)
     const validIds = new Set(filteredTokens.map(t => 'token-card-' + t.id));
     list.querySelectorAll('.token-card').forEach(card => {
+      // Solana cards belong to the All Networks list (added by SOL.home.afterLoad); on an EVM chain they are removed here
+      if (card.dataset.sol && activeHomeChainId === null) return;
       if (!validIds.has(card.id)) card.remove();
     });
   }

@@ -18,6 +18,8 @@
       parseSecret: SOL.parseSecret,
       store: SOL.store
     });
+    // sol-home.js loads before this file in the page; the self-test loads it after. Either order works.
+    if (SOL.home) SOL.family.home = { tokenCount: SOL.home.tokenCount };
   } catch (e) {
     try { console.warn('[SOL] family registration failed: ' + (e && e.message)); } catch (_) {}
   }

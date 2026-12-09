@@ -11,7 +11,7 @@ list with ethers providers, balances and RPC loops. Every call site of `getAllCh
 Counted by `grep -rn "getAllChains()" frontend/scripts` on `main` after PR #12: **77** call sites in code (the brief said 85; comments, the
 definition and `sol-core.js` are not counted) — A: 14, B: 36, C: 27.
 
-Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the phase named in the Phase column.
+Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the phase named in the Phase column. Line numbers are those of `main`; a handled site no longer calls `getAllChains()`, and edits shift later lines.
 
 | Done | Class | Phase | Site | Note |
 |---|---|---|---|---|
@@ -19,7 +19,7 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-key-input-init-and-token-box.js:47` | swap token box chain list |
 | [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-window-exports-and-init.js:74` | swap init chain list |
 | [ ] | A | P12 | `features/wallet/app-main/browser-wallet-drawer.js:90` | chain list handed to InAppBrowserActivity |
-| [ ] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | Home chain picker list (replaces the special Solana row) |
+| [x] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | Home chain picker list (replaces the special Solana row) |
 | [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:176` | chain picker modal (same list as Home) |
 | [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:209` | chain picker modal (same list as Home) |
 | [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:261` | chain picker modal (same list as Home) |
@@ -36,10 +36,10 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part1.js:292` | chain def for added token |
 | [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part2.js:54` | token manager selected chain |
 | [ ] | B | P11 | `features/wallet/app-main/add-token-on-chain.js:256` | row id lookup |
-| [ ] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:15` | Home pill name / logo |
-| [ ] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | Home pill name / logo |
-| [ ] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part2.js:346` | All Networks card chain badge |
-| [ ] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part3.js:78` | empty-state chain emoji |
+| [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:15` | Home pill name / logo |
+| [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | Home pill name / logo |
+| [x] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part2.js:346` | All Networks card chain badge |
+| [x] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part3.js:78` | empty-state chain emoji |
 | [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:152` | Send fee row symbol / chain |
 | [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:180` | Send fee row symbol / chain |
 | [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:50` | Send confirm chain name / explorer link |
@@ -97,9 +97,9 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 
 | Done | Class | Phase | Site | Note |
 |---|---|---|---|---|
-| [ ] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | fallback `BUILTIN_CHAINS[0]` stays; the lookup becomes `getChainInfo()` |
+| [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | fallback `BUILTIN_CHAINS[0]` stays; the lookup is `getChainInfo()` |
 | [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:155` | token manager sub line chain name |
-| [ ] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | `_walletReady ? getAllChains() : BUILTIN_CHAINS` → `getPickerChains()` when ready |
+| [x] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | `_walletReady ? getPickerChains() : BUILTIN_CHAINS` |
 
 ## Helpers (P1)
 

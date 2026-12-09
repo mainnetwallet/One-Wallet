@@ -20,6 +20,7 @@
     chainId: CHAIN_ID,
     family: 'svm',
     name: 'Solana',
+    sub: 'Solana \u00b7 SOL & SPL tokens',
     nativeSym: 'SOL',
     emoji: '◎',
     color: '#9945ff',

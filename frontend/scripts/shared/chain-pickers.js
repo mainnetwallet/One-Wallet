@@ -27,7 +27,7 @@
   function _descriptor(adapter) {
     var c = adapter.chain || {};
     return {
-      id: c.id, chainId: c.chainId, family: c.family || adapter.id, name: c.name, nativeSym: c.nativeSym,
+      id: c.id, chainId: c.chainId, family: c.family || adapter.id, name: c.name, sub: c.sub || '', nativeSym: c.nativeSym,
       emoji: c.emoji, color: c.color, decimals: c.decimals, builtIn: true, logoURI: c.logoURI || null, rpcs: [],
       explorerTx: c.explorerTx || '', explorerAddr: c.explorerAddr || ''
     };
