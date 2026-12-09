@@ -107,16 +107,21 @@ function renderTxHistory() {
     const isSend   = tx.type === 'send' || (!isBridge && tx.type !== 'swap' && !!tx.wallet);
     const kind     = isBridge ? 'bridge' : (isSend ? 'send' : 'swap');
     const status   = tx.isDry ? 'dry-run' : (tx.pendingRecv === true ? 'pending' : (tx.failed === true ? 'failed' : 'confirmed'));
-    return { tx, idx, kind, status, key: String(tx.id || ('i' + idx)) };
+    const SOLID = 1151111081099710;  // SOL.CHAIN_ID: Solana as the sender or the receiver
+    const sol = tx.chainId === SOLID || tx.fromChainId === SOLID || tx.toChainId === SOLID;
+    return { tx, idx, kind, status, sol, key: String(tx.id || ('i' + idx)) };
   });
 
-  const counts = { all: items.length, swap: 0, send: 0, bridge: 0, pending: 0, failed: 0 };
+  const counts = { all: items.length, swap: 0, send: 0, bridge: 0, pending: 0, failed: 0, solana: 0 };
   items.forEach(it => {
     counts[it.kind]++;
+    if (it.sol) counts.solana++;
     if (it.status === 'pending') counts.pending++;
     if (it.status === 'failed')  counts.failed++;
   });
 
+  // The Solana chip exists only while there is a Solana entry, so the list is unchanged for EVM-only users.
+  if (window._txhFilter === 'solana' && counts.solana === 0) window._txhFilter = 'all';
   const filter = window._txhFilter || 'all';
   const query  = (window._txhQuery || '').trim().toLowerCase();
 
@@ -124,6 +129,7 @@ function renderTxHistory() {
   const chipsEl = document.getElementById('txh-chips');
   if (chipsEl) {
     const defs = [['all','All'],['swap','Swap'],['send','Send'],['bridge','Bridge'],['pending','Pending'],['failed','Failed']];
+    if (counts.solana > 0) defs.push(['solana','Solana']);
     chipsEl.innerHTML = defs.map(d =>
       `<div class="txh-chip ${filter === d[0] ? 'on' : ''}" onclick="txhSetFilter('${d[0]}')">${d[1]} <b>${counts[d[0]]}</b></div>`
     ).join('');
@@ -133,10 +139,11 @@ function renderTxHistory() {
   const visible = items.filter(it => {
     if (filter === 'pending' && it.status !== 'pending') return false;
     if (filter === 'failed'  && it.status !== 'failed')  return false;
+    if (filter === 'solana'  && !it.sol)                 return false;
     if ((filter === 'swap' || filter === 'send' || filter === 'bridge') && it.kind !== filter) return false;
     if (query) {
       const t = it.tx;
-      const hay = [t.pair, t.hash, t.recvHash, t.fromToken, t.toToken, t.fromChain, t.toChain, t.wallet, t.dex, t.dapp].join(' ').toLowerCase();
+      const hay = [t.pair, t.hash, t.recvHash, t.fromToken, t.toToken, t.fromChain, t.toChain, t.wallet, t.dex, t.dapp, it.sol ? 'solana' : ''].join(' ').toLowerCase();
       if (hay.indexOf(query) === -1) return false;
     }
     return true;

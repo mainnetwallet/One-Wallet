@@ -31,13 +31,14 @@ one-wallet/
 │       └── AndroidManifest.xml
 ├── frontend/                 # WebView UI (packaged into the APK as assets)
 │   ├── (index.html)          # GENERATED from html-src/ at build time - not committed
-│   ├── styles/               # base/ · shared/ · features/{home,send,swap,bridge,exchange,transfer,wallet,web3}
+│   ├── styles/               # base/ · shared/ · features/{home,send,swap,bridge,exchange,transfer,wallet,web3,solana}
 │   ├── scripts/              # core/{capacitor-background,console,pwa} · shared/{rpc-manager,custom-rpc,currency,ui}
-│   │                         # features/{wallet/tokens,swap,send,transfer,exchange,bridge/{pickers,history,routes,providers,execute},web3}
-│   └── vendor/               # ethers, qrcode, jsQR, lightweight-charts
+│   │                         # features/{wallet/tokens,swap,send,transfer,exchange,bridge/{pickers,history,routes,providers,execute},web3,walletconnect,solana}
+│   ├── dapp/                 # injected web3 providers (EVM + Solana Wallet Standard / window.solana)
+│   └── vendor/               # ethers, qrcode, jsQR, lightweight-charts, solana-web3
 ├── html-src/                 # SOURCE of the page: index.src.html (shell + load order) + partials/
-├── tools/                    # build_html.py (html-src -> frontend/index.html) · check_assets.py · chain_probe.py (per-chain table probe)
-├── docs/                     # architecture.md · build.md · release.md
+├── tools/                    # build_html.py (html-src -> frontend/index.html) · check_assets.py · chain_probe.py (per-chain table probe) · *-selftest.js (offline tests)
+├── docs/                     # architecture.md · build.md · release.md · solana.md · walletconnect.md
 └── .github/workflows/        # build.yml (CI build + signed release APK)
 ```
 
@@ -61,7 +62,8 @@ python3 tools/check_assets.py
 - [Architecture](docs/architecture.md)
 - [Build](docs/build.md)
 - [Release](docs/release.md)
-- [Adding a chain](docs/adding-a-chain.md) · [Solana integration brief](docs/solana-integration-report.md)
+- [Adding a chain](docs/adding-a-chain.md)
+- [Solana support](docs/solana.md) · [Solana integration brief](docs/solana-integration-report.md) · [WalletConnect](docs/walletconnect.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ## License

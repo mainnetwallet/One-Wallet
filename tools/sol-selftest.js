@@ -1604,6 +1604,46 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/innerHTML|document\./.test(txSrc), 'sol-tx never touches the DOM'); }
     OneCrypto.setSecret('one:master:test-A'); }
 
+  // ══ P8 polish: History family chip, light mode, accessibility ══
+  {
+    const SOLID = 1151111081099710;
+    const runHistory = (txs, setup) => {
+      const els = {}; const el = id => els[id] || (els[id] = { innerHTML: '', textContent: '', style: {} });
+      const ctx = { console, Date, Math, String, Number, parseFloat, isFinite, window: {}, document: { getElementById: el }, loadTxHistory: () => txs, updateTxMenuBadge: () => {} };
+      ctx.window = ctx; vm.createContext(ctx);
+      vm.runInContext(fs.readFileSync(path.join(root, 'scripts/features/wallet/app-main/tx-history-render.js'), 'utf8'), ctx);
+      if (setup) setup(ctx); ctx.renderTxHistory(); return { ctx, chips: el('txh-chips').innerHTML, body: el('txh-body').innerHTML };
+    };
+    const now = Date.now(), EVMH = '0x' + 'ab'.repeat(32), SIG = '5' + 'x'.repeat(86) + '1', SIG2 = '3' + 'y'.repeat(86) + '2';
+    const evm = [{ id: 'a', type: 'send', wallet: '0x1', hash: EVMH, chainId: 8453, fromChainId: 8453, timestamp: now }];
+    const sol = { id: 'b', type: 'send', wallet: 'W', hash: SIG, chainId: SOLID, fromChainId: SOLID, timestamp: now };
+    const br = { id: 'c', type: 'bridge', hash: SIG2, fromChainId: SOLID, toChainId: 1, fromChain: 'Solana', toChain: 'Ethereum', timestamp: now };
+    let r = runHistory(evm); assert.ok(!/Solana/.test(r.chips), 'no Solana chip for an EVM-only History'); assert.ok(/All <b>1<\/b>/.test(r.chips));
+    r = runHistory(evm.concat([sol, br])); assert.ok(/Solana <b>2<\/b>/.test(r.chips), 'the Solana chip counts sends and bridges from Solana');
+    r = runHistory(evm.concat([sol, br]), c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes('https://solscan.io/tx/' + SIG) && !r.body.includes(EVMH), 'the Solana filter keeps only Solana entries and links Solscan');
+    r = runHistory(evm.concat([sol]), c => { c.window._txhQuery = 'solana'; }); assert.ok(r.body.includes(SIG) && !r.body.includes(EVMH), 'searching "solana" finds Solana entries');
+    r = runHistory(evm, c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes(EVMH) && r.ctx.window._txhFilter === 'all', 'a stuck Solana filter falls back to All when no Solana entry is left');
+
+    // every colour a Solana stylesheet hard-codes for text on dark cards has a light-mode rule
+    const light = fs.readFileSync(path.join(root, 'styles/base/light-mode-theme-overrides.css'), 'utf8');
+    for (const f of fs.readdirSync(path.join(root, 'styles/features/solana')).filter(n => n.endsWith('.css'))) {
+      for (const m of fs.readFileSync(path.join(root, 'styles/features/solana', f), 'utf8').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/(^|[;\s])color:\s*#(c4a1ff|fb7185)/i.test(m[2])) continue;
+        for (const sel of m[1].split(',').map(x => x.trim()).filter(Boolean)) assert.ok(light.includes('body.light-mode ' + sel) || /\.primary\b/.test(sel) /* filled button: a later rule sets white text */, f + ': ' + sel + ' has no light-mode rule');
+      }
+    }
+
+    // overlays are labelled dialogs; every button has a name; icon glyph text is hidden from screen readers
+    const parts = path.join(root, '..', 'html-src/partials/solana');
+    for (const f of fs.readdirSync(parts)) {
+      const h = fs.readFileSync(path.join(parts, f), 'utf8');
+      for (const m of h.matchAll(/<div class="send-overlay sol-ov[^"]*"[^>]*>/g)) assert.ok(/role="dialog"/.test(m[0]) && /aria-modal="true"/.test(m[0]) && /aria-label="[^"]+"/.test(m[0]), f + ': overlay is not a labelled dialog: ' + m[0].slice(0, 90));
+      for (const m of h.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)) assert.ok(/aria-label="[^"]+"/.test(m[1]) || m[2].replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '').replace(/<[^>]+>/g, '').trim().length > 0, f + ': unnamed button ' + m[0].slice(0, 90));
+      assert.ok(!/<span class="material-icons-round">/.test(h), f + ': icon glyph text is not aria-hidden');
+    }
+    assert.ok(!/<span class=\\?"material-icons-round\\?">/.test(fs.readFileSync(path.join(root, 'scripts/features/solana/sol-wallets-ui.js'), 'utf8')), 'sol-wallets-ui icons are aria-hidden');
+  }
+
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');

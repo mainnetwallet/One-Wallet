@@ -1,9 +1,9 @@
 <!-- ══════ SOLANA SWAP (P4, Jupiter): swap page, token sheet, confirm sheet. Logic: sol-swap.js + sol-swap-ui.js ══════ -->
-<div class="send-overlay sol-ov" id="sol-swap-overlay" style="z-index:830;">
+<div class="send-overlay sol-ov" id="sol-swap-overlay" role="dialog" aria-modal="true" aria-label="Swap on Solana" style="z-index:830;">
   <div class="send-modal" data-no-swipe="1">
     <div class="send-header">
       <div class="send-back-btn" role="button" aria-label="Back" onclick="SOL.swap.close()">
-        <span class="material-icons-round">arrow_back</span>
+        <span class="material-icons-round" aria-hidden="true">arrow_back</span>
       </div>
       <div class="send-header-title">Swap</div>
       <div class="send-network-badge"><div class="network-dot" style="background:#9945ff;"></div><span>Solana</span></div>
@@ -28,7 +28,7 @@
         <div class="send-token-pill" role="button" aria-label="Choose the token to pay with" onclick="SOL.swap.openTokens('pay')">
           <span class="send-pill-icon" id="sol-sw-pay-icon"></span>
           <span id="sol-sw-pay-sym">SOL</span>
-          <span class="material-icons-round">expand_more</span>
+          <span class="material-icons-round" aria-hidden="true">expand_more</span>
         </div>
         <input type="text" inputmode="decimal" id="sol-sw-amount" class="send-amount-input" placeholder="0" autocomplete="off"
           aria-label="Amount to pay" oninput="SOL.swap.onAmount(this)" />
@@ -43,7 +43,7 @@
       </div>
 
       <div class="sol-sw-flip-wrap">
-        <button type="button" class="sol-sw-flip" aria-label="Swap direction" onclick="SOL.swap.flip()"><span class="material-icons-round">swap_vert</span></button>
+        <button type="button" class="sol-sw-flip" aria-label="Swap direction" onclick="SOL.swap.flip()"><span class="material-icons-round" aria-hidden="true">swap_vert</span></button>
       </div>
 
       <div class="send-amount-box sol-sw-box">
@@ -51,7 +51,7 @@
         <div class="send-token-pill" role="button" aria-label="Choose the token to receive" onclick="SOL.swap.openTokens('recv')">
           <span class="send-pill-icon" id="sol-sw-recv-icon"></span>
           <span id="sol-sw-recv-sym">Select</span>
-          <span class="material-icons-round">expand_more</span>
+          <span class="material-icons-round" aria-hidden="true">expand_more</span>
         </div>
         <div class="send-amount-input sol-sw-recv-amt empty" id="sol-sw-recv-amt" aria-live="polite">0</div>
         <div class="send-amount-usd" id="sol-sw-recv-usd"></div>
@@ -69,21 +69,21 @@
       <div class="send-status" id="sol-sw-status"></div>
 
       <button class="send-btn" id="sol-sw-btn" type="button" onclick="SOL.swap.review()" disabled>
-        <span class="material-icons-round">swap_horiz</span><span id="sol-sw-btn-label">Enter an amount</span>
+        <span class="material-icons-round" aria-hidden="true">swap_horiz</span><span id="sol-sw-btn-label">Enter an amount</span>
       </button>
       <div class="sol-sw-powered">Swaps by Jupiter. Every transaction is checked and simulated before you sign.</div>
     </div>
   </div>
 </div>
 
-<div class="send-overlay sol-ov sol-sheet-ov" id="sol-sw-token-overlay" style="z-index:840;" onclick="if(event.target===this)SOL.swap.closeTokens()">
+<div class="send-overlay sol-ov sol-sheet-ov" id="sol-sw-token-overlay" role="dialog" aria-modal="true" aria-label="Choose token" style="z-index:840;" onclick="if(event.target===this)SOL.swap.closeTokens()">
   <div class="sol-sheet" data-no-swipe="1" style="max-height:80vh;">
     <div class="sol-sheet-title" id="sol-sw-token-title">Select token</div>
     <div class="sol-sw-mint-wrap" id="sol-sw-mint-wrap" style="display:none;">
       <div class="send-to-wrap">
         <input type="text" id="sol-sw-mint" class="send-input" placeholder="Paste a token address (mint)" aria-label="Token address"
           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" onkeydown="if(event.key==='Enter')SOL.swap.addMint()" />
-        <div class="send-icon-btn" role="button" aria-label="Use this token" title="Use this token" onclick="SOL.swap.addMint()"><span class="material-icons-round">arrow_forward</span></div>
+        <div class="send-icon-btn" role="button" aria-label="Use this token" title="Use this token" onclick="SOL.swap.addMint()"><span class="material-icons-round" aria-hidden="true">arrow_forward</span></div>
       </div>
       <div class="sol-send-hint err" id="sol-sw-mint-hint"></div>
     </div>
@@ -92,7 +92,7 @@
   </div>
 </div>
 
-<div class="send-overlay sol-ov sol-sheet-ov" id="sol-sw-confirm-overlay" style="z-index:850;" onclick="if(event.target===this)SOL.swap.closeConfirm()">
+<div class="send-overlay sol-ov sol-sheet-ov" id="sol-sw-confirm-overlay" role="dialog" aria-modal="true" aria-label="Confirm swap" style="z-index:850;" onclick="if(event.target===this)SOL.swap.closeConfirm()">
   <div class="sol-sheet" data-no-swipe="1" style="max-height:88vh;overflow-y:auto;">
     <div class="sol-sheet-title">Confirm swap</div>
     <div class="sol-cf-box sol-swcf-legs">
@@ -101,7 +101,7 @@
         <div class="sol-swcf-amt" id="sol-swcf-pay">—</div>
         <div class="sol-cf-usd" id="sol-swcf-pay-usd"></div>
       </div>
-      <div class="sol-swcf-arrow"><span class="material-icons-round">arrow_downward</span></div>
+      <div class="sol-swcf-arrow"><span class="material-icons-round" aria-hidden="true">arrow_downward</span></div>
       <div class="sol-swcf-leg">
         <div class="sol-cf-label">You receive (estimated)</div>
         <div class="sol-swcf-amt" id="sol-swcf-recv">—</div>
@@ -114,7 +114,7 @@
     <a class="sol-cf-link" id="sol-swcf-link" target="_blank" rel="noopener noreferrer" style="display:none;">View on Solscan</a>
     <div class="sol-sheet-btns">
       <button type="button" class="sol-act" id="sol-swcf-cancel" onclick="SOL.swap.closeConfirm()">Cancel</button>
-      <button type="button" class="sol-act primary" id="sol-swcf-btn" onclick="SOL.swap.confirm()"><span class="material-icons-round">swap_horiz</span><span id="sol-swcf-btn-label">Confirm swap</span></button>
+      <button type="button" class="sol-act primary" id="sol-swcf-btn" onclick="SOL.swap.confirm()"><span class="material-icons-round" aria-hidden="true">swap_horiz</span><span id="sol-swcf-btn-label">Confirm swap</span></button>
     </div>
   </div>
 </div>

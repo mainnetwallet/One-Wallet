@@ -283,13 +283,13 @@
       var row = document.createElement('div'); row.className = 'sol-w';
       var name = w.label || ('Wallet #' + (i + 1));
       row.innerHTML = '<div class="sol-w-top"><div class="sol-w-n">' + (i + 1) + '</div><div class="sol-w-name">' + esc(name) + '</div><div style="flex:1"></div>'
-        + '<button type="button" class="sol-ib" data-a="rename" aria-label="Rename wallet"><span class="material-icons-round">edit</span></button>'
-        + '<button type="button" class="sol-ib" data-a="scan" aria-label="Open in Solscan"><span class="material-icons-round">open_in_new</span></button></div>'
+        + '<button type="button" class="sol-ib" data-a="rename" aria-label="Rename wallet"><span class="material-icons-round" aria-hidden="true">edit</span></button>'
+        + '<button type="button" class="sol-ib" data-a="scan" aria-label="Open in Solscan"><span class="material-icons-round" aria-hidden="true">open_in_new</span></button></div>'
         + '<div class="sol-w-addr"><div class="wg-mono sol-w-a">' + esc(w.address) + '</div>'
-        + '<button type="button" class="sol-ib" data-a="copy" aria-label="Copy address"><span class="material-icons-round">content_copy</span></button>'
-        + '<button type="button" class="sol-ib" data-a="qr" aria-label="Receive"><span class="material-icons-round">qr_code_2</span></button></div>'
-        + '<div class="sol-w-exp"><button type="button" class="sol-xb" data-a="key"><span class="material-icons-round">vpn_key</span>Secret key</button>'
-        + (w.hasPhrase ? '<button type="button" class="sol-xb" data-a="phrase"><span class="material-icons-round">menu_book</span>Recovery phrase</button>' : '') + '</div>';
+        + '<button type="button" class="sol-ib" data-a="copy" aria-label="Copy address"><span class="material-icons-round" aria-hidden="true">content_copy</span></button>'
+        + '<button type="button" class="sol-ib" data-a="qr" aria-label="Receive"><span class="material-icons-round" aria-hidden="true">qr_code_2</span></button></div>'
+        + '<div class="sol-w-exp"><button type="button" class="sol-xb" data-a="key"><span class="material-icons-round" aria-hidden="true">vpn_key</span>Secret key</button>'
+        + (w.hasPhrase ? '<button type="button" class="sol-xb" data-a="phrase"><span class="material-icons-round" aria-hidden="true">menu_book</span>Recovery phrase</button>' : '') + '</div>';
       row.addEventListener('click', function (ev) {
         var b = ev.target.closest ? ev.target.closest('[data-a]') : null; if (!b) return;
         ev.stopPropagation();
