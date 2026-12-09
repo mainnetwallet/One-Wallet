@@ -4,7 +4,10 @@ Goal: the Solana chain must look and behave exactly like the EVM chains in One W
 same pickers). The Solana engine (`SOL.*`, see [solana.md](solana.md)) stays; the screens are moved onto the EVM
 markup / classes, and Solana is finally selectable in the EVM chain pickers.
 
-One PR (`feat/solana-ui-parity`), one commit per task (`ui-parity(Tn): ...`). Each commit ticks its box here.
+T0-T1 landed in PR #13 (`feat/solana-ui-parity`). From T2 on the work continues in PR #14 (`feat/solana-evm-ui`,
+branched from `feat/solana-ui-parity`), one commit per task (`ui-parity(Tn): ...`), pushed as soon as each task is done.
+Each commit ticks its box here. Rule of thumb: Solana must behave like switching ETH -> BNB, same screens, no
+Solana-only UI unless it is needed.
 To resume in a new chat: read this file and `git log`, take the first unchecked task.
 
 ## Findings (before the work)
@@ -43,5 +46,5 @@ To resume in a new chat: read this file and `git log`, take the first unchecked 
 
 ## Notes per finished task
 
-- T0: progress file created, PR opened.
+- T0: progress file created, PR opened (#13). PR #14 opened for T2 onward on `feat/solana-evm-ui`.
 - T1: Solana Send page now uses the EVM pieces. Token sheet = EVM `send-sheet` / `sw-tp-*` rows (search, Paste, chip row, highest value first, swipe-to-close). FROM / TO pickers = the EVM right-hand drawers filled by the shared `WDU.renderList` (new optional `addrOf`); Solana recents sit above the groups. Confirm sheet = the EVM `#send-confirm-sheet` (new `showSendConfirmShell()` + `window.SendConfirmOwner` guard + `#csheet-extra` slot for rent / total / notes / status). Fee row = EVM `send-fee-row` with the four speeds as `send-gas-pill` chips. Success overlay was already `_sndSsoOpen`. Android Back closes Solana drawer / sheet / page in order. Assumption: wallet USD values in the drawers are off for Solana (`values:false`) until a Solana balance source feeds WUV.
