@@ -134,6 +134,7 @@ function openTxHistory() {
 }
 
 async function txhCheckPendingStatuses() {
+  try { if (window.SOL && SOL.history) SOL.history.check(); } catch (_e) { /* Solana entries only */ }
   const allTxs  = loadTxHistory();
   // Also re-check Rubic entries marked failed in the last 24h — a false FAIL can still flip to SUCCESS
   const pending = allTxs.filter(t => {

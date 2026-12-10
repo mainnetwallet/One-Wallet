@@ -226,7 +226,7 @@ function swFetchQuotes() {
   const amt = parseFloat(SW.fromAmount);
   if (!amt || amt <= 0) return;
   if (!SW.fromToken || !SW.toToken) return;
-  if (SW.fromToken.sym === SW.toToken.sym) return;
+  if (window.SwapSol ? SwapSol.same(SW.fromToken, SW.toToken) : SW.fromToken.sym === SW.toToken.sym) return;
 
   // ── Wallet Guard: no wallet → no API call ──
   if (!SW.walletConnected || !SW.walletAddress) {

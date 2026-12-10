@@ -301,20 +301,21 @@
       }
       // unknown: it may still land. Keep the sheet with a link so the person can check before swapping again.
       T.unknown = true; resetExecBtn('Close');
+      if (/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(res.signature || '')) { record(snap, res, false, true); if (SOL.history) SOL.history.checkSoon(20000); }
       setSheetStatus('Couldn’t confirm it yet. It may still go through. Check Solscan before swapping again.', 'error'); setSheetLink(res.signature, S.from);
       clearTimeout(T.btimer); T.btimer = setTimeout(function () { try { SS.loadBalances(true); } catch (e1) { /* ignore */ } }, 8000); paintButton();
     } catch (e2) {
       T.sending = false; T.ready = null; T.closeOnly = true; resetExecBtn('Close'); setSheetStatus(ENG.friendlyError(e2), 'error'); paintButton();
     }
   }
-  function record(snap, res, failed) {
+  function record(snap, res, failed, pending) {
     try {
       if (typeof window.saveTxToHistory !== 'function') return;
       var inSym = sym(snap.f), outSym = sym(snap.r);
       window.saveTxToHistory({
         type: 'swap', hash: res.signature || null, pair: snap.inUi + ' ' + inSym + ' → ' + snap.outUi + ' ' + outSym,
         fromAmt: snap.inUi, fromToken: inSym, toAmt: snap.outUi, toToken: outSym, dex: 'Jupiter',
-        chainId: SOL.CHAIN_ID, fromChainId: SOL.CHAIN_ID, toChainId: SOL.CHAIN_ID, fromChain: 'Solana', toChain: 'Solana', wallet: snap.from, isDry: !!failed, failed: !!failed
+        chainId: SOL.CHAIN_ID, fromChainId: SOL.CHAIN_ID, toChainId: SOL.CHAIN_ID, fromChain: 'Solana', toChain: 'Solana', wallet: snap.from, isDry: !!failed, failed: !!failed, solPending: !!pending
       });
     } catch (e) { /* history must never break a finished swap */ }
   }

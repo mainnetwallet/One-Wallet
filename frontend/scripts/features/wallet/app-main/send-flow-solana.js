@@ -610,13 +610,13 @@
     btn.appendChild(row);
     btn.appendChild(el('div', 'send-btn-sub', sub || ''));
   }
-  function recordHistory(snap, res, failed) {
+  function recordHistory(snap, res, failed, pending) {
     try {
       if (typeof window.saveTxToHistory !== 'function') return;
       window.saveTxToHistory({
         type: 'send', hash: res.signature, chainId: SOL.CHAIN_ID, fromChainId: SOL.CHAIN_ID,
         pair: snap.ui + ' ' + snap.sym + ' → ' + short(snap.to), wallet: snap.from, walletIndex: 1,
-        block: res.slot || null, isDry: false, failed: !!failed, fromAmt: snap.ui, fromToken: snap.sym, amount: snap.ui, symbol: snap.sym
+        block: res.slot || null, isDry: false, failed: !!failed, solPending: !!pending, fromAmt: snap.ui, fromToken: snap.sym, amount: snap.ui, symbol: snap.sym
       });
     } catch (e) { /* history must never break a finished send */ }
   }
@@ -675,6 +675,8 @@
         return;
       }
       // unknown: it may still land. Clear the amount so it is not sent twice by one tap, and link to the explorer.
+      // History shows it as Pending and resolves it from the chain by its signature.
+      if (/^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(res.signature || '')) { recordHistory(snap, res, false, true); if (SOL.history) SOL.history.checkSoon(20000); }
       done(); refreshLight();
       status('Couldn’t confirm it yet. It may still go through. Check Solscan before sending again.', 'error',
         /^[1-9A-HJ-NP-Za-km-z]{60,100}$/.test(res.signature || '') ? SOL.CHAIN.explorerTx + res.signature : null);

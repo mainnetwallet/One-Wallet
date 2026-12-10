@@ -109,7 +109,7 @@ function renderTxHistory() {
     const isBridge = tx.type === 'bridge';
     const isSend   = tx.type === 'send' || (!isBridge && tx.type !== 'swap' && !!tx.wallet);
     const kind     = isBridge ? 'bridge' : (isSend ? 'send' : 'swap');
-    const status   = tx.isDry ? 'dry-run' : (tx.pendingRecv === true ? 'pending' : (tx.failed === true ? 'failed' : 'confirmed'));
+    const status   = tx.isDry ? 'dry-run' : ((tx.pendingRecv === true || tx.solPending === true) ? 'pending' : (tx.failed === true ? 'failed' : 'confirmed'));
     // non-EVM networks this entry touches (as the sender or the receiver)
     const fams = [...new Set([tx.chainId, tx.fromChainId, tx.toChainId].filter(isFam).map(Number))];
     return { tx, idx, kind, status, fams, key: String(tx.id || ('i' + idx)) };

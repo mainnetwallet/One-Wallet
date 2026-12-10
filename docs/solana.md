@@ -67,6 +67,7 @@ Engines (no DOM unless noted):
 | `features/solana/sol-dapp.js` | dApp engine: per-site connections, message / transaction decoding and analysis, simulation, signing |
 | `features/solana/sol-dapp-ui.js` | `oneHandleSolanaRequest`: dApp request sheets through the existing `_openModal` (no HTML of its own) |
 | `features/solana/sol-walletconnect.js` | answers `solana:` WalletConnect requests with the dApp engine and sheets |
+| `features/solana/sol-history.js` | resolves Solana send / swap entries that were left Pending (outcome unknown) from the chain by signature |
 | `features/solana/sol-family.js` | registers Solana in `ChainFamilies` (adapter: chain, address check, derive, secret parse, store, `home`, `rpc`) unless switched off |
 | `dapp/sol-provider.js` (asset) | Wallet Standard wallet + `window.solana` / `window.phantom.solana` injected by `InAppBrowserActivity` |
 
@@ -205,15 +206,10 @@ node tools/sol-wc-selftest.js   # offline: Solana in WalletConnect, account swit
   Connect Wallet panel of the Swap page is the Solana-aware one.
 - **Connected-wallets drawer** (WDU list) and Solana-only groups in the EVM group selection (`selectedGroupIds`) are
   EVM-only; Copy all / address list include the linked Solana wallets of whole selected EVM groups.
-- **Same-symbol Solana tokens** cannot be swapped against each other from the Swap page (the shared button checks
-  compare symbols; EVM code untouched).
-- **Bridge success card** shows the generic letter icon for a Solana token.
 - **Address lookup tables:** accounts a v0 transaction loads through lookup tables are not part of the swap balance
   diff and are not decoded in the dApp sheet (the sheet says so).
 - **dApp browser:** a page connected to a Solana wallet that is then deleted keeps its in-page account until reload
   (nothing can be signed for it). No Phantom `request({method})` API, no `solana:signIn`.
-- **History:** the `unknown` (unconfirmed) outcome of a Solana send / swap is not written to History (the sheet shows
-  the Solscan link).
 - No limit orders / DCA, no batch Send on Solana, no Solana price chart sheet (a Solana Home card opens Swap).
 
 ## Not tested live

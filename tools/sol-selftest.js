@@ -1223,6 +1223,12 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         assert.ok(typeof global.getPickerChains === 'function', 'getPickerChains is loaded');
         if (!SOL.swap) load('scripts/features/solana/sol-swap.js'); // (the engine is loaded before the Swap branch in the app)
         load('scripts/features/swap/swap-flow-solana.js'); const SS = global.SwapSol; assert.ok(SS && SS.active && SS.onChainSet);
+        // follow-up: two Solana tokens with the same symbol but another mint are different tokens; EVM pairs keep the symbol comparison
+        { const A = { sym: 'USDC', sol: { mint: USDC_MINT, native: false } }, B = { sym: 'USDC', sol: { mint: 'So11111111111111111111111111111111111111112', native: false } }, N = { sym: 'SOL', sol: { native: true, mint: null } };
+          assert.ok(!SS.same(A, B), 'same symbol, other mint = other token'); assert.ok(SS.same(A, Object.assign({}, A)) && !SS.same(A, N) && !SS.same(N, null));
+          assert.ok(SS.same({ sym: 'ETH' }, { sym: 'ETH' }) && !SS.same({ sym: 'ETH' }, { sym: 'USDC' }), 'EVM pairs: symbol comparison unchanged');
+          const sw = f => fs.readFileSync(path.join(root, 'scripts/features/swap/swap-wallet-drawer', f), 'utf8');
+          for (const f of ['swap-update-button.js', 'swap-amount-fetch-and-rpc-fallback.js', 'swap-confirm-and-execute.js', 'swap-key-input-init-and-token-box.js']) assert.ok(/SwapSol \? SwapSol\.same\(/.test(sw(f)) && /\.sym === /.test(sw(f)), 'follow-up: ' + f + ' uses same() with the EVM comparison as fallback'); }
 
         // EVM ids and the flag-off case never take the branch
         assert.ok(!SS.isSol(8453) && !SS.isSol(null) && !SS.isSol(undefined) && SS.isSol(SOL.CHAIN_ID) && !SS.active());
@@ -2300,6 +2306,54 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       SOL.family = null; SOL.ui.createNote(); eq(node.textContent, OLD, 'P15: flag off -> old Create note');
       SOL.family = fam; SOL.ui.createNote(); assert.ok(/EVM \+ Solana address/.test(node.textContent), 'P15: family on -> Create note mentions Solana');
       SOL.ui.createNote(); assert.ok(/EVM \+ Solana address/.test(node.textContent)); global.document = realDoc; }
+  }
+
+  // ══ follow-up: unknown Solana outcome is written to History as Pending and resolved from the chain; bridge icon tile ══
+  {
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const SIG = '5'.repeat(88), SIG2 = '4'.repeat(88);
+    let store = [], rpcAnswer = null, rendered = 0, timers = [];
+    const win = { SOL: { rpc: { call: async (m, a) => { if (rpcAnswer instanceof Error) throw rpcAnswer; return rpcAnswer(m, a); } } },
+      loadTxHistory: () => JSON.parse(JSON.stringify(store)), saveTxHistory: t => { store = JSON.parse(JSON.stringify(t)); }, renderTxHistory: () => { rendered++; }, updateTxMenuBadge: () => {} };
+    vm.runInNewContext(rd('scripts/features/solana/sol-history.js'), { window: win, setTimeout: (f, ms) => { timers.push(ms); }, Date, Number, String, Array, Object, RegExp, Promise }, { filename: 'sol-history.js' });
+    const H = win.SOL.history; assert.ok(H && H.check && H.checkSoon);
+    const old = Date.now() - 11 * 60 * 1000;
+    store = [
+      { id: 'a', type: 'send', hash: SIG, solPending: true, timestamp: Date.now() },
+      { id: 'b', type: 'swap', hash: SIG2, solPending: true, timestamp: old },
+      { id: 'c', type: 'bridge', hash: SIG, pendingRecv: true, timestamp: old },        // a bridge entry is never touched here
+      { id: 'd', type: 'send', hash: '0x' + 'a'.repeat(64), solPending: true, timestamp: old }, // not a Solana signature: ignored
+    ];
+    rpcAnswer = async (m, a) => { eq(m, 'getSignatureStatuses'); eq(JSON.stringify(a[1]), JSON.stringify({ searchTransactionHistory: true })); eq(JSON.stringify(a[0]), JSON.stringify([SIG, SIG2])); return { value: [{ confirmationStatus: 'finalized', err: null, slot: 77 }, null] }; };
+    eq(await H.check(), 2, 'both pending entries resolved');
+    eq(store[0].solPending, false); eq(store[0].failed, false); eq(store[0].block, 77);
+    eq(store[1].solPending, false); eq(store[1].failed, true); assert.ok(store[1].solNotLanded, 'never landed after 10 minutes = failed');
+    eq(store[2].pendingRecv, true, 'bridge entry untouched'); eq(store[3].solPending, true, 'non-Solana hash ignored'); assert.ok(rendered >= 1);
+    // an on-chain error marks it failed; "not found yet" within 10 minutes stays pending; an RPC error changes nothing
+    store = [{ id: 'e', type: 'send', hash: SIG, solPending: true, timestamp: Date.now() }, { id: 'f', type: 'swap', hash: SIG2, solPending: true, timestamp: Date.now() }];
+    rpcAnswer = async () => ({ value: [{ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }, null] });
+    eq(await H.check(), 1); eq(store[0].failed, true); eq(store[0].solPending, false); eq(store[1].solPending, true, 'still pending while it may land');
+    rpcAnswer = new Error('rpc down'); eq(await H.check(), 0); eq(store[1].solPending, true);
+    rpcAnswer = async () => ({ value: [{ confirmationStatus: 'processed', err: null }] }); eq(await H.check(), 0, 'processed only: keep waiting'); eq(store[1].solPending, true);
+    H.checkSoon(5000); eq(timers, [5000]);
+    // wiring: the unknown outcome of Send and Swap is recorded as pending (only with a real signature), History shows it as Pending and checks on open
+    const sd = rd('scripts/features/wallet/app-main/send-flow-solana.js'), st = rd('scripts/features/swap/swap-flow-solana-trade.js');
+    assert.ok(/recordHistory\(snap, res, false, true\)/.test(sd) && /solPending: !!pending/.test(sd), 'send: unknown -> pending entry');
+    assert.ok(/record\(snap, res, false, true\)/.test(st) && /solPending: !!pending/.test(st), 'swap: unknown -> pending entry');
+    assert.ok(/tx\.solPending === true\) \? 'pending'/.test(rd('scripts/features/wallet/app-main/tx-history-render.js')), 'History renders solPending as Pending');
+    assert.ok(/SOL\.history\.check\(\)/.test(rd('scripts/features/wallet/app-main/tx-history-store-and-status.js')), 'History open resolves pending Solana entries');
+    const idx = fs.readFileSync(path.join(root, '..', 'html-src', 'index.src.html'), 'utf8');
+    assert.ok(idx.indexOf('sol-rpc.js') < idx.indexOf('sol-history.js') && idx.indexOf('tx-history-store-and-status.js') !== -1, 'sol-history.js is loaded after the RPC engine');
+    // bridge success card: Solana token without a logo gets a tinted letter tile; EVM tokens and logo tokens get ''
+    delete global.BridgeSol; global.br = { toChain: { family: 'svm' } }; global.window = global.window || global;
+    load('scripts/features/bridge/bridge-flow-solana.js'); const BSi = global.BridgeSol; assert.ok(BSi && BSi.iconHtml);
+    const solTok = { symbol: 'BONK', address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', logoURI: '', sol: { native: false } };
+    const tile = BSi.iconHtml(solTok, 36); assert.ok(/^<div style="width:36px;height:36px/.test(tile) && />B<\/div>$/.test(tile), 'letter tile');
+    eq(BSi.iconHtml({ symbol: 'ETH', address: '0x0000000000000000000000000000000000000000', logoURI: '' }, 36), '', 'EVM token: not handled here');
+    eq(BSi.iconHtml(Object.assign({}, solTok, { logoURI: 'https://x/y.png' }), 36), '', 'token with a logo: existing helper');
+    const evilTok = { symbol: '<img src=x onerror=alert(1)>', address: 'x', sol: {} }; assert.ok(!/<img|onerror/.test(BSi.iconHtml(evilTok, 36)), 'markup in a symbol never reaches the tile');
+    assert.ok(/_bsoSol && _bsoSol\(br\.fromToken, 36\)\) \|\| _tiHtml\(br\.fromToken, 36\)/.test(rd('scripts/features/bridge/execute/bridge-success-overlay.js')), 'success card tries the Solana tile first, EVM helper after');
+    delete global.br;
   }
 
   console.log('sol-selftest: all checks passed');

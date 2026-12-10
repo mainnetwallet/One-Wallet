@@ -671,11 +671,27 @@
     if (active() && !S.from) { setWallet(pickWallet()); try { brUpdateSenderRow(); } catch (e) { /* ignore */ } if (S.from) loadBalances(true); }
   });
 
+  // Success-card icon for a Solana token that has no logo: a tinted letter tile (same idea as the Send / Swap success cards).
+  // Returns '' for anything that is not a Solana token, so the EVM icon helper stays in charge. Text is reduced to one safe character.
+  var TILE = ['#9945ff', '#14f195', '#3b82f6', '#f59e0b', '#ef4444', '#06b6d4'];
+  function iconHtml(tok, size) {
+    try {
+      if (!tok || tok.logoURI) return '';
+      var br_ = window.br, isSolTok = !!tok.sol || (br_ && br_.toToken === tok && br_.toChain && br_.toChain.family === 'svm');
+      if (!isSolTok) return '';
+      var sym_ = safe(tok.symbol, 12) || '?', ch = /[A-Za-z0-9]/.test(sym_.charAt(0)) ? sym_.charAt(0).toUpperCase() : '?';
+      var h = 0, seed = String(tok.address || sym_); for (var i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+      var col = tok.color ? safeColor(String(tok.color).split(',')[0]) : TILE[h % TILE.length];
+      var n = Math.max(16, Math.min(64, Number(size) || 36)), r = Math.round(n * 0.3);
+      return '<div style="width:' + n + 'px;height:' + n + 'px;border-radius:' + r + 'px;background:' + col + '33;border:1px solid ' + col + '66;display:flex;align-items:center;justify-content:center;font-size:' + Math.round(n * 0.5) + 'px;font-weight:800;color:' + col + ';flex-shrink:0;">' + ch + '</div>';
+    } catch (e) { return ''; }
+  }
+
   window.BridgeSol = {
     isSol: isSol, active: active, list: list, chainRow: chainRow, onPick: onPick, flipBlocked: flipBlocked, tokenList: tokenList, renderTokens: renderTokens, filter: filter,
     refreshBalance: refreshBalance, paintBalance: paintBalance, setPct: setPct, onAmount: onAmount, renderPanel: renderPanel, fetchRoutes: fetchRoutes,
     review: review, confirmReady: confirmReady, decorateConfirm: decorateConfirm, execute: execute, recipientHint: recipientHint, recipient: recipient,
     defaultRecipient: defaultRecipient, checkHistory: checkHistory, address: function () { return S.from; }, state: function () { return S; }, POLL: POLL,
-    keyOf: keyOf, safe: safe
+    keyOf: keyOf, safe: safe, iconHtml: iconHtml
   };
 })();

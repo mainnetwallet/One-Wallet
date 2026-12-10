@@ -42,7 +42,7 @@ function swUpdateButton() {
   const amt = parseFloat(_inputVal) || 0;
   if (!amt || amt <= 0) { _dim('Enter Amount', 'edit'); return; }
   if (!SW.toToken)      { _dim('Select Token', 'token'); return; }
-  if (SW.fromToken && SW.toToken && SW.fromToken.sym === SW.toToken.sym) {
+  if (SW.fromToken && SW.toToken && (window.SwapSol ? SwapSol.same(SW.fromToken, SW.toToken) : SW.fromToken.sym === SW.toToken.sym)) {
     _dim('Select Different Token', 'swap_horiz'); return;
   }
   if (SW.fromToken && SW.fromToken.balance !== undefined) {

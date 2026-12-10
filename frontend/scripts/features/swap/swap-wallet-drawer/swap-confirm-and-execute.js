@@ -143,7 +143,7 @@ window.swHandleAction = function() {
   const amt = parseFloat(SW.fromAmount);
   if (!amt || amt <= 0) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Enter an amount to swap'); return; }
   if (!SW.toToken) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Select a token to receive'); return; }
-  if (SW.fromToken && SW.toToken && SW.fromToken.sym === SW.toToken.sym) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Select different tokens'); return; }
+  if (SW.fromToken && SW.toToken && (window.SwapSol ? SwapSol.same(SW.fromToken, SW.toToken) : SW.fromToken.sym === SW.toToken.sym)) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Select different tokens'); return; }
   if (SW.fromToken && SW.fromToken.balance !== undefined && amt > SW.fromToken.balance) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Insufficient balance'); return; }
 
   if (window.SwapSol && SwapSol.active()) { SwapSol.review(); return; } // Solana: always through the Confirm sheet (Expert mode does not skip it)

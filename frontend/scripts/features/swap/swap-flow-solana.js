@@ -307,10 +307,18 @@
   SOL.on('store:locked', function () { S.from = null; S.tokens = []; S.loaded = false; S.lamports = null; S.loadSeq++; _loading = null; if (active()) { SW.walletConnected = false; SW.walletAddress = ''; SW.walletPK = null; paintBalances(); } });
   SOL.on('store:loaded', function () { if (active() && !S.from) { setWallet(pickWallet()); if (S.from) loadBalances(true); try { if (typeof _swUpdateConnectBtn === 'function') _swUpdateConnectBtn(); } catch (e) { /* ignore */ } } });
 
+  // Same token? Two Solana tokens are the same only when their mint is the same (symbols can repeat); every other pair keeps
+  // the symbol comparison the EVM swap always used.
+  function same(a, b) {
+    if (!a || !b) return false;
+    if (a.sol && b.sol) return keyOf(a) === keyOf(b);
+    return a.sym === b.sym;
+  }
+
   window.SwapSol = {
     isSol: isSol, active: active, onChainSet: onChainSet, tokens: tokens, updateBalances: updateBalances, loadBalances: loadBalances,
     filter: filter, usePasted: usePasted, pick: pick, keyOf: keyOf, renderPanel: renderPanel, spendable: spendable, spendableNum: spendableNum,
-    setMax: setMax, resolve: resolve, safeColor: safeColor,
+    setMax: setMax, resolve: resolve, safeColor: safeColor, same: same,
     address: function () { return S.from; }, state: function () { return S; }, mintOf: mintOf
   };
 })();
