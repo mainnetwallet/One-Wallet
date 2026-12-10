@@ -66,11 +66,12 @@
     var n = parseInt(($('numAddresses') || {}).value, 10); if (!(n >= 1)) n = 1;
     if (n > 1000) n = 1000;
     var h = $('rangeHint');
-    if (h) h.textContent = 'Wallets #' + s + ' to #' + (s + n - 1) + ' · ' + n + ' per phrase';
+    var sp = (window.ThSol && window.ThSol.phrasePath) ? window.ThSol.phrasePath(($('derivationPath') || {}).value) : null;
+    if (h) h.textContent = (sp ? (sp.error ? sp.error : 'Solana wallets #') : 'Wallets #') + (sp && sp.error ? '' : s + ' to #' + (s + n - 1) + ' · ' + n + ' per phrase' + (sp ? ' · base58 keys' : ''));
   };
   document.addEventListener('input', function (e) {
     var id = e.target && e.target.id;
-    if (id === 'startIndex' || id === 'numAddresses') window.ktUpdateRangeHint();
+    if (id === 'startIndex' || id === 'numAddresses' || id === 'derivationPath') window.ktUpdateRangeHint();
   });
   document.addEventListener('DOMContentLoaded', window.ktUpdateRangeHint);
 

@@ -483,6 +483,8 @@
       if (clr) clr.style.display = q ? 'block' : 'none';
 
       var all = getAllTHChains();
+      // Solana is listed only where the tool supports it (Balance Check); every other tool keeps the EVM list
+      if (__NX._thCPSection === 'balanceCheck' && window.ThSol) all = all.concat(window.ThSol.rows());
       var filtered = q ? all.filter(function(c) {
         return c.name.toLowerCase().includes(q) || c.symbol.toLowerCase().includes(q) || String(c.chainId||'').includes(q);
       }) : all;
@@ -507,7 +509,7 @@
         item.innerHTML = '<div class="hcp-chain-emoji" style="' + (chain.chainId===1?'border:1.5px solid #627EEA44;':'') + '">'
           + logoHtml + '</div>'
           + '<div class="hcp-chain-info"><div class="hcp-chain-name">' + chain.name + '</div>'
-          + '<div class="hcp-chain-sub">Chain ID: ' + (chain.chainId||'—') + ' · ' + chain.symbol + '</div></div>'
+          + '<div class="hcp-chain-sub">' + (chain.isFamily ? 'Non-EVM' : 'Chain ID: ' + (chain.chainId||'—')) + ' · ' + chain.symbol + '</div></div>'
           + (isSel ? '<span class="material-icons-round" style="font-size:18px;color:var(--accent-primary);flex-shrink:0;">check_circle</span>'
                    : '<span style="width:18px;flex-shrink:0;"></span>');
         if (chain.logoURI && typeof _fixChainLogos === 'function') _fixChainLogos(item);

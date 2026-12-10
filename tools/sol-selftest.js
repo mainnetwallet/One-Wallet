@@ -2136,6 +2136,129 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     assert.ok(bw.includes('getPickerChains()') && !/function getBrowserChainListJson[\s\S]{0,300}getAllChains\(\)\s*:\s*\[\]\)\s*\n\s*\.filter/.test(bw), 'the browser chain list reads the picker list');
   }
 
+  // ══ P14: Transfer Hub (Balance Check, Phrase to Key, Key to Address; every other tool stays EVM-only) ══
+  {
+    const T = 'scripts/features/transfer/transfer-hub/';
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const SOLID = SOL.CHAIN_ID;
+    if (!SOL.tokens) load('scripts/features/solana/sol-tokens.js');
+    const mk = () => { const a = {}; const n = { value: '', placeholder: '', textContent: '', innerHTML: '', style: {}, className: '', children: [], attrs: a,
+      setAttribute(k, v) { a[k] = String(v); }, getAttribute(k) { return k in a ? a[k] : null; }, hasAttribute(k) { return k in a; }, removeAttribute(k) { delete a[k]; },
+      appendChild(c) { n.children.push(c); return c; }, classList: { add() {}, remove() {}, contains: () => false } }; return n; };
+    const els = {}; const $e = id => els[id] || (els[id] = mk());
+    const realDoc = global.document; global.document = { getElementById: $e, createElement: mk, createDocumentFragment: mk, querySelector: () => null };
+    load(T + 'transfer-hub-solana.js'); const Th = global.ThSol; assert.ok(Th);
+    const kpA = solanaWeb3.Keypair.generate(), kpB = solanaWeb3.Keypair.generate();
+    const b58Key = SOL.b58.encode(kpA.secretKey), jsonKey = JSON.stringify(Array.from(kpB.secretKey));
+    const addrA = kpA.publicKey.toBase58(), addrB = kpB.publicKey.toBase58();
+    const ADDR = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk';
+
+    // ── the network row, only for the tool that can use it ──
+    { const r = Th.rows(); eq(r.length, 1); eq([r[0].chainId, r[0].name, r[0].symbol, r[0].isFamily, r[0].family], [SOLID, 'Solana', 'SOL', true, 'svm']);
+      eq(r[0].rpcs, SOL.rpc.endpoints()); eq(r[0].explorer.includes('solscan'), true); assert.ok(!/\/tx\/?$/.test(r[0].explorer)); }
+    { const rm = rd('scripts/shared/rpc-manager/rpc-manager.js');
+      eq(rm.split('ThSol.rows()').length, 2, 'exactly one picker lists the Solana row');
+      assert.ok(/_thCPSection === 'balanceCheck' && window\.ThSol\) all = all\.concat\(window\.ThSol\.rows\(\)\)/.test(rm));
+      assert.ok(!/ThSol/.test(rm.slice(rm.indexOf('window.getAllTHChains = function'), rm.indexOf('window.getTHExplorer = '))), 'getAllTHChains() (every other tool) never lists Solana'); }
+    // flag off: no row, no Solana branch
+    { const savedCF = window.ChainFamilies, savedFam = SOL.family;
+      delete window.ChainFamilies; backing.one_solana_enabled = '0'; load('scripts/shared/chain-families.js'); load('scripts/features/solana/sol-family.js');
+      eq(Th.rows(), []); $e('rpcUrlBalanceCheck').attrs['data-chainid'] = String(SOLID); eq(Th.isBalanceCheck(), false, 'flag off: the EVM path runs');
+      delete backing.one_solana_enabled; window.ChainFamilies = savedCF; SOL.family = savedFam; }
+    // which network is picked: the id the picker writes into the hidden RPC input
+    { const el = $e('rpcUrlBalanceCheck'); el.attrs['data-chainid'] = String(SOLID); eq(Th.isBalanceCheck(), true);
+      for (const id of ['8453', '1', '', 'abc']) { el.attrs['data-chainid'] = id; eq(Th.isBalanceCheck(), false, 'EVM id ' + id + ' keeps the EVM path'); }
+      delete el.attrs['data-chainid']; eq(Th.isBalanceCheck(), false); }
+
+    // ── input parsing ──
+    { const p = Th.parse('first ' + ADDR + ', ' + addrA + '\n' + b58Key + ' label ' + jsonKey + ' ' + ADDR + ' 0x' + 'a'.repeat(40) + ' 0x' + 'b'.repeat(64) + ' junk');
+      eq(p.items.map(x => x.address), [ADDR, addrA, addrB], 'order kept, duplicates dropped, labels and 0x text ignored'); eq([p.addrs, p.keys], [2, 1], 'addresses / keys counted (a key whose address was already listed is a duplicate)');
+      eq(Th.found(addrA + ' ' + b58Key), { n: 1, keys: 0, addrs: 1 }); eq(Th.found(b58Key + ' ' + jsonKey), { n: 2, keys: 2, addrs: 0 });
+      eq(Th.found(addrA + ' ' + ADDR), { n: 2, keys: 0, addrs: 2 }); eq(Th.found(''), { n: 0, keys: 0, addrs: 0 });
+      // a 32-byte base58 text is an ADDRESS (never read as a seed); only 64-byte secrets are keys
+      eq(Th.parse(SOL.b58.encode(kpA.secretKey.slice(0, 32))).items.length, 1); eq(Th.parse(SOL.b58.encode(kpA.secretKey.slice(0, 32))).keys, 0);
+      eq(Th.keyAddresses(addrA + ' ' + b58Key + ' ' + jsonKey + ' ' + ADDR), [{ address: addrA }, { address: addrB }], 'Key -> Address: keys only');
+      // a secret key is not kept anywhere
+      const big = Array.from({ length: 5 }, () => addrA).join(' '); eq(Th.parse(big).items.length, 1);
+      const many = Array.from({ length: Th.MAX_INPUTS + 50 }, () => new solanaWeb3.PublicKey(rnd(32)).toBase58()).join('\n'); eq(Th.parse(many).items.length, Th.MAX_INPUTS, 'input cap'); }
+
+    // ── Balance Check run (mocked RPC) ──
+    { const MINT = new solanaWeb3.PublicKey(rnd(32)).toBase58(), orig = { gb: SOL.rpc.getBalance, ai: SOL.rpc.getAccountInfo, fa: SOL.tokens.fetchAccounts };
+      const logs = [], out = { list: null, shown: 0 }; let stop = false;
+      const ctx = { log: (t, m) => logs.push(t + ': ' + m), stopped: () => stop, fmt: x => String(x), setResults: l => { out.list = l; }, show: () => { out.shown++; } };
+      $e('inputBalanceCheck').value = ADDR + '\n' + addrA + ' ' + b58Key + ' ' + addrB; $e('tokenAddressBalanceCheck').value = '';
+      $e('totalBalanceSum'); $e('totalAddressesBalance');
+      // native: SOL, one failing address is reported and does not stop the run
+      SOL.rpc.getBalance = async a => { if (a === addrB) throw new Error('boom <img src=x onerror=alert(1)>'); return a === ADDR ? 2500000000n : 1n; };
+      await Th.bcRun(ctx);
+      eq(out.list.map(r => [r.address, r.balance, r.symbol, r.raw]), [[ADDR, '2.5', 'SOL', 2500000000n], [addrA, '0.000000001', 'SOL', 1n]]); eq(out.shown, 1);
+      eq($e('totalBalanceSum').textContent, '2.500000001'); eq($e('totalAddressesBalance').textContent, '3');
+      assert.ok(logs.some(l => /^error: .*Failed - boom/.test(l)) && !logs.some(l => /[<>]/.test(l)), 'network text is cleaned before the innerHTML log');
+      // token: the mint is verified on chain first; a wrong address stops the run before any wallet is asked
+      out.list = null; $e('tokenAddressBalanceCheck').value = 'not-a-mint'; logs.length = 0; await Th.bcRun(ctx); eq(out.list, null); assert.ok(logs.some(l => /needs a Solana token mint/.test(l)));
+      $e('tokenAddressBalanceCheck').value = '0x' + 'a'.repeat(40); logs.length = 0; await Th.bcRun(ctx); eq(out.list, null, 'an EVM token address is refused, not silently treated as native');
+      let asked = 0; SOL.rpc.getBalance = async () => { asked++; return 0n; };
+      $e('tokenAddressBalanceCheck').value = MINT; SOL.rpc.getAccountInfo = async () => ({ owner: SOL.PROGRAMS.system, data: { parsed: { type: 'mint', info: { decimals: 6 } } } });
+      logs.length = 0; await Th.bcRun(ctx); eq(out.list, null); assert.ok(logs.some(l => /not a token mint/.test(l))); eq(asked, 0);
+      SOL.rpc.getAccountInfo = async () => ({ owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 6 } } } });
+      SOL.tokens.fetchAccounts = async a => (a === ADDR ? { byMint: { [MINT]: { mint: MINT, decimals: 6, amountRaw: 1234567n } }, partial: false }
+        : a === addrA ? { byMint: {}, partial: false } : { byMint: {}, partial: true });
+      logs.length = 0; await Th.bcRun(ctx);
+      eq(out.list.map(r => [r.address, r.balance, r.raw]), [[ADDR, '1.234567', 1234567n], [addrA, '0', 0n]], 'held / not held; "partly unavailable" is a failure, never a made-up 0');
+      assert.ok(logs.some(l => /Failed - token accounts partly unavailable/.test(l)));
+      eq($e('totalBalanceSum').textContent, '1.234567 ' + SOL.tokens.shortMint(MINT)); eq(asked, 0, 'token mode never asks the SOL balance');
+      // Stop
+      stop = true; out.list = null; logs.length = 0; await Th.bcRun(ctx); assert.ok(logs.some(l => /Stopped/.test(l))); eq(out.list.length, 0);
+      stop = false; $e('inputBalanceCheck').value = 'nothing useful here'; logs.length = 0; out.list = null; await Th.bcRun(ctx); eq(out.list, null); assert.ok(logs.some(l => /No valid Solana/.test(l)));
+      Object.assign(SOL.rpc, { getBalance: orig.gb, getAccountInfo: orig.ai }); SOL.tokens.fetchAccounts = orig.fa; }
+
+    // ── Phrase to Key: the existing "Derivation path" box ──
+    { eq(Th.phrasePath("m/44'/60'/0'/0/0"), null); eq(Th.phrasePath(''), null); eq(Th.phrasePath("m/44'/0'/0'/0/0"), null); eq(Th.phrasePath(undefined), null);
+      eq(Th.phrasePath("m/44'/501'/0'/0'"), { scheme: 'bip44change' }); eq(Th.phrasePath("m/44'/501'/7'/0'"), { scheme: 'bip44change' }); eq(Th.phrasePath(" m/44'/501'/0' "), { scheme: 'bip44' });
+      for (const bad of ["m/44'/501'", "m/44'/501'/0'/1'", "m/44'/501'/0/0", "m/44'/501'/0'/0'/0'", "m/44'/501'/x'"]) assert.ok(Th.phrasePath(bad).error, 'refused: ' + bad);
+      const sd = Th.seed(PHRASE); const d0 = Th.derive(sd, 0, 'bip44change');
+      eq([d0.address, d0.path], [ADDR, "m/44'/501'/0'/0'"], 'the well-known Phantom address of the public test phrase'); eq(SOL.b58.decode(d0.secret).length, 64);
+      eq(SOL.parseSecret(d0.secret).publicKey.toBase58(), ADDR, 'the shown key imports back to the same address');
+      eq(Th.derive(sd, 3, 'bip44').path, "m/44'/501'/3'"); eq(Th.derive(sd, 3, 'bip44').address, SOL.derive.fromPhrase(PHRASE, 3, 'bip44').publicKey.toBase58());
+      assert.throws(() => Th.seed('abandon abandon'), /Invalid recovery phrase/); }
+    // the real generateKeysFromPhrase on a mini DOM: an EVM path is unchanged, a Solana path shows Solana wallets
+    { const ctx = { window: null, document: { getElementById: $e, createElement: mk, createDocumentFragment: mk, querySelector: () => null, addEventListener() {} }, ethers: global.ethers, ThSol: Th, setTimeout, Date, console, Math, parseInt, Number, String, Array,
+        logMessagePhraseToKey: (t, m) => ctx._logs.push(t + ': ' + m), safeShowElement: () => {}, updatePhraseCount: () => {}, _logs: [] };
+      ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd(T + 'phrase-to-keys-and-copy-helpers.js'), ctx);
+      const run = async (pathText, n) => { $e('mnemonicInput').value = PHRASE; $e('derivationPath').value = pathText; $e('numAddresses').value = String(n); $e('startIndex').value = '0';
+        ctx._logs.length = 0; const c = $e('generatedKeysContainer'); c.children = []; await vm.runInContext('generateKeysFromPhrase()', ctx);
+        return { rows: c.children.flatMap(x => (x.attrs && x.attrs['data-addr'] ? [x] : x.children)).filter(x => x.attrs && x.attrs['data-addr']), logs: ctx._logs.slice(), all: Array.from(ctx.generatedAddresses || []) }; };
+      const evm = await run("m/44'/60'/0'/0/0", 2);
+      eq(evm.rows.length, 2); eq(evm.rows.map(r => r.attrs['data-addr']), [0, 1].map(i => ethers.HDNodeWallet.fromPhrase(PHRASE, undefined, "m/44'/60'/0'/0/" + i).address), 'EVM: same addresses as before');
+      eq(evm.rows[0].attrs['data-key'], ethers.HDNodeWallet.fromPhrase(PHRASE, undefined, "m/44'/60'/0'/0/0").privateKey); assert.ok(/^0x[0-9a-f]{64}$/.test(evm.rows[1].attrs['data-key']));
+      const sol = await run("m/44'/501'/0'/0'", 3);
+      eq(sol.rows.length, 3); eq(sol.rows[0].attrs['data-addr'], ADDR); eq(sol.all, [0, 1, 2].map(i => SOL.derive.fromPhrase(PHRASE, i, 'bip44change').publicKey.toBase58()));
+      for (const r of sol.rows) { assert.ok(SOL.isAddress(r.attrs['data-addr'])); eq(SOL.parseSecret(r.attrs['data-key']).publicKey.toBase58(), r.attrs['data-addr']); assert.ok(!/0x/.test(r.attrs['data-key'])); }
+      assert.ok(sol.rows[0].innerHTML.includes("m/44'/501'/0'/0'") && sol.rows[2].innerHTML.includes("m/44'/501'/2'/0'"), 'row titles show the Solana path per wallet');
+      const legacy = await run("m/44'/501'/0'", 1); eq(legacy.rows[0].attrs['data-addr'], SOL.derive.fromPhrase(PHRASE, 0, 'bip44').publicKey.toBase58());
+      const bad = await run("m/44'/501'/0'/1'", 1); eq(bad.rows.length, 0); assert.ok(bad.logs.some(l => /Solana path must be/.test(l)), 'a half-right Solana path is refused, not derived as EVM');
+      const back = await run("m/44'/60'/0'/0/0", 1); eq(back.rows[0].attrs['data-addr'], evm.rows[0].attrs['data-addr'], 'EVM again after Solana'); }
+
+    // ── wiring: one early branch each, the EVM text below it stays ──
+    { const bc = rd(T + 'multikey-balance-check.js'), p2k = rd(T + 'phrase-to-keys-and-copy-helpers.js'), k2a = rd(T + 'key-to-address-conversion.js'), A = 'scripts/features/transfer/';
+      assert.ok(bc.indexOf('window.ThSol.isBalanceCheck()') > 0 && bc.indexOf('window.ThSol.isBalanceCheck()') < bc.indexOf("const rpcUrl = document.getElementById('rpcUrlBalanceCheck')"), 'Solana branch comes before the EVM RPC checks');
+      assert.ok(bc.includes('const wallet = new ethers.Wallet(item);') && bc.includes('ethers.formatEther(totalBalance)') && bc.includes('ethers.isAddress(tokenAddress)'), 'EVM Balance Check text is intact');
+      assert.ok(p2k.includes('window.ThSol.phrasePath(derivationPath)') && p2k.includes("ethers.HDNodeWallet.fromMnemonic(mnemonicObj, modifiedPath)") && p2k.includes('rootNode.derivePath(modifiedPath.slice(2))'));
+      assert.ok(k2a.includes('window.ThSol.keyAddresses(input)') && k2a.includes('new ethers.Wallet(key)'));
+      assert.ok(rd(A + 'balance-check-ui-sync.js').includes('window.ThSol.isBalanceCheck()') && rd(A + 'key-address-tools-ui-sync.js').includes("id === 'derivationPath'"));
+      const idx = fs.readFileSync(path.join(root, '..', 'html-src', 'index.src.html'), 'utf8'); assert.ok(idx.indexOf('transfer-hub/key-to-address-conversion.js') < idx.indexOf('transfer-hub/transfer-hub-solana.js') && idx.indexOf('sol-tokens.js') < idx.indexOf('transfer-hub-solana.js'));
+      // every other Transfer Hub tool is EVM-only: none of their files may mention the Solana adapter or the picker list
+      const allowed = new Set(['transfer-hub-solana.js', 'multikey-balance-check.js', 'phrase-to-keys-and-copy-helpers.js', 'key-to-address-conversion.js']);
+      for (const f of fs.readdirSync(path.join(root, 'scripts/features/transfer/transfer-hub')).filter(n => n.endsWith('.js') && !allowed.has(n))) {
+        const t = rd(T + f); assert.ok(!/ThSol|getPickerChains\(|isFamilyChain\(/.test(t), 'EVM-only tool file mentions Solana: ' + f); }
+      for (const f of fs.readdirSync(path.join(root, 'scripts/features/transfer')).filter(n => n.endsWith('.js') && !['balance-check-ui-sync.js', 'key-address-tools-ui-sync.js'].includes(n))) assert.ok(!/ThSol/.test(rd(A + f)), f);
+      // the adapter itself: read-only, no signing, no secret in storage / logs, textContent only for network text
+      const th = rd(T + 'transfer-hub-solana.js').replace(/\/\/.*$/gm, '');
+      assert.ok(!/sendRaw|signTransaction|keypairFor|localStorage|sessionStorage|console\.|innerHTML/.test(th), 'ThSol never signs, stores or logs');
+    }
+    global.document = realDoc; delete global.ThSol;
+  }
+
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');

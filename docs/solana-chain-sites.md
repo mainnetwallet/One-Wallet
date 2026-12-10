@@ -107,3 +107,22 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 `isFamilyChain(chainId)`, `familyOf(chainId)`; the registry also exposes `ChainFamilies.isFamilyChain` / `ChainFamilies.familyOf`.
 Family rows sit after the built-in EVM chains and before custom chains; with `localStorage.one_solana_enabled = '0'` no family is
 registered, so `getPickerChains()` equals `getAllChains()` and every branch is off.
+
+## Transfer Hub (P14): what Solana can do there
+
+The Transfer Hub tools are built on pasted raw private keys, ethers providers and EVM contracts. They list networks through
+`getAllTHChains()` (built from `getAllChains()`), which never contains Solana, so a tool that is left alone never shows a broken
+Solana row. The decision per tool:
+
+| Tool | Solana | How |
+|---|---|---|
+| Balance Check | **supported** | the tool's own network picker (`thRenderChainList`, section `balanceCheck` only) lists Solana; addresses or secret keys give the SOL balance, or the balance of one SPL mint (verified on chain first); read-only (`window.ThSol`, `transfer-hub-solana.js`) |
+| Phrase to Key | **supported** | a Solana path in the existing "Derivation path" box (`m/44'/501'/0'/0'` Phantom, `m/44'/501'/0'` legacy) shows base58 addresses and 64-byte base58 keys on the same screen; any other `m/44'/501'/..` path is refused, never derived as EVM |
+| Key to Address | **supported** | a pasted 64-byte Solana secret key (base58 or `[..]` JSON) shows its address; the key is not kept |
+| Batch Transfer, Multi Key Native, Wallet to Wallet, Self Transfer | unsupported | they sign with pasted keys and EVM batch / token contracts; the Solana rule is that a secret leaves the store only through `SOL.store.keypairFor`. Solana sends are Send / Swap / Bridge |
+| NFT Transfer, Token Approval Manager, Withdraw Manager | unsupported | EVM-only concepts (ERC-721/1155, ERC-20 allowances, saved withdraw contracts) |
+| Delegation (EIP-7702), Exchange deposit / withdraw, Base swap bot | unsupported | EVM-only; they keep `getAllChains()` |
+
+`tools/sol-selftest.js` (P14 block) checks that no other Transfer Hub file mentions `ThSol`, `getPickerChains()` or `isFamilyChain()`,
+and that `getAllTHChains()` never lists Solana. The "not available for Solana yet" toasts the brief mentioned do not exist on `main`
+(grep found none outside `features/solana/`), so nothing had to be replaced.
