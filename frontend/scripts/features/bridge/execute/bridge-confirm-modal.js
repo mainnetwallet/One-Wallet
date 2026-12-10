@@ -13,6 +13,9 @@
         return;
       }
 
+      // Solana destination: the receiving address and the route's echo of it are checked before the modal opens
+      if (window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive() && !window.BridgeSol.destGate()) return;
+
       const route    = br.routes[br.selectedRoute];
       const isSame   = br.fromChain && br.toChain && br.fromChain.id === br.toChain.id;
       const est      = route.estimate || {};
@@ -175,6 +178,7 @@
       var _solNotes = document.getElementById('brc-sol-notes');
       if (_solNotes) _solNotes.textContent = '';
       if (window.BridgeSol && window.BridgeSol.active()) window.BridgeSol.decorateConfirm();
+      else if (window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive()) window.BridgeSol.decorateDestConfirm();
 
       // ── Show modal ──
       var modal = document.getElementById('br-confirm-modal');

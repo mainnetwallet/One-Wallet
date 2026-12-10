@@ -1586,13 +1586,13 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
 
       // wiring + source rules (P8: Swap runs on the existing page; the separate Solana Swap screens are gone)
       { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), H = f => fs.readFileSync(path.join(root, '..', 'html-src', f), 'utf8'), idx = H('index.src.html'), home = H('partials/page-home.html'), W = 'scripts/features/swap/swap-wallet-drawer/';
-        for (const re of [/sol-swap\.js/g, /styles\/features\/solana\/sol-swap\.css/g, /swap-flow-solana-trade\.js/g, /styles\/features\/swap\/swap-solana\.css/g]) eq((idx.match(re) || []).length, 1, String(re));
+        for (const re of [/sol-swap\.js/g, /swap-flow-solana-trade\.js/g, /styles\/features\/swap\/swap-solana\.css/g]) eq((idx.match(re) || []).length, 1, String(re));
         assert.ok(!idx.includes('sol-swap-ui') && !idx.includes('sol-swap-overlays'), 'the separate Solana Swap page is gone');
         assert.ok(!fs.existsSync(path.join(root, 'scripts/features/solana/sol-swap-ui.js')) && !fs.existsSync(path.join(root, '..', 'html-src/partials/solana/sol-swap-overlays.html')));
         assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-family.js'));
         assert.ok(idx.indexOf('swap-flow-solana.js') < idx.indexOf('swap-flow-solana-trade.js'), 'the trading half extends SwapSol');
         eq((home.match(/SwapSol\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks the Solana branch first'); assert.ok(!home.includes('SOL.swap.fromHome'));
-        eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first (P10 replaces it)');
+        eq((home.match(/BridgeSol\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks the Bridge branch first (P10)');
         { const tt = [], had = global.activeHomeChainId; global.showToast = m => tt.push(m); global.activeHomeChainId = 8453; eq(SOL.home.notYet('Bridge'), false); eq(tt.length, 0); assert.ok(SOL.family, 'family registered');
           global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; delete global.showToast; }
         assert.ok(/opts\.explorerBase/.test(rd('scripts/features/swap/swap-success-overlay.js')), 'the success overlay honours explorerBase');
@@ -1775,114 +1775,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         eq((code.match(/keypairFor\(/g) || []).length, 1, 'one place reads a secret'); assert.ok(!/innerHTML|document\.|revealSecret|revealPhrase|secretKey|parseSecret/.test(code)); assert.ok(!/\b\d+n\b/.test(src), 'BigInt(...) only, no n literals');
         assert.ok(!/[Aa]pi[_-]?[Kk]ey\s*[:=]\s*['"][A-Za-z0-9-]{16,}/.test(src), 'no key in the source'); }
 
-      // ══ P5 Bridge screens (sol-bridge-ui.js, mini DOM, mocked LI.FI + chain) ══
-      { const htmlSets = [], reg = {}, SP = SOL.prices;
-        class N5 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
-          get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
-          set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
-          get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets.push(String(v)); this.children = []; this._text = ''; }
-          appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
-          remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
-          removeChild(c) { c.remove(); return c; }
-          setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
-          get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
-          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
-          all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
-        global.Image = class extends N5 { constructor() { super('img'); } };
-        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N5('div'), { id })), createElement: t => new N5(t), addEventListener() {}, readyState: 'complete' };
-        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), isOpen = id => $$(id).classList.contains('open');
-        const toasts = []; global.showToast = m => { toasts.push(String(m)); }; global.haptic = () => {};
-        const hist = []; global.saveTxToHistory = e => { hist.push(e); }; global.loadTxHistory = () => hist; global.saveTxHistory = () => {};
-        const KEYS = ['0x' + '11'.repeat(32), '0x' + '22'.repeat(32)], EVM = KEYS.map(k => ethers.computeAddress(k));
-        global.loadWalletGroups = () => [{ id: 'evm-g', name: 'Main <b>', keys: KEYS.slice(), labels: ['Hot', ''] }];
-        const getGroup0 = S3.getGroup; S3.getGroup = id => { const g = getGroup0.call(S3, id); return g && id === g3.id ? Object.assign({}, g, { linkedGroupId: 'evm-g' }) : g; };
-        load('scripts/features/solana/sol-bridge-ui.js'); assert.ok(B.open && B.review && B.confirm && B.fromHome);
-        B.ui.quoteDelay = 0; B.ui.refreshMs = 600000; B.ui.pollMs = 0; B.ui.pollMax = 5;
-        const acct5 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
-        rpc.getTokenAccountsByOwner = async (o, p) => (p === TOK ? [acct5(USDC, '20000000', 6)] : []);
-        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_bridge_slip_v1; delete backing.one_sol_bridge_dest_v1;
-        let refreshed = 0; const refresh0 = SOL.home.refresh; SOL.home.refresh = () => { refreshed++; };
-        resetL(); resetST(); chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0); chain.sent = []; chain.statuses = [];
-        const QW = 40;
-
-        // Home hook: only on the Solana pill
-        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(B.fromHome(), false); SOL.home.isActive = () => true; eq(B.fromHome(), true); assert.ok(isOpen('sol-bridge-overlay')); await wait(QW); B.close(); SOL.home.isActive = ia; }
-        backing.one_solana_enabled = '0'; eq(B.open(), false); assert.ok(/switched off/.test(toasts.pop())); delete backing.one_solana_enabled;
-
-        // open: balance, defaults (Base, USDC), your own wallet pre-filled, button states
-        eq(B.open(), true); await wait(QW);
-        eq([txt('sol-br-bal'), txt('sol-br-pay-sym'), txt('sol-br-net-name'), txt('sol-br-recv-sym'), txt('sol-br-from-addr')], ['Balance 5 SOL', 'SOL', 'Base', 'USDC', FROM]); assert.ok(/TxGroup/.test(txt('sol-br-from-name')));
-        eq($$('sol-br-dest').value, EVM[0], 'the wallet that lines up with the Solana wallet is pre-filled'); assert.ok(/Your wallet: Hot/.test(txt('sol-br-dest-hint'))); eq(txt('sol-br-dest-label'), 'Receiving address on Base');
-        eq(txt('sol-br-btn-label'), 'Enter an amount'); eq($$('sol-br-btn').disabled, true); eq($$('sol-br-slip').all('sol-tier').map(b => b.textContent), ['Auto', '0.5%', '1%', '3%']);
-        // amount -> debounced route preview
-        log5.length = 0; B.onAmount({ value: '1' }); eq(txt('sol-br-btn-label'), 'Finding a route…'); await wait(QW);
-        eq(txt('sol-br-btn-label'), 'Review'); eq($$('sol-br-btn').disabled, false); eq(txt('sol-br-recv-amt'), '149'); assert.ok(/≈ \$150\.00/.test(txt('sol-br-pay-usd')) && /≈ \$149\.00/.test(txt('sol-br-recv-usd')));
-        { const d = txt('sol-br-details'); assert.ok(/1 SOL ≈ 149 USDC/.test(d) && /0\.7%/.test(d) && /148 USDC/.test(d) && /≈ 2 min/.test(d) && /≈ \$0\.75/.test(d) && /Mayan bSwift · Mayan Swift, Jupiter/.test(d), d); }
-        eq(log5.filter(u => u.includes('/quote?')).length, 1, 'one preview request'); eq(new URL(log5[0]).searchParams.get('toAddress'), EVM[0]);
-        // the destination decides the preview
-        B.onDest({ value: FROM }); eq(txt('sol-br-btn-label'), 'Invalid address'); assert.ok(/That is a Solana address/.test(txt('sol-br-dest-hint')));
-        { const flip = EVM[0].replace(/[a-f]/i, c => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())); B.onDest({ value: flip }); eq(txt('sol-br-btn-label'), 'Invalid address', 'a wrong mixed-case checksum'); }
-        B.onDest({ value: '' }); eq(txt('sol-br-btn-label'), 'Enter receiving address'); assert.ok(/A Solana address does not work here/.test(txt('sol-br-dest-hint')));
-        B.onDest({ value: EVM[1].toLowerCase() }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review'); assert.ok(/Not one of your wallets/.test(txt('sol-br-dest-hint')) === false, 'it is one of your wallets'); eq(new URL(log5[log5.length - 1]).searchParams.get('toAddress'), EVM[1], 'sent in checksum form');
-        { B.openWallets(); const rows = $$('sol-br-wallet-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/Hot/.test(rows[0].textContent) && rows[0].textContent.includes(EVM[0]) && /Wallet 2/.test(rows[1].textContent)); rows[0].onclick(); eq($$('sol-br-dest').value, EVM[0]);
-          assert.ok(!txt('sol-bridge-overlay').includes(KEYS[0].slice(2)) && !txt('sol-br-wallet-list').includes(KEYS[1].slice(2)), 'no private key reaches the page'); await wait(QW); }
-        // networks: the kind of token follows, the choice is remembered
-        B.openChains(); eq($$('sol-br-chain-list').all('sol-wp-row').length, 7); $$('sol-br-chain-list').all('sol-wp-row')[0].onclick(); await wait(QW);
-        eq([txt('sol-br-net-name'), txt('sol-br-recv-sym')], ['Ethereum', 'USDC']); eq(JSON.parse(backing.one_sol_bridge_dest_v1), { chainId: 1, token: EVM_USDC }); eq(new URL(log5[log5.length - 1]).searchParams.get('toChain'), '1');
-        B.openTokens('recv'); eq($$('sol-br-token-list').all('sol-wp-row').map(r => r.children[1].children[0].textContent), ['ETH', 'USDC', 'USDT']); $$('sol-br-token-list').all('sol-wp-row')[0].onclick(); await wait(QW);
-        eq(txt('sol-br-recv-sym'), 'ETH'); eq(JSON.parse(backing.one_sol_bridge_dest_v1).token, 'native'); B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[5].onclick(); eq(txt('sol-br-recv-sym'), 'BNB', 'native follows the network'); await wait(QW);
-        B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[1].onclick(); await wait(QW); eq([txt('sol-br-net-name'), txt('sol-br-recv-sym')], ['Base', 'ETH']);
-        // a pasted receive token is looked up, marked unverified, and warned about
-        B.openTokens('recv'); { const A2 = '0x' + '12'.repeat(20); $$('sol-br-taddr').value = 'zzz'; await B.addToken(); assert.ok(/not a valid token address/.test(txt('sol-br-taddr-hint'))); $$('sol-br-taddr').value = A2; await B.addToken(); await wait(QW);
-          eq(txt('sol-br-recv-sym'), 'WEIRDb'); assert.ok(/isn.t on the default list/.test(txt('sol-br-notes'))); eq(new URL(log5[log5.length - 1]).searchParams.get('toToken'), ethers.getAddress(A2)); }
-        B.openTokens('recv'); $$('sol-br-token-list').all('sol-wp-row')[1].onclick(); await wait(QW); B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[1].onclick(); B.openTokens('recv'); $$('sol-br-token-list').all('sol-wp-row').filter(r => /USDC/.test(r.textContent))[0].onclick(); await wait(QW);
-        // pay token list: SOL + held USDC; the amount resets
-        B.openTokens('pay'); eq($$('sol-br-token-list').all('sol-wp-row').length, 2); $$('sol-br-token-list').all('sol-wp-row')[1].onclick(); eq([txt('sol-br-pay-sym'), txt('sol-br-btn-label')], ['USDC', 'Enter an amount']);
-        B.onAmount({ value: '25' }); eq(txt('sol-br-btn-label'), 'Not enough USDC'); B.onAmount({ value: '1.1234567' }); eq(txt('sol-br-btn-label'), 'Too many decimals'); B.openTokens('pay'); $$('sol-br-token-list').all('sol-wp-row')[0].onclick();
-        // slippage: remembered and sent; Max keeps rent + 0.02 SOL
-        $$('sol-br-slip').all('sol-tier')[2].onclick(); eq(backing.one_sol_bridge_slip_v1, '100'); B.onAmount({ value: '1' }); await wait(QW); eq(new URL(log5[log5.length - 1]).searchParams.get('slippage'), '0.01');
-        $$('sol-br-slip').all('sol-tier')[3].onclick(); assert.ok(/High slippage/.test(txt('sol-br-slip-hint'))); $$('sol-br-slip').all('sol-tier')[0].onclick(); await wait(QW);
-        B.setPct(100); eq(SOL.parseUnits($$('sol-br-amount').value, 9), 5000000000n - 890880n - 20000000n, 'Max keeps rent + 0.02 SOL'); await wait(QW);
-        // value-loss warnings and block, route errors
-        L.quote = q => ({ status: 200, json: lifi(q, { estimate: Object.assign(lifi(q).estimate, { toAmountUSD: '120.00' }) }) }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review'); assert.ok(/much less value/.test(txt('sol-br-notes')));
-        L.quote = q => ({ status: 200, json: lifi(q, { estimate: Object.assign(lifi(q).estimate, { toAmountUSD: '90.00' }) }) }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Too much value lost'); eq($$('sol-br-btn').disabled, true);
-        L.quote = () => ({ status: 404, json: { message: 'No available quotes' } }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Can’t bridge'); assert.ok(/No bridge route/.test(txt('sol-br-status')));
-        resetL(); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review');
-
-        // review fails closed: an unsafe transaction shows a message and no confirm sheet
-        L.tx = () => bTx({ pid: randAddr() }); await B.review(); assert.ok(/No route passed the safety check/.test(txt('sol-br-status'))); assert.ok(!isOpen('sol-br-confirm-overlay')); resetL(); await wait(QW);
-        // review -> confirm sheet shows the real transaction's numbers
-        await B.review(); assert.ok(isOpen('sol-br-confirm-overlay'));
-        eq([txt('sol-brcf-pay'), txt('sol-brcf-recv'), txt('sol-brcf-dest')], ['1 SOL', '149 USDC', EVM[0]]); assert.ok(/You receive on Base/.test(txt('sol-brcf-recv-label')));
-        { const r = txt('sol-brcf-rows'); assert.ok(/FromSolana/.test(r) && /ToBase/.test(r) && /Minimum received148 USDC/.test(r) && /Solana fee \+ deposits≈ 0\.002247 SOL/.test(r) && /Slippage\s*Auto \(0\.5%\)|SlippageAuto \(0\.5%\)/.test(r), r); assert.ok(/can.t be recovered/.test(txt('sol-brcf-warn')) && /Checked before signing/.test(txt('sol-brcf-warn'))); }
-        // confirm: signs + sends, history entry (pending), progress until it arrives
-        chain.sent = []; chain.statuses = [{ confirmationStatus: 'confirmed', slot: 5, err: null }]; let st5 = 0; const HASH = '0x' + 'cd'.repeat(32);
-        L.status = () => ({ status: 200, json: ++st5 < 3 ? { status: 'PENDING' } : { status: 'DONE', substatus: 'COMPLETED', receiving: { txHash: HASH, amount: '148500000' } } });
-        await B.confirm(); await wait(QW);
-        eq(chain.sent.length, 1); { const sent = W3.VersionedTransaction.deserialize(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(edOk(sent.message.serialize(), sent.signatures[0], FROM)); eq(hist[0].hash, SOL.b58.encode(sent.signatures[0])); }
-        eq([hist.length, hist[0].type, hist[0].pair, hist[0].fromAmt, hist[0].toAmt, hist[0].toChain, hist[0].toChainId, hist[0].fromChainId, hist[0].provider], [1, 'bridge', 'SOL → USDC', '1', '149', 'Base', 8453, SOL.CHAIN_ID, 'lifi']);
-        eq([hist[0].pendingRecv, hist[0].recvHash], [false, HASH], 'the arrival updated the history entry'); eq(txt('sol-brcf-title'), 'Bridge started'); assert.ok(/Arrived on Base/.test(txt('sol-brcf-status')));
-        assert.ok($$('sol-brcf-link').href === SOL.CHAIN.explorerTx + hist[0].hash && $$('sol-brcf-link2').href === 'https://basescan.org/tx/' + HASH); eq($$('sol-brcf-cancel').style.display, 'none'); assert.ok(refreshed >= 1);
-        await B.confirm(); assert.ok(!isOpen('sol-bridge-overlay'), 'Done closes everything'); eq(B.isOpen(), false);
-
-        // a transfer that fails on chain, one that is not sent, a stale route
-        eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); await B.review(); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 6, err: { InstructionError: [5, { Custom: 6001 }] } }];
-        await B.confirm(); await wait(QW); eq(hist.length, 2); eq([hist[1].pendingRecv, hist[1].failed], [false, true]); assert.ok(/failed on Solana/.test(txt('sol-brcf-status')) && /Nothing was bridged/.test(txt('sol-brcf-status'))); await B.confirm(); eq(B.isOpen(), false);
-        eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); await B.review(); chain.statuses = []; chain.sent = []; { const sr = rpc.sendRaw; rpc.sendRaw = async () => { throw new Error('rpc down'); }; await B.confirm(); rpc.sendRaw = sr; }
-        eq(hist.length, 2, 'nothing was recorded for a transfer that was never sent'); assert.ok(txt('sol-brcf-status').length > 0); eq(txt('sol-brcf-btn-label'), 'Close'); B.closeConfirm(); await B.confirm(); B.close();
-        { eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); let tt = 1000; B.configure({ now: () => tt }); await B.review(); tt += 20001; chain.sent = []; const r0 = txt('sol-brcf-pay'); await B.confirm(); await wait(QW);
-          assert.ok(/route was updated/.test(txt('sol-brcf-status'))); eq(chain.sent.length, 0, 'a stale route is refreshed, never sent'); eq(r0, '1 SOL'); B.configure({ now: null }); B.close(); }
-
-        // lock / wallet switch; wiring in the real files
-        eq(B.open(), true); await wait(QW); SOL.emit('store:locked'); eq(B.isOpen(), false);
-        { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = rd('index.html'), home = rd('index.html'), uiSrc = rd('scripts/features/solana/sol-bridge-ui.js'), part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-bridge-overlays.html'), 'utf8');
-          for (const re of [/sol-bridge\.js/g, /sol-bridge-ui\.js/g, /styles\/features\/solana\/sol-bridge\.css/g]) assert.ok((idx.match(re) || []).length >= 1, 'index references ' + re);
-          assert.ok(idx.indexOf('solana/sol-swap.js"') < idx.indexOf('solana/sol-bridge.js"') && idx.indexOf('solana/sol-bridge.js"') < idx.indexOf('solana/sol-bridge-ui.js"'), 'engine before screens, after swap');
-          eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first');
-          for (const m of new Set(uiSrc.match(/\$\('(sol-br[a-z0-9-]*)'\)/g) || [])) { const id = m.slice(3, -2); assert.ok(part.includes('id="' + id + '"'), 'markup has #' + id); }
-          assert.ok(!/innerHTML|keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|\.secret\b/.test(uiSrc.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')), 'the screens never read a secret or write HTML'); assert.ok(!/\b\d+n\b/.test(uiSrc), 'BigInt(...) only');
-          eq(htmlSets.length, 0, 'nothing from the network was ever written as HTML'); }
-        S3.getGroup = getGroup0; SOL.home.refresh = refresh0; B.ui.quoteDelay = 800; B.ui.refreshMs = 30000; B.ui.pollMs = 8000; B.ui.pollMax = 120; }
+      // (the old Solana-only Bridge screens are gone: the existing Bridge page is tested in the P9 / P10 blocks below)
 
       rpc.getMultipleAccounts = saved5.gma; rpc.simulate = saved5.sim; rpc.getTokenAccountsByOwner = saved5.gta; B.configure({ http: null, sleep: null, now: null, minGapMs: 700 }); B._reset(); }
 
@@ -1905,7 +1798,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       global[n] = (...a) => { calls.push(n); };
     global._formatCurrencyDisplay = v => '$' + Number(v).toFixed(2); global.loadWalletGroups = () => [];
     if (!SOL.bridge) load('scripts/features/solana/sol-bridge.js');
-    delete global.BridgeSol; load('scripts/features/bridge/bridge-flow-solana.js'); const BS = global.BridgeSol; assert.ok(BS && BS.active && BS.onPick && BS.list && BS.execute && BS.review);
+    delete global.BridgeSol; load('scripts/features/bridge/bridge-flow-solana.js'); load('scripts/features/bridge/bridge-flow-solana-dest.js'); const BS = global.BridgeSol; assert.ok(BS && BS.active && BS.onPick && BS.list && BS.execute && BS.review);
 
     // EVM ids and the flag-off case never take a Solana branch
     assert.ok(!BS.isSol(8453) && !BS.isSol(null) && !BS.isSol(undefined) && BS.isSol(SOL.CHAIN_ID) && !BS.active(), 'EVM From chain: no Solana branch');
@@ -1915,12 +1808,12 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // the From picker lists Solana once (after the popular chains); the To picker and the EVM rows are unchanged
     { const base = [{ id: 8453, name: 'Base' }, { id: 1, name: 'Ethereum' }, { id: 324, name: 'zkSync' }, { id: 100, name: 'Gnosis' }];
       const from = BS.list('from', base), to = BS.list('to', base);
-      eq(from.filter(c => c.id === SOL.CHAIN_ID).length, 1); eq(from.map(c => c.id), [8453, 1, 324, SOL.CHAIN_ID, 100]); eq(to, base, 'To picker: no Solana row (P10)'); eq(base.length, 4, 'the live list is not mutated');
+      eq(from.filter(c => c.id === SOL.CHAIN_ID).length, 1); eq(from.map(c => c.id), [8453, 1, 324, SOL.CHAIN_ID, 100]); eq(to.map(c => c.id), [8453, 1, 324, SOL.CHAIN_ID, 100], 'P10: the To picker lists Solana too'); eq(base.length, 4, 'the live list is not mutated');
       const row = from[3]; eq([row.name, row.nativeSym, row.family], ['Solana', 'SOL', 'svm']); }
 
     // picking an EVM chain in From while on EVM falls through (false) and touches nothing; Solana in To is refused for now
     global.br.pickerTarget = 'from'; calls = []; eq(BS.onPick({ id: 137, name: 'Polygon' }), false); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK]); eq(calls, []);
-    global.br.pickerTarget = 'to'; toasts.length = 0; eq(BS.onPick({ id: SOL.CHAIN_ID }), true); assert.ok(/not available yet/.test(toasts[0])); eq(BS.onPick({ id: 10 }), false); eq(BS.flipBlocked.length, 0);
+    global.br.pickerTarget = 'to'; eq(BS.onPick({ id: 10 }), false, 'an EVM pick in To falls through'); eq(BS.flipBlocked.length, 0);
     global.br.pickerTarget = 'from';
 
     // picking Solana parks the EVM sender; leaving restores it exactly; a Solana sender never carries a key
@@ -1930,7 +1823,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       eq([global.br.senderKey, global.br.senderAddr], ['', ''], 'no wallet while the store is locked, and never a key'); assert.ok(calls.includes('brResetRoutes') && calls.includes('brCloseChainPicker'));
       eq(BS.keyOf(global.br.fromToken), 'native'); eq(global.br.fromToken.address, '11111111111111111111111111111111', 'LI.FI native SOL address');
       // flip is held back on Solana, not on EVM
-      toasts.length = 0; eq(BS.flipBlocked(), true); assert.ok(/From network/.test(toasts[0]));
+      eq(BS.flipBlocked(), false, 'flip is handled by BridgeSol.flip (P10)');
       // an EVM pick in From puts the EVM sender back exactly, then lets the EVM code run
       eq(BS.onPick({ id: 8453, name: 'Base' }), false); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is restored exactly'); global.br.fromChain = { id: 8453, name: 'Base' }; assert.ok(!BS.active()); }
     SOL.store.isLoaded = isLoaded0;
@@ -1945,7 +1838,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(fs.readFileSync(path.join(root, '..', 'html-src/partials/swap-bridge-modals/br-confirm-modal.html'), 'utf8').includes('id="brc-sol-notes"'));
       const branch = { 'pickers/bridge-chain-picker.js': ['BridgeSol.list(br.pickerTarget', 'BridgeSol.onPick(chain)'], 'execute/bridge-wallet-panel-and-execute-part2.js': ['_brPickList()', 'BridgeSol.renderPanel(body)'],
         'pickers/bridge-token-picker.js': ['BridgeSol.tokenList()', 'BridgeSol.renderTokens(tokens)', 'BridgeSol.filter(raw)'], 'providers/bridge-quote-fetch-and-token-button-part2.js': ['BridgeSol.refreshBalance()', 'BridgeSol.setPct(100)', 'BridgeSol.setPct(pct)'],
-        'routes/bridge-balance-routes-and-explorers-part1.js': ['BridgeSol.paintBalance()', 'BridgeSol.onAmount()', 'BridgeSol.recipientHint()'], 'routes/bridge-flip-and-fetch-routes.js': ['BridgeSol.flipBlocked()', 'BridgeSol.fetchRoutes()'],
+        'routes/bridge-balance-routes-and-explorers-part1.js': ['BridgeSol.paintBalance()', 'BridgeSol.onAmount()', 'BridgeSol.hint()'], 'routes/bridge-flip-and-fetch-routes.js': ['BridgeSol.flip()', 'BridgeSol.fetchRoutes()'],
         'execute/bridge-confirm-modal.js': ['BridgeSol.review()', 'BridgeSol.decorateConfirm()'], 'execute/bridge-wallet-panel-and-execute-part1.js': ['BridgeSol.execute()'],
         'history/bridge-history-clear-and-pending-status.js': ['BridgeSol.checkHistory(tx)', 'BridgeSol.isSol(tx.fromChainId)'], 'history/bridge-pending-badge-check.js': ['BridgeSol.checkHistory(tx)'] };
       for (const f of Object.keys(branch)) for (const needle of branch[f]) assert.ok(rd(BR + f).includes(needle), f + ' has the Solana branch ' + needle);
@@ -1956,6 +1849,138 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/\b\d+n\b/.test(src), 'BigInt(...) not literals (older WebViews)'); assert.ok(/sameInputs\(rd\)/.test(code) && /ENG\.age\(rd\) > ENG\.MAX_AGE_MS\(\)/.test(code), 'execute re-checks age and inputs before signing');
       assert.ok(/solscan\.io\/tx\//.test(src) && /ENG\.status\(sig/.test(src), 'Solscan link + engine status polling');
       const hist = rd(BR + 'history/bridge-history-clear-and-pending-status.js'); assert.ok(hist.indexOf('BridgeSol.isSol(tx.fromChainId)') < hist.indexOf("prov === 'rubic'"), 'a Solana signature is checked by the engine before any EVM provider'); }
+    // ══ P10 Bridge, part 2: Solana as the DESTINATION on the same page (bridge-flow-solana-dest.js) ══
+    {
+      const A58 = n => SOL.b58.encode(new Uint8Array(32).fill(n)), W0 = A58(7), W1 = A58(8), OTHER = A58(9), SYS = '11111111111111111111111111111111', KEY2 = '0x' + '22'.repeat(32);
+      const errs = [], rendered = []; let picks = [], pages = [];
+      global._nxdm_brShowError = m => { errs.push(String(m)); };
+      global.brRenderTokenList = (t, side) => { rendered.push({ t, side }); };
+      global.brLoadTokens = (side, id) => { calls.push('brLoadTokens:' + side + ':' + id); };
+      global.brCloseWalletPanel = () => { calls.push('brCloseWalletPanel'); };
+      global.PRESET_CHAINS = [{ id: 8453, name: 'Base', emoji: '🔵', nativeSym: 'ETH', color: '#0052ff' }, { id: 1, name: 'Ethereum', emoji: '🔷', nativeSym: 'ETH' }];
+      global.switchPage = p => { pages.push(p); };
+      global.brSelectChain = chain => { picks.push(global.br.pickerTarget + ':' + chain.id); if (!BS.onPick(chain)) { if (global.br.pickerTarget === 'from') global.br.fromChain = chain; else global.br.toChain = chain; } };
+      const st0 = { il: SOL.store.isLoaded, sel: SOL.store.getSelected, fl: SOL.store.findByLinked, lw: global.loadWalletGroups };
+      SOL.store.isLoaded = () => true; SOL.store.getSelected = () => ({ address: OTHER }); SOL.store.findByLinked = id => (id === 'evm-g' ? { wallets: [{ address: W0 }, { address: W1 }] } : null);
+      global.loadWalletGroups = () => [{ id: 'evm-g', keys: [EVMK, KEY2] }];
+      const EVM_BASE = { id: 8453, name: 'Base', emoji: '🔵', nativeSym: 'ETH', color: '#0052ff' };
+      const reset = (over) => { Object.assign(global.br, { fromChain: Object.assign({}, EVM_BASE), toChain: { id: 1, name: 'Ethereum', emoji: '🔷', nativeSym: 'ETH' }, pickerTarget: 'to', senderAddr: EVMA, senderKey: EVMK, recipientAddr: '', routes: [], selectedRoute: null,
+        allTokens: { from: [], to: [] }, fromToken: { symbol: 'ETH', address: '0x' + '0'.repeat(40), decimals: 18 }, toToken: { symbol: 'ETH', address: '0x' + '0'.repeat(40), decimals: 18 } }, over || {}); reg['br-recipient'] = Object.assign(mk(), { value: '' }); reg['br-from-amount'] = Object.assign(mk(), { value: '' });
+        calls = []; errs.length = 0; toasts.length = 0; picks = []; pages = []; rendered.length = 0; };
+      const solTo = () => ({ id: SOL.CHAIN_ID, name: 'Solana', emoji: '◎', nativeSym: 'SOL', family: 'svm' });
+      reset();
+
+      // the To picker lists Solana (once) while From is EVM; Solana never sits on both sides; the flag removes it everywhere
+      { const base = [{ id: 8453, name: 'Base' }, { id: 1, name: 'Ethereum' }, { id: 100, name: 'Gnosis' }];
+        eq(BS.list('to', base).filter(c => c.id === SOL.CHAIN_ID).length, 1); eq(BS.list('to', base).map(c => c.id), [8453, 1, SOL.CHAIN_ID, 100]);
+        global.br.toChain = solTo(); eq(BS.list('from', base), base, 'To is Solana: no Solana row in From'); global.br.toChain = { id: 1, name: 'Ethereum' };
+        global.br.fromChain = solTo(); eq(BS.list('to', base), base, 'From is Solana: no Solana row in To'); reset();
+        backing.one_solana_enabled = '0'; eq(BS.list('to', base), base, 'flag off: the To list is the EVM list'); global.br.toChain = solTo(); assert.ok(!BS.destActive(), 'flag off: no destination branch'); delete backing.one_solana_enabled; reset(); }
+
+      // picking Solana in To: the same page keeps its EVM sender, the receive token becomes SOL, the lists follow
+      assert.ok(!BS.destActive() && !BS.active(), 'EVM -> EVM: neither Solana branch');
+      global.br.pickerTarget = 'to'; eq(BS.onPick(solTo()), true); assert.ok(BS.destActive() && !BS.active(), 'To is Solana, From stays EVM');
+      eq([global.br.toChain.id, global.br.toChain.nativeSym, global.br.toToken.symbol, global.br.toToken.decimals, global.br.toToken.address], [SOL.CHAIN_ID, 'SOL', 'SOL', 9, SYS]);
+      eq(global.br.allTokens.to.map(t => t.symbol), ['SOL', 'USDC']); eq(global.br.allTokens.to[1].address, SOL.tokens.DEFAULTS[0].mint); assert.ok(calls.includes('brLoadTokens:to:' + SOL.CHAIN_ID) && calls.includes('brResetRoutes') && calls.includes('brCloseChainPicker'));
+      eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is untouched');
+      // Solana can't be picked on the other side now
+      global.br.pickerTarget = 'from'; toasts.length = 0; eq(BS.onPick(BS.chainRow()), true); assert.ok(/both sides/.test(toasts[0]) && !BS.active(), 'From stays EVM');
+      // an EVM pick in To leaves the Solana state: the Solana address is dropped, the Solana token list too
+      global.br.pickerTarget = 'to'; reg['br-recipient'].value = W0; global.br.recipientAddr = W0; eq(BS.onPick({ id: 10, name: 'Optimism' }), false); eq([global.br.recipientAddr, reg['br-recipient'].value, global.br.allTokens.to], ['', '', []], 'a Solana address never stays as an EVM recipient');
+      // ...and a 0x address typed before Solana was picked is dropped on entering Solana
+      reset(); reg['br-recipient'].value = EVMA; global.br.recipientAddr = EVMA; BS.onPick(solTo()); eq([global.br.recipientAddr, reg['br-recipient'].value], ['', ''], 'an Ethereum-style address never stays as a Solana recipient');
+
+      // the receiving address: default = the linked Solana wallet (same position), typed one is validated, never the EVM sender
+      reset(); global.br.toChain = solTo();
+      eq(BS.destRecipient(), { ok: true, addr: W0 }, 'default: the Solana wallet linked to the sender'); global.br.senderKey = KEY2; eq(BS.destRecipient().addr, W1, 'same position as the sender key'); global.br.senderKey = EVMK;
+      global.br.recipientAddr = OTHER; eq(BS.destRecipient(), { ok: true, addr: OTHER }, 'a typed Solana address is used');
+      reg['br-recipient'].value = A58(11); eq(BS.destRecipient().addr, A58(11), 'the box wins over the saved value'); reg['br-recipient'].value = ''; global.br.recipientAddr = '';
+      for (const bad of [EVMA, EVMA.toLowerCase(), '0x' + '1'.repeat(40), 'hello', 'O0Il', SYS, W0.slice(1), W0 + 'x', ' ']) { global.br.recipientAddr = bad; const r = BS.destRecipient(); if (bad.trim()) assert.ok(!r.ok && r.msg, 'refused: ' + bad); }
+      global.br.recipientAddr = EVMA; assert.ok(/Ethereum-style/.test(BS.destRecipient().msg)); global.br.recipientAddr = 'hello'; assert.ok(/Solana address/.test(BS.destRecipient().msg));
+      global.br.recipientAddr = ''; SOL.store.isLoaded = () => false; { const r = BS.destRecipient(); assert.ok(!r.ok && /Enter the Solana address/.test(r.msg), 'locked store, nothing typed: no address, and never the EVM sender'); eq(BS.destRecipient().addr, undefined); } SOL.store.isLoaded = () => true;
+      // hint text
+      assert.ok(/^Default: your linked Solana wallet /.test(BS.hint()) && BS.hint().includes(W0.slice(0, 4)) && !BS.hint().includes(W0)); SOL.store.isLoaded = () => false; eq(BS.hint(), 'Enter the Solana address that receives'); SOL.store.isLoaded = () => true;
+      global.br.toChain = { id: 1, name: 'Ethereum' }; eq(BS.hint(), null, 'EVM -> EVM: the normal hint');
+
+      // a route must echo exactly the chosen address / network / token / sender, else it is dropped
+      { global.br.toChain = solTo(); global.br.toToken = { symbol: 'SOL', address: SYS, decimals: 9 };
+        const good = () => ({ fromChainId: 8453, toChainId: SOL.CHAIN_ID, fromAddress: EVMA, toAddress: W0, toToken: { address: SYS }, steps: [{ action: { toAddress: W0, toChainId: SOL.CHAIN_ID, toToken: { address: SYS } } }] });
+        eq(BS.destCheckRoute(good()), { ok: true, addr: W0 });
+        const m = f => { const r = good(); f(r); return BS.destCheckRoute(r); };
+        assert.ok(!m(r => { r.toAddress = EVMA; }).ok, 'the sender address as receiver'); assert.ok(!m(r => { r.toAddress = OTHER; }).ok); assert.ok(!m(r => { r.steps[0].action.toAddress = OTHER; }).ok, 'last step echo');
+        assert.ok(!m(r => { delete r.toAddress; r.steps = [{ action: {} }]; }).ok, 'no echo at all'); assert.ok(m(r => { delete r.toAddress; }).ok, 'the last step alone may echo it');
+        assert.ok(!m(r => { r.toChainId = 1; }).ok && !m(r => { r.steps[0].action.toChainId = 1; }).ok, 'wrong network'); assert.ok(!m(r => { r.toToken.address = A58(3); }).ok && !m(r => { r.steps[0].action.toToken.address = A58(3); }).ok, 'wrong token');
+        assert.ok(!m(r => { r.fromChainId = 1; }).ok && !m(r => { r.fromAddress = '0x' + '9'.repeat(40); }).ok, 'wrong source'); assert.ok(!BS.destCheckRoute(null).ok && !BS.destCheckRoute('x').ok);
+        global.br.recipientAddr = OTHER; assert.ok(!BS.destCheckRoute(good()).ok, 'the chosen address changed after the quote'); global.br.recipientAddr = '';
+        // the step LI.FI builds for the transaction
+        assert.ok(BS.destStepOk({ action: { toAddress: W0, toChainId: SOL.CHAIN_ID } }) && BS.destStepOk({ action: {} })); assert.ok(!BS.destStepOk({ action: { toAddress: OTHER } }) && !BS.destStepOk({ action: { toAddress: EVMA } }) && !BS.destStepOk({ action: { toChainId: 1 } }) && !BS.destStepOk(null));
+        // execute gate: sets the receiver the existing code reads, refuses a route that does not match, never signs without it
+        global.br.routes = [good()]; global.br.selectedRoute = 0; errs.length = 0; eq(BS.destPrepareExec(), true); eq(global.br.recipientAddr, W0, 'the existing step request reads a Solana address, never the sender');
+        global.br.recipientAddr = ''; global.br.routes[0].toAddress = EVMA; eq(BS.destPrepareExec(), false); assert.ok(/Nothing was sent/.test(errs.pop())); global.br.routes = [good()]; global.br.toToken = { symbol: 'X', address: SYS, decimals: null }; eq(BS.destPrepareExec(), false); assert.ok(/receive/.test(errs.pop())); global.br.toToken = { symbol: 'SOL', address: SYS, decimals: 9 };
+        global.br.recipientAddr = 'nonsense'; eq(BS.destPrepareExec(), false); assert.ok(/Solana address/.test(errs.pop())); global.br.recipientAddr = '';
+        // confirm gate + full address on the Confirm modal
+        eq(BS.destGate(), true); global.br.routes[0].toAddress = OTHER; eq(BS.destGate(), false); assert.ok(/different receiving address/.test(errs.pop())); global.br.routes[0].toAddress = W0;
+        reg['brc-sol-notes'] = mk(); reg['brc-recipient'] = mk(); BS.decorateDestConfirm(); eq(reg['brc-recipient'].textContent, W0, 'the full receiving address'); { const t = reg['brc-sol-notes'].textContent; assert.ok(/You receive on Solana/.test(t) && !/not your linked/.test(t) && !/Anyone can create a token/.test(t), t); }
+        global.br.recipientAddr = OTHER; global.br.toToken = { symbol: 'WIF', address: A58(5), decimals: 6 }; BS.decorateDestConfirm(); { const t = reg['brc-sol-notes'].textContent; assert.ok(/not your linked Solana wallet/.test(t) && /Anyone can create a token/.test(t), t); eq(reg['brc-recipient'].textContent, OTHER); }
+        global.br.recipientAddr = ''; global.br.routes = []; global.br.selectedRoute = null; }
+
+      // LI.FI's Solana token list is reduced to usable tokens with clean text
+      { const USDC = SOL.tokens.DEFAULTS[0].mint, long = 'x'.repeat(100);
+        const out = BS.cleanDest([{ address: SYS, symbol: 'SOL', name: 'Solana', decimals: 9, priceUSD: '150.5', logoURI: 'https://logos.example/sol.png' }, { address: USDC, symbol: 'USDC', decimals: 6, priceUSD: '1', logoURI: 'https://logos.example/usdc.png' },
+          { address: A58(21), symbol: '<img src=x onerror=a>EV"IL', name: "n'a<m>e" + long, decimals: 6, priceUSD: 'abc', logoURI: 'javascript:alert(1)' }, { address: A58(22), symbol: 'ZERO', decimals: 0 }, { address: '0x' + '1'.repeat(40), symbol: 'EVM', decimals: 18 },
+          { address: 'notbase58!!', symbol: 'BAD', decimals: 6 }, { address: A58(23), symbol: '', decimals: 6 }, { address: A58(24), symbol: 'BIG', decimals: 40 }, { address: A58(21), symbol: 'DUP', decimals: 6 }, null, 5, { symbol: 'NOADDR', decimals: 6 }, { address: A58(25), symbol: 'FRAC', decimals: 6.5 }]);
+        eq(out.map(t => t.symbol).slice(0, 2), ['SOL', 'USDC']); eq(out.length, 3, 'only the usable tokens stay'); eq(out[0].priceUSD, 150.5, 'the default entries take the LI.FI price'); eq(out[0].logoURI, SOL.CHAIN.logoURI, 'our own SOL logo is kept'); eq(out[1].logoURI, 'https://logos.example/usdc.png'); assert.ok(BS.cleanDest([{ address: USDC, symbol: 'USDC', decimals: 6, logoURI: 'http://insecure/x.png' }])[1].logoURI === '', 'a non-https logo is dropped');
+        assert.ok(!/["'`&<>\\]/.test(out[2].symbol + out[2].name) && out[2].name.length <= 32 && out[2].priceUSD === 0 && out[2].logoURI === '', JSON.stringify(out[2]));
+        eq(BS.cleanDest(null).map(t => t.symbol), ['SOL', 'USDC'], 'no list: the defaults'); eq(BS.destDefaults().map(t => [t.symbol, t.decimals]), [['SOL', 9], ['USDC', 6]]); }
+
+      // token search while To = Solana: filter, exact mint, a pasted mint is checked on chain
+      { const l = reg['br-token-list'] = mk(); global.br.toChain = solTo(); global.br.allTokens.to = BS.destDefaults(); const USDC = SOL.tokens.DEFAULTS[0].mint;
+        BS.destFilter(''); eq([rendered[0].side, rendered[0].t.length], ['to', 2]); BS.destFilter('usd'); eq(rendered[1].t.map(t => t.symbol), ['USDC']); BS.destFilter('nothing-here'); eq(rendered[2].t, []); BS.destFilter(USDC); eq(rendered[3].t[0].address, USDC);
+        const mi0 = SOL.swap.mintInfo; const M = A58(31); SOL.swap.mintInfo = async q => { assert.ok(q === M); return { decimals: 6, program: 'tok', warnings: [] }; };
+        BS.destFilter(M); assert.ok(/Checking the token/.test(l.textContent)); await new Promise(r => setTimeout(r, 20)); eq(rendered.length, 5); eq([rendered[4].t[0].address, rendered[4].t[0].decimals, rendered[4].t[0].priceUSD, rendered[4].t[0].name], [M, 6, 0, 'Unverified token']);
+        SOL.swap.mintInfo = async () => ({ decimals: 0, program: 'tok', warnings: [] }); BS.destFilter(A58(32)); await new Promise(r => setTimeout(r, 20)); eq(rendered.length, 5, 'a token with no decimals is refused'); assert.ok(/not a usable token/.test(l.textContent));
+        SOL.swap.mintInfo = async () => { throw new Error('no'); }; BS.destFilter(A58(33)); await new Promise(r => setTimeout(r, 20)); assert.ok(/not a usable token/.test(l.textContent)); SOL.swap.mintInfo = mi0; }
+
+      // recipient wallet drawer: the Solana wallets; picking one fills the existing recipient row
+      { reset(); global.br.toChain = solTo(); let opts = null; const rd0 = SOL.ui.renderDrawer; SOL.ui.renderDrawer = (body, o) => { opts = o; };
+        eq(BS.renderRecipientPanel(mk()), true); eq(opts.selected, W0); opts.onPick(W1); eq([global.br.recipientAddr, reg['br-recipient'].value, reg['br-recipient-clear'].style.display], [W1, W1, 'flex']); assert.ok(calls.includes('brCloseWalletPanel') && calls.includes('brResetRoutes'));
+        global.br.toChain = { id: 1, name: 'Ethereum' }; eq(BS.renderRecipientPanel(mk()), false, 'EVM -> EVM: the EVM drawer'); SOL.ui.renderDrawer = rd0; }
+
+      // Flip: both networks are picked again, in the right order; amount and recipient are cleared
+      { SOL.store.isLoaded = () => false;       // (no live balance request from the sandbox)
+        reset(); global.br.toChain = solTo(); reg['br-from-amount'].value = '5'; reg['br-recipient'].value = W1; global.br.recipientAddr = W1;
+        eq(BS.flip(), true); eq(picks, ['to:8453', 'from:' + SOL.CHAIN_ID], 'EVM -> Solana becomes Solana -> EVM, leaving Solana on the To side first'); assert.ok(BS.active() && !BS.destActive()); eq(global.br.toChain.id, 8453); eq([reg['br-from-amount'].value, global.br.recipientAddr, reg['br-recipient'].value], ['', '', '']);
+        picks = []; eq(BS.flip(), true); eq(picks, ['from:8453', 'to:' + SOL.CHAIN_ID], 'Solana -> EVM becomes EVM -> Solana'); assert.ok(!BS.active() && BS.destActive()); eq(global.br.fromChain.id, 8453); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is back');
+        reset(); picks = []; eq(BS.flip(), false); eq(picks, [], 'EVM <-> EVM: the normal flip runs'); SOL.store.isLoaded = () => true; }
+
+      // Home Bridge button on the Solana pill: same page, Solana in From (runtime only); never on the EVM pill
+      { SOL.store.isLoaded = () => false; const ia = SOL.home.isActive; reset(); SOL.home.isActive = () => false; eq(BS.fromHome(), false); eq(pages, []);
+        SOL.home.isActive = () => true; eq(BS.fromHome(), true); eq(pages, ['bridge']); assert.ok(BS.active() && global.br.toChain.id !== SOL.CHAIN_ID);
+        reset(); global.br.toChain = solTo(); picks = []; eq(BS.fromHome(), true); eq(picks, ['to:8453', 'from:' + SOL.CHAIN_ID], 'Solana was the To network: it moves back to an EVM network first');
+        backing.one_solana_enabled = '0'; reset(); eq(BS.fromHome(), false, 'flag off'); delete backing.one_solana_enabled; SOL.home.isActive = ia; SOL.store.isLoaded = () => true; }
+
+      // wiring in the real files: one early branch each, the EVM code below it unchanged
+      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), BR = 'scripts/features/bridge/', home = fs.readFileSync(path.join(root, '..', 'html-src/partials/page-home.html'), 'utf8');
+        eq((idx.match(/bridge-flow-solana-dest\.js/g) || []).length, 1); assert.ok(idx.indexOf('bridge-flow-solana.js') < idx.indexOf('bridge-flow-solana-dest.js'), 'dest extends the P9 object');
+        for (const gone of ['scripts/features/solana/sol-bridge-ui.js', 'styles/features/solana/sol-bridge.css', 'styles/features/solana/sol-swap.css']) assert.ok(!fs.existsSync(path.join(root, gone)), gone + ' is deleted');
+        assert.ok(!fs.existsSync(path.join(root, '..', 'html-src/partials/solana/sol-bridge-overlays.html')) && !/sol-bridge-ui|sol-bridge-overlays|sol-bridge\.css|sol-swap\.css/.test(idx), 'no reference to the deleted Solana Bridge screens');
+        eq((home.match(/BridgeSol\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks the Bridge branch first'); assert.ok(!/SOL\.bridge\.fromHome/.test(home));
+        const flip = rd(BR + 'routes/bridge-flip-and-fetch-routes.js'), fr = flip.slice(flip.indexOf('window.brFetchRoutes')), ex = rd(BR + 'execute/bridge-wallet-panel-and-execute-part1.js'), cm = rd(BR + 'execute/bridge-confirm-modal.js'), tp = rd(BR + 'pickers/bridge-token-picker.js');
+        assert.ok(flip.indexOf('BridgeSol.flip()') > 0 && flip.indexOf('BridgeSol.flip()') < flip.indexOf('[br.fromChain, br.toChain] = [br.toChain, br.fromChain]'), 'the Solana flip runs before the EVM swap of the two sides');
+        assert.ok(fr.indexOf('window.BridgeSol.active()') < fr.indexOf('destActive'), 'source branch first'); assert.ok(/destRecipient\(\)/.test(fr) && /_brProvRoutes\[k\] = \[\]/.test(fr), 'receiver checked, stale provider answers dropped');
+        assert.ok(fr.indexOf('body.toAddress   = br.recipientAddr || br.senderAddr;') < fr.indexOf('if (_solDest) body.toAddress = _solDestAddr;'), 'the Solana address overrides the EVM default');
+        assert.ok(/\.\.\.\(_solDest \? \[\] : \[\s*_makeApiFetch\(_brFetchRubic[\s\S]{0,200}_brFetchRango[\s\S]{0,200}_brFetchSocket/.test(fr), 'Rubic / Rango / Socket are not asked for a Solana destination');
+        assert.ok(/_solDest\) return rts\.filter\(rt => window\.BridgeSol\.destCheckRoute\(rt\)\.ok\)/.test(fr), 'routes that do not echo the chosen receiver are dropped');
+        assert.ok(ex.indexOf("br.recipientAddr = _execRecipVal") < ex.indexOf('BridgeSol.destPrepareExec()') && ex.indexOf('BridgeSol.destPrepareExec()') < ex.indexOf("Invalid recipient address. Please enter a valid 0x address."), 'the Solana check replaces the 0x check, after the box is read');
+        assert.ok(ex.indexOf('BridgeSol.destStepOk(r2json)') > ex.indexOf('const r2json = await r2.json();') && ex.indexOf('BridgeSol.destStepOk(r2json)') < ex.indexOf('_txReq = r2json.transactionRequest;'), 'the built step is checked before its transaction is used');
+        assert.ok(cm.indexOf('BridgeSol.destGate()') > 0 && cm.indexOf('BridgeSol.destGate()') < cm.indexOf("const route    = br.routes[br.selectedRoute];") && /decorateDestConfirm\(\)/.test(cm), 'Confirm modal: gate first, full address at the end');
+        assert.ok(/BridgeSol\.cleanDest\(toks\)/.test(tp) && /BridgeSol\.destFilter\(raw\)/.test(tp) && /BridgeSol\.isSol\(_chainIdP\)/.test(tp), 'token picker: cleaned list, Solana search, no EVM price borrowed by symbol');
+        assert.ok(/BridgeSol\.renderRecipientPanel\(body\)/.test(rd(BR + 'execute/bridge-wallet-panel-and-execute-part2.js')) && /BridgeSol\.hint\(\)/.test(rd(BR + 'routes/bridge-balance-routes-and-explorers-part1.js')));
+        const src = rd(BR + 'bridge-flow-solana-dest.js'), code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML|outerHTML|insertAdjacentHTML/.test(code), 'the destination branch never reads a secret and writes no HTML'); assert.ok(!/\b\d+n\b/.test(src)); }
+      Object.assign(SOL.store, { isLoaded: st0.il, getSelected: st0.sel, findByLinked: st0.fl }); global.loadWalletGroups = st0.lw;
+      for (const k of ['_nxdm_brShowError', 'brRenderTokenList', 'brLoadTokens', 'brCloseWalletPanel', 'PRESET_CHAINS', 'switchPage', 'brSelectChain']) delete global[k];
+    }
     for (const k of ['br', 'brUpdateSenderRow', 'brUpdateTokenBtn', 'brSetChainBtnIcon', 'brResetRoutes', 'brUpdateExecBtn', 'brCloseChainPicker', 'brUpdateRecipientDisplay', 'brUpdateSliderUI', 'brFetchRoutes', 'brOnAmountChange', 'brCloseTokenPicker', 'BridgeSol', 'showToast', 'haptic', '_formatCurrencyDisplay', 'loadWalletGroups', 'document']) delete global[k];
   }
 
@@ -2008,4 +2033,5 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
   }
 
   console.log('sol-selftest: all checks passed');
+  process.exit(0);   // timers the Send / Home code armed during the tests (delayed refreshes) must not run after the mini DOM is gone
 })().catch(e => { console.error(e && e.stack || e); process.exit(1); });

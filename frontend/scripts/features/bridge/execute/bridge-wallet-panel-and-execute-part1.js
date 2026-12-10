@@ -55,7 +55,10 @@
       }
     }
     // Guard: recipient address must be valid if provided
-    if (br.recipientAddr && !ethers.isAddress(br.recipientAddr)) {
+    if (window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive()) {
+      // Solana destination: the receiving address is a Solana address; the route must echo it (never falls back to the sender)
+      if (!window.BridgeSol.destPrepareExec()) return;
+    } else if (br.recipientAddr && !ethers.isAddress(br.recipientAddr)) {
       _nxdm_brShowError('Invalid recipient address. Please enter a valid 0x address.'); return;
     }
 
@@ -586,6 +589,10 @@
         }
 
         const r2json = await r2.json();
+        // Solana destination: the step LI.FI built must carry the same receiving address and network, else nothing is signed
+        if (window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive() && !window.BridgeSol.destStepOk(r2json)) {
+          throw new Error('The transaction data has a different receiving address than the one you chose. Nothing was sent.');
+        }
         _txReq = r2json.transactionRequest;
 
         if (!_txReq) throw new Error('Could not get transaction data for selected route. Please refresh quotes and try again.');

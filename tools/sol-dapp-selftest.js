@@ -304,7 +304,7 @@ const transfer = (from, to, lamports) => W.SystemProgram.transfer({ fromPubkey: 
     assert.ok(/"sol_connect"\.equals\(method\)/.test(java), 'a connect request is not cut by the watchdog');
     assert.ok(!/m\.put\("0x171",\s*"solana"\)/.test(java), '0x171 (PulseChain) is no longer labelled Solana');
     assert.ok(!/\[third_party|eth_requestAccounts\W+sol_/.test(java));
-    for (const [a, b] of [['sol-bridge-ui.js', 'sol-ed25519.js'], ['sol-ed25519.js', 'sol-dapp.js'], ['sol-dapp.js', 'sol-family.js'], ['web3-handle-request.js', 'sol-dapp-ui.js']]) assert.ok(idx.indexOf(a) > 0 && idx.indexOf(a) < idx.indexOf(b), a + ' before ' + b);
+    for (const [a, b] of [['sol-bridge.js', 'sol-ed25519.js'], ['sol-ed25519.js', 'sol-dapp.js'], ['sol-dapp.js', 'sol-family.js'], ['web3-handle-request.js', 'sol-dapp-ui.js']]) assert.ok(idx.indexOf(a) > 0 && idx.indexOf(a) < idx.indexOf(b), a + ' before ' + b);
     eq((idx.match(/sol-dapp-ui\.js/g) || []).length, 1);
     const code = f => rd(f).split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
     const eng = code('scripts/features/solana/sol-dapp.js'), ui = code('scripts/features/solana/sol-dapp-ui.js'), prov = code('dapp/sol-provider.js'), ed = code('scripts/features/solana/sol-ed25519.js');

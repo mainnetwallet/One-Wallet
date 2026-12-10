@@ -551,8 +551,9 @@
       inp.style.color = 'transparent';
       inp.style.webkitTextFillColor = 'transparent';
       display.style.color = 'var(--text-primary)';
-      // with Solana as the From chain the default is the EVM wallet linked to the Solana wallet, never the sender itself
-      display.textContent = (window.BridgeSol && window.BridgeSol.active()) ? window.BridgeSol.recipientHint() : 'Default: same as sender';
+      // with Solana on one side the default is the linked wallet of the OTHER family, never the sender itself
+      const _solHint = window.BridgeSol && window.BridgeSol.hint ? window.BridgeSol.hint() : null;
+      display.textContent = _solHint || 'Default: same as sender';
       return;
     }
     // Always transparent input — overlay handles display

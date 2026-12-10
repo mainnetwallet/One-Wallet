@@ -10,7 +10,7 @@
 //    the EVM wallet linked to the Solana wallet. The engine refuses an answer that does not echo it.
 //  * Text from the network (token symbol / name / bridge names) is cleaned here before it reaches the existing
 //    renderers (some of them use innerHTML), and shown with textContent wherever this file writes the DOM itself.
-//  * Solana as the DESTINATION is P10; until then the To picker has no Solana row and the flip button explains why.
+//  * Solana as the DESTINATION (EVM -> Solana) is bridge-flow-solana-dest.js (P10): same page, same pickers.
 // ══════════════════════════════════════════════════════════════════════════════
 (function () {
   'use strict';
@@ -52,10 +52,14 @@
     var c = d || SOL.CHAIN || {};
     return { id: SOL.CHAIN_ID, name: safe(c.name, 24) || 'Solana', emoji: c.emoji || '◎', nativeSym: 'SOL', color: safeColor(c.color), logoURI: SOL.CHAIN.logoURI || null, family: 'svm' };
   }
-  // The list a picker shows: the live EVM list as it is, plus Solana in the From picker.
+  // The list a picker shows: the live EVM list as it is, plus Solana in the From and To pickers. Solana is never on both
+  // sides (Solana -> Solana is not a bridge), so the row is left out of the picker of the side that cannot take it.
   function list(target, base) {
     var evm = base || [];
-    if (target !== 'from' || !available()) return evm;
+    if (!available()) return evm;
+    var other = null;
+    try { other = target === 'from' ? br.toChain : br.fromChain; } catch (e) { other = null; }
+    if (other && isSol(other.id)) return evm;
     var out = evm.slice(), at = -1;
     for (var i = 0; i < out.length; i++) if (PRIORITY.indexOf(out[i].id) >= 0) at = i;
     out.splice(at + 1, 0, chainRow());
@@ -306,22 +310,29 @@
     // the empty recipient row says "same as sender" again once the From chain is an EVM chain (brSelectChain sets it next)
     setTimeout(function () { try { if (typeof brUpdateRecipientDisplay === 'function') brUpdateRecipientDisplay(false); } catch (e3) { /* ignore */ } }, 0);
   }
-  // Called first thing in brSelectChain: true = handled here. For an EVM pick it only restores the EVM sender (false).
+  // Called first thing in brSelectChain: true = handled here. For an EVM pick it only restores / cleans what Solana changed (false).
   function onPick(chain) {
     if (!chain) return false;
+    var toIsSol = false;
+    try { toIsSol = !!br.toChain && isSol(br.toChain.id); } catch (e) { toIsSol = false; }
     if (br.pickerTarget === 'from') {
-      if (isSol(chain.id)) { enter(chain); return true; }
+      if (isSol(chain.id)) {
+        if (toIsSol) { toast('Solana can’t be on both sides. Pick another network in To first.', 'info'); return true; }
+        enter(chain); return true;
+      }
       if (active()) leave();
       return false;
     }
-    if (isSol(chain.id)) { toast('Bridging to Solana is not available yet', 'info'); return true; }
+    if (isSol(chain.id)) {
+      if (active()) { toast('Solana can’t be on both sides. Pick another network in From first.', 'info'); return true; }
+      window.BridgeSol.enterDest(chain); return true;
+    }
     if (active()) { S.ready = null; }
+    if (toIsSol && window.BridgeSol.leaveDest) window.BridgeSol.leaveDest();
     return false;
   }
-  function flipBlocked() {
-    toast('Solana can only be the From network for now. Pick the networks one by one.', 'info');
-    return true;
-  }
+  // Flip is handled by BridgeSol.flip (bridge-flow-solana-dest.js) while Solana is on one side.
+  function flipBlocked() { return false; }
 
   // ── token picker rows (same classes as the EVM rows, built with DOM calls) ──
   function renderTokens(tokens) {

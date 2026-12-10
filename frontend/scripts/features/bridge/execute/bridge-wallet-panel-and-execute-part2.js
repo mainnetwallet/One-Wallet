@@ -73,6 +73,8 @@
     if (!body) return;
     // Solana as the From chain: the sender list is the Solana wallets (the recipient list stays EVM, see bridge-flow-solana.js)
     if (br.walletPanelTarget === 'sender' && window.BridgeSol && window.BridgeSol.active() && window.BridgeSol.renderPanel(body)) return;
+    // Solana as the To chain: the recipient list is the Solana wallets (the sender list stays EVM)
+    if (br.walletPanelTarget === 'recipient' && window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive() && window.BridgeSol.renderRecipientPanel(body)) return;
     body.innerHTML = '<div class="wdu-empty">Loading wallets…</div>';
     // Decrypt groups — keys may be AES-encrypted (ncx4:...)
     let groups = [];
