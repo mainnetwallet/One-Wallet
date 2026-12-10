@@ -47,15 +47,20 @@ function renderTxHistory() {
     return '<img src="' + url + '" class="txh-chain-logo-img" style="width:' + size + 'px;height:' + size + 'px;border-radius:50%;object-fit:cover;flex-shrink:0;vertical-align:middle;" onerror="this.style.display=&quot;none&quot;" loading="lazy">';
   }
 
-  // ── Explorer URL resolver (uses BR_EXPLORERS + getAllChains fallback) ──
+  // Chain-family (Solana) lookups: false / null for EVM ids and when the family is switched off
+  const isFam = id => typeof isFamilyChain === 'function' && isFamilyChain(id);
+  const chainInfo = id => (typeof getChainInfo === 'function' ? getChainInfo(id) : null);
+
+  // ── Explorer URL resolver (uses BR_EXPLORERS + getChainInfo fallback) ──
   function getExplorerUrl(chainId, hash) {
     if (!hash || hash.length < 10) return null;
     // 1. Try BR_EXPLORERS map (defined in bridge section)
     const brMap = (typeof BR_EXPLORERS !== 'undefined') ? BR_EXPLORERS : {};
     if (chainId && brMap[chainId]) return brMap[chainId] + hash;
-    // 2. Try getAllChains explorer field
-    if (chainId && typeof getAllChains === 'function') {
-      const c = getAllChains().find(c => c.chainId === chainId);
+    // 2. Try the chain's own explorer field
+    if (chainId) {
+      const c = chainInfo(chainId);
+      if (c && c.explorerTx) return c.explorerTx + hash;
       if (c && (c.explorer || c.blockExplorer)) return (c.explorer || c.blockExplorer) + '/tx/' + hash;
     }
     // 3. Known defaults
@@ -75,10 +80,8 @@ function renderTxHistory() {
 
   function getChainName(chainId, fallback) {
     if (!chainId) return fallback || 'Base';
-    if (typeof getAllChains === 'function') {
-      const c = getAllChains().find(c => c.chainId === chainId);
-      if (c) return c.name;
-    }
+    const c = chainInfo(chainId);
+    if (c) return c.name;
     const NAMES = {1:'Ethereum',8453:'Base',42161:'Arbitrum',10:'Optimism',137:'Polygon',56:'BSC',43114:'Avalanche',59144:'Linea',534352:'Scroll',324:'zkSync',1151111081099710:'Solana'};
     return NAMES[chainId] || fallback || ('Chain ' + chainId);
   }
@@ -107,21 +110,22 @@ function renderTxHistory() {
     const isSend   = tx.type === 'send' || (!isBridge && tx.type !== 'swap' && !!tx.wallet);
     const kind     = isBridge ? 'bridge' : (isSend ? 'send' : 'swap');
     const status   = tx.isDry ? 'dry-run' : (tx.pendingRecv === true ? 'pending' : (tx.failed === true ? 'failed' : 'confirmed'));
-    const SOLID = 1151111081099710;  // SOL.CHAIN_ID: Solana as the sender or the receiver
-    const sol = tx.chainId === SOLID || tx.fromChainId === SOLID || tx.toChainId === SOLID;
-    return { tx, idx, kind, status, sol, key: String(tx.id || ('i' + idx)) };
+    // non-EVM networks this entry touches (as the sender or the receiver)
+    const fams = [...new Set([tx.chainId, tx.fromChainId, tx.toChainId].filter(isFam).map(Number))];
+    return { tx, idx, kind, status, fams, key: String(tx.id || ('i' + idx)) };
   });
 
-  const counts = { all: items.length, swap: 0, send: 0, bridge: 0, pending: 0, failed: 0, solana: 0 };
+  const counts = { all: items.length, swap: 0, send: 0, bridge: 0, pending: 0, failed: 0 };
+  const famCounts = new Map();   // chain id -> entries on that network
   items.forEach(it => {
     counts[it.kind]++;
-    if (it.sol) counts.solana++;
+    it.fams.forEach(id => famCounts.set(id, (famCounts.get(id) || 0) + 1));
     if (it.status === 'pending') counts.pending++;
     if (it.status === 'failed')  counts.failed++;
   });
 
-  // The Solana chip exists only while there is a Solana entry, so the list is unchanged for EVM-only users.
-  if (window._txhFilter === 'solana' && counts.solana === 0) window._txhFilter = 'all';
+  // A network chip exists only while that network has an entry, so the list is unchanged for EVM-only users.
+  if (/^chain:/.test(window._txhFilter || '') && !famCounts.has(Number(window._txhFilter.slice(6)))) window._txhFilter = 'all';
   const filter = window._txhFilter || 'all';
   const query  = (window._txhQuery || '').trim().toLowerCase();
 
@@ -129,7 +133,7 @@ function renderTxHistory() {
   const chipsEl = document.getElementById('txh-chips');
   if (chipsEl) {
     const defs = [['all','All'],['swap','Swap'],['send','Send'],['bridge','Bridge'],['pending','Pending'],['failed','Failed']];
-    if (counts.solana > 0) defs.push(['solana','Solana']);
+    famCounts.forEach((n, id) => { const k = 'chain:' + id; counts[k] = n; defs.push([k, esc(getChainName(id, ''))]); });
     chipsEl.innerHTML = defs.map(d =>
       `<div class="txh-chip ${filter === d[0] ? 'on' : ''}" onclick="txhSetFilter('${d[0]}')">${d[1]} <b>${counts[d[0]]}</b></div>`
     ).join('');
@@ -139,11 +143,11 @@ function renderTxHistory() {
   const visible = items.filter(it => {
     if (filter === 'pending' && it.status !== 'pending') return false;
     if (filter === 'failed'  && it.status !== 'failed')  return false;
-    if (filter === 'solana'  && !it.sol)                 return false;
+    if (filter.indexOf('chain:') === 0 && it.fams.indexOf(Number(filter.slice(6))) === -1) return false;
     if ((filter === 'swap' || filter === 'send' || filter === 'bridge') && it.kind !== filter) return false;
     if (query) {
       const t = it.tx;
-      const hay = [t.pair, t.hash, t.recvHash, t.fromToken, t.toToken, t.fromChain, t.toChain, t.wallet, t.dex, t.dapp, it.sol ? 'solana' : ''].join(' ').toLowerCase();
+      const hay = [t.pair, t.hash, t.recvHash, t.fromToken, t.toToken, t.fromChain, t.toChain, t.wallet, t.dex, t.dapp, ...it.fams.map(id => getChainName(id, ''))].join(' ').toLowerCase();
       if (hay.indexOf(query) === -1) return false;
     }
     return true;

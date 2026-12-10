@@ -64,6 +64,11 @@ function saveTxToHistory(txData) {
           if (cid && typeof getExplorerUrl === 'function') {
             explorerUrl = getExplorerUrl(cid, txHash) || '';
           }
+          // A non-EVM network (Solana) links to its own explorer
+          if (!explorerUrl && typeof isFamilyChain === 'function' && isFamilyChain(cid)) {
+            var _fc = getChainInfo(cid);
+            if (_fc && _fc.explorerTx) explorerUrl = _fc.explorerTx + txHash;
+          }
           // Inline fallback map — scope-safe
           if (!explorerUrl) {
             var _EXP = {

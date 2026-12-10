@@ -32,6 +32,7 @@ const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon 
 const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; };
 
 (async () => {
+  const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
   // ══ constants, feature flag, units ══
   assert.strictEqual(SOL.CHAIN_ID, 1151111081099710);
   assert.ok(Number.isSafeInteger(SOL.CHAIN_ID));
@@ -797,7 +798,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       querySelector(sel) { return this.querySelectorAll(sel)[0] || null; } }
     global.Image = class extends N { constructor() { super('img'); } };
     const body = new N('body'), mkStatic = id => { const n = new N('div'); n.id = id; body.appendChild(n); return n; };
-    const list = mkStatic('token-list'), ovPick = mkStatic('sol-wpick-overlay'), pickList = mkStatic('sol-wpick-list'), pickFilter = mkStatic('sol-wpick-filter'), ovTm = mkStatic('sol-tm-overlay'), tmInput = mkStatic('sol-tm-input'), tmMsg = mkStatic('sol-tm-msg'), tmList = mkStatic('sol-tm-list');
+    const list = mkStatic('token-list'), hwEmpty = mkStatic('hw-empty'), hwBox = mkStatic('hw-list'), hwGroup = mkStatic('hw-group-label'), hwAddr = mkStatic('hw-wallet-addr-label'), hwDrawer = mkStatic('hw-group-list');
     const byId = (n, id) => { if (n.id === id) return n; for (const c of n.children) { const r = byId(c, id); if (r) return r; } return null; };
     global.document = { getElementById: id => byId(body, id), createElement: t => new N(t), addEventListener() {}, readyState: 'complete' };
     vm.runInThisContext('var activeHomeChainId = ' + SOL.CHAIN_ID + '; var _portfolioTotalUsd = 0; var _portfolioLastDisplayed = "x"; var _loadTokensSession = 5; var _totals = []; function updatePortfolioTotal() { _totals.push(_portfolioTotalUsd); }');
@@ -822,7 +823,8 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // first paint: selection defaults to the first wallet, SOL + USDC with USD values, spam hidden, total set
     await H.load(5);
     { const sel = S2.getSelected(); eq(sel.address, addrs[0]);
-      const head = list.firstChild; assert.ok(head.className.includes('sol-home-head')); eq(head.querySelector('.sol-hh-name').textContent, 'SolHome · first'); eq(head.querySelector('.sol-hh-addr').textContent, addrs[0].slice(0, 5) + '…' + addrs[0].slice(-5));
+      assert.ok(!list.querySelector('.sol-home-head') && list.firstChild.className === 'token-card', 'the list starts with a token card: no Solana header strip');
+      eq([hwGroup.textContent, hwAddr.textContent, hwEmpty.style.display, hwBox.style.display], ['SolHome', 'first · …' + addrs[0].slice(-4), 'none', 'flex'], 'the existing Home wallet pill shows the Solana wallet');
       const cards = list.querySelectorAll('.token-card'); eq(cards[0].id, 'token-card-sol-native'); eq(cards[1].id, 'token-card-sol-' + USDC);
       eq(cards.map(c => c.id).sort(), ['native', USDC, ...T.DEFAULTS.filter(d => d.mint !== USDC).map(d => d.mint)].map(k => 'token-card-sol-' + k).sort(), 'SOL + defaults, no spam');
       eq([cards[0].querySelector('.token-amount').textContent, cards[0].querySelector('.token-usd').textContent, cards[0].querySelector('.tlp-price').textContent, cards[0].querySelector('.tlp-change').textContent], ['2.5', '$375.00', '$150.00', '+2.50%']);
@@ -841,8 +843,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     dexAnswer = []; P._reset();
     // tapping the icon copies the mint (native: the wallet address)
     { list.querySelector('#token-card-sol-' + USDC).querySelector('.token-icon').onclick({ stopPropagation() {} }); list.querySelector('#token-card-sol-native').querySelector('.token-icon').onclick({ stopPropagation() {} }); await settle2(); eq(copied2, [USDC, addrs[0]]); assert.ok(/Token address copied/.test(toasts2[toasts2.length - 2])); }
-    // head: copy + receive buttons
-    { const head = list.firstChild; head.children[2].onclick({ stopPropagation() {} }); await settle2(); eq(copied2[2], addrs[0]); head.children[3].onclick({ stopPropagation() {} }); eq(recv, 1, 'the head Receive button opens the existing Receive modal'); delete global.openReceiveModal; }
+    delete global.openReceiveModal;
     // RPC down: saved balances stay, with a retry note; nothing is blanked
     { rpc.getBalance = async () => { throw new Error('down'); }; rpc.getTokenAccountsByOwner = async () => { throw new Error('down'); };
       await H.load(5); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '2.5'); assert.ok(/saved balances/.test(list.querySelector('.sol-home-note').textContent)); }
@@ -855,7 +856,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // restore real mocks; two overlapping loads for two wallets: the newer one wins
     rpc.getBalance = async a => { await new Promise(r => setTimeout(r, a === addrs[0] ? 60 : 1)); return lam[a]; }; rpc.getTokenAccountsByOwner = async () => [];
     { S2.setSelected(g.id, 0); const slow = H.load(5); await new Promise(r => setTimeout(r, 5)); S2.setSelected(g.id, 1); const fast = H.load(5); await Promise.all([slow, fast]);
-      eq(list.firstChild.querySelector('.sol-hh-addr').textContent, addrs[1].slice(0, 5) + '…' + addrs[1].slice(-5)); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'stale load did not repaint'); }
+      assert.ok(hwAddr.textContent.endsWith('…' + addrs[1].slice(-4))); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'stale load did not repaint'); }
     // a stale EVM session id aborts the paint: the saved balance stays, the freshly fetched one is dropped
     { vm.runInThisContext('_loadTokensSession = 99'); S2.setSelected(g.id, 1); rpc.getBalance = async () => 9000000000n; await H.load(5);
       eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'cache paints, fetched data of a stale session is dropped'); vm.runInThisContext('_loadTokensSession = 5');
@@ -863,20 +864,19 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // inactive chain: refresh does nothing
     { vm.runInThisContext('activeHomeChainId = 1'); const n = rpcCalls; await H.refresh(true); eq(rpcCalls, n); eq(H.isActive(), false); vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID); }
 
-    // wallet picker
-    { H.openPicker(); assert.ok(ovPick.classList.contains('open')); eq(pickList.children.length, 4, 'group title + 3 wallets'); assert.ok(pickList.children[0].textContent.includes('SolHome'));
-      eq(pickList.querySelectorAll('.sol-wp-row').filter(r => r.className.includes(' on')).length, 1);
-      H.setPickFilter(addrs[2].slice(0, 8)); eq(pickList.querySelectorAll('.sol-wp-row').length, 1); H.setPickFilter('zzzzzz'); assert.ok(/No wallet matches/.test(pickList.textContent)); H.setPickFilter('');
-      pickList.querySelectorAll('.sol-wp-row')[2].onclick(); eq(S2.getSelected().address, addrs[2]); assert.ok(!ovPick.classList.contains('open')); H.closePicker(); }
+    // the existing Home wallet drawer lists the Solana wallets while the chain pill is on Solana
+    { let drawn = null, closed = 0, painted = 0; const keepRd = SOL.ui.renderDrawer; SOL.ui.renderDrawer = (l, o) => { drawn = { l, o }; };
+      global.hwCloseGroupPicker = () => { closed++; }; global.hwUpdateGroupLabel = () => { painted++; };
+      S2.setSelected(g.id, 0); eq(H.renderDrawer(hwDrawer), true); assert.ok(drawn.l === hwDrawer); eq(drawn.o.selected, addrs[0]);
+      drawn.o.onPick(addrs[2]); eq(S2.getSelected().address, addrs[2]); eq(closed, 1); assert.ok(hwAddr.textContent.endsWith('…' + addrs[2].slice(-4)));
+      vm.runInThisContext('activeHomeChainId = 8453'); drawn = null; eq(H.renderDrawer(hwDrawer), false); eq(H.paintPill(), false); eq(drawn, null, 'EVM chain: the EVM drawer and pill code run');
+      await H.afterLoad(); await H.afterLoad(); eq(painted, 1, 'the pill is handed back to the EVM selection once');
+      vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID); SOL.ui.renderDrawer = keepRd; delete global.hwCloseGroupPicker; delete global.hwUpdateGroupLabel; }
+    eq(H.tokenCount(), 5);
 
-    // token manager: add by mint (checked on chain), error messages, remove, count
     { const orig2 = rpc.getAccountInfo, NEW = randAddr(); rpc.getAccountInfo = async a => a === NEW ? { owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 6 } } } } : null;
-      H.openManage(); assert.ok(ovTm.classList.contains('open')); assert.ok(/No added tokens/.test(tmList.textContent)); eq(H.tokenCount(), 5);
-      tmInput.value = ''; await H.addFromInput(); eq(tmMsg.textContent, 'Paste a token mint address');
-      tmInput.value = 'garbage'; await H.addFromInput(); eq(tmMsg.textContent, 'Not a valid Solana address'); eq(tmMsg.style.color, 'var(--accent-red)');
-      tmInput.value = randAddr(); await H.addFromInput(); eq(tmMsg.textContent, 'This address is not a token mint');
-      tmInput.value = NEW; await H.addFromInput(); eq(tmMsg.textContent, 'Token added'); eq(tmInput.value, ''); eq(tmList.querySelectorAll('.sol-wp-row').length, 1); eq(H.tokenCount(), 6);
-      tmList.querySelectorAll('.sol-wp-row')[0].children[1].onclick(); eq(T.userMints(), []); assert.ok(/No added tokens/.test(tmList.textContent)); H.closeManage(); assert.ok(!ovTm.classList.contains('open'));
+      // checkMint verifies on chain and saves nothing; addMint saves
+      eq((await T.checkMint(NEW)).decimals, 6); eq(T.userMints(), []); await rejects(T.checkMint(randAddr()), 'NOT_A_MINT'); await rejects(T.checkMint('garbage'), 'INVALID');
       // a user-added token can be removed from the list with a confirm; defaults cannot
       await T.addMint(NEW); await H.load(5); const cardEl = list.querySelector('#token-card-sol-' + NEW); assert.ok(cardEl, 'added token listed'); cardEl._on.contextmenu[0]({ preventDefault() {} }); await settle2(); eq(T.userMints(), [], 'confirmed removal');
       list.querySelector('#token-card-sol-' + USDC)._on.contextmenu[0]({ preventDefault() {} }); await settle2(); assert.ok(/can.t be removed/.test(toasts2[toasts2.length - 1])); rpc.getAccountInfo = orig2; }
@@ -940,10 +940,11 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       const ptot = rd(A + 'portfolio-total-and-token-refresh-part1.js'); assert.ok(ptot.includes('SOL.home.refresh(false)') && ptot.includes('SOL.home.afterLoad') && ptot.includes('SOL.home.isAll()') && ptot.includes('.token-card[data-sol]'), 'loadTokens / silent refresh / card order know the All Networks Solana cards');
       assert.ok(part3.includes("card.dataset.sol && activeHomeChainId === null"), 'EVM cleanup keeps Solana cards only on All Networks'); assert.ok(rd(A + 'token-manager.js').includes('card.dataset.sol') && rd(A + 'token-manager.js').includes('card.dataset.search'), 'Home search filters Solana cards'); assert.ok(!rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'), 'P4: the Receive modal handles Solana itself');
       assert.ok(rd(A + 'token-chain-picker-and-send-selected-box-part2.js').includes('SendSol.takesOver'), 'Send opens on Solana through the existing screen');
-      const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && guard.includes('SOL.home.openManage()'));
+      const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && !guard.includes('SOL.home.openManage'), 'MANAGE opens the existing token manager on every chain');
       assert.ok(rd('scripts/features/wallet/tokens/token-cache-storage.js').includes('!c.dataset.sol'), 'Solana cards are never snapshotted as EVM cards');
       assert.ok(rd('scripts/features/wallet/tokens/token-list-restore.js').includes('SOL.CHAIN_ID') && rd('scripts/features/wallet/tokens/early-token-render.js').includes('1151111081099710'), 'EVM cache never paints over the Solana list');
-      for (const re of [/sol-tokens\.js/g, /sol-prices\.js/g, /sol-home\.js/g, /styles\/features\/solana\/sol-home\.css/g, /partials\/solana\/sol-home-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
+      for (const re of [/sol-tokens\.js/g, /sol-prices\.js/g, /sol-home\.js/g, /styles\/features\/solana\/sol-home\.css/g, /token-manager-solana\.js/g]) eq((idx.match(re) || []).length, 1, String(re));
+      assert.ok(!/sol-home-overlays|sol-tm-overlay|sol-wpick/.test(idx), 'the Solana picker and token manager overlays are gone');
       for (const f of ['sol-home.js', 'sol-tokens.js', 'sol-prices.js']) for (const m of rd('scripts/features/solana/' + f).matchAll(/innerHTML\s*=\s*([^;]+);/g)) eq(m[1].trim(), "''", f + ' only clears with innerHTML');
       assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(rd('scripts/features/solana/sol-home.js')), 'Home never calls a secret-reading API'); }
     delete global.document; delete global.Image; OneCrypto.setSecret('one:master:test-A'); }
@@ -1989,7 +1990,8 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     const SOLID = 1151111081099710;
     const runHistory = (txs, setup) => {
       const els = {}; const el = id => els[id] || (els[id] = { innerHTML: '', textContent: '', style: {} });
-      const ctx = { console, Date, Math, String, Number, parseFloat, isFinite, window: {}, document: { getElementById: el }, loadTxHistory: () => txs, updateTxMenuBadge: () => {} };
+      const ctx = { console, Date, Math, String, Number, Set, Map, parseFloat, isFinite, window: {}, document: { getElementById: el }, loadTxHistory: () => txs, updateTxMenuBadge: () => {},
+        isFamilyChain: id => Number(id) === SOLID, getChainInfo: id => (Number(id) === SOLID ? { name: 'Solana', explorerTx: 'https://solscan.io/tx/' } : null) };
       ctx.window = ctx; vm.createContext(ctx);
       vm.runInContext(fs.readFileSync(path.join(root, 'scripts/features/wallet/app-main/tx-history-render.js'), 'utf8'), ctx);
       if (setup) setup(ctx); ctx.renderTxHistory(); return { ctx, chips: el('txh-chips').innerHTML, body: el('txh-body').innerHTML };
@@ -2000,9 +2002,10 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     const br = { id: 'c', type: 'bridge', hash: SIG2, fromChainId: SOLID, toChainId: 1, fromChain: 'Solana', toChain: 'Ethereum', timestamp: now };
     let r = runHistory(evm); assert.ok(!/Solana/.test(r.chips), 'no Solana chip for an EVM-only History'); assert.ok(/All <b>1<\/b>/.test(r.chips));
     r = runHistory(evm.concat([sol, br])); assert.ok(/Solana <b>2<\/b>/.test(r.chips), 'the Solana chip counts sends and bridges from Solana');
-    r = runHistory(evm.concat([sol, br]), c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes('https://solscan.io/tx/' + SIG) && !r.body.includes(EVMH), 'the Solana filter keeps only Solana entries and links Solscan');
+    r = runHistory(evm.concat([sol, br]), c => { c.window._txhFilter = 'chain:' + SOLID; }); assert.ok(r.body.includes('https://solscan.io/tx/' + SIG) && !r.body.includes(EVMH), 'the Solana filter keeps only Solana entries and links Solscan');
     r = runHistory(evm.concat([sol]), c => { c.window._txhQuery = 'solana'; }); assert.ok(r.body.includes(SIG) && !r.body.includes(EVMH), 'searching "solana" finds Solana entries');
-    r = runHistory(evm, c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes(EVMH) && r.ctx.window._txhFilter === 'all', 'a stuck Solana filter falls back to All when no Solana entry is left');
+    r = runHistory(evm, c => { c.window._txhFilter = 'chain:' + SOLID; }); assert.ok(r.body.includes(EVMH) && r.ctx.window._txhFilter === 'all', 'a stuck Solana filter falls back to All when no Solana entry is left');
+    r = runHistory(evm.concat([sol]), c => { c.isFamilyChain = () => false; c.getChainInfo = () => null; }); assert.ok(!/chain:/.test(r.chips), 'flag off: no network chip');
 
     { const ex = fs.readFileSync(path.join(root, 'scripts/features/bridge/routes/bridge-balance-routes-and-explorers-part3.js'), 'utf8'); assert.ok(/1151111081099710:\s*'https:\/\/solscan\.io\/tx\/'/.test(ex), 'BR_EXPLORERS links Solana signatures to Solscan, not the Etherscan fallback'); }
 
@@ -2024,6 +2027,81 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/<span class="material-icons-round">/.test(h), f + ': icon glyph text is not aria-hidden');
     }
     assert.ok(!/<span class=\\?"material-icons-round\\?">/.test(fs.readFileSync(path.join(root, 'scripts/features/solana/sol-wallets-ui.js'), 'utf8')), 'sol-wallets-ui icons are aria-hidden');
+  }
+
+  // ══ P11: History, Custom RPC, explorers, token manager ══
+  {
+    const SOLID = SOL.CHAIN_ID, A = 'scripts/features/wallet/app-main/';
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const fam = global.ChainFamilies.byChainId(SOLID);
+    eq(fam.rpc.defaults(), SOL.rpc.DEFAULT_ENDPOINTS); assert.ok(fam.rpc.valid('https://my.rpc.example/x'));
+    for (const bad of ['http://my.rpc.example', 'https://user:pw@h.example', 'ftp://x', 'nope', '']) assert.ok(!fam.rpc.valid(bad), 'RPC url refused: ' + bad);
+
+    // the existing Custom RPC drawer's lookup: Solana has built-in endpoints; EVM rows are the very same objects
+    { const evmRow = { chainId: 8453, name: 'Base', rpcs: ['https://base.example'] };
+      const ctx = { window: null, getAllChains: () => [evmRow], getChainInfo: id => (id === SOLID ? { chainId: SOLID, name: 'Solana', rpcs: [] } : null), localStorage: global.localStorage, document: { readyState: 'complete', addEventListener() {} }, setTimeout: () => 0, ChainFamilies: global.ChainFamilies, JSON, Object };
+      ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd('scripts/shared/custom-rpc/custom-rpc-store.js'), ctx);
+      assert.ok(ctx._rpcChain(8453) === evmRow); eq(ctx._rpcFamily(8453), null);
+      eq(ctx._rpcChain(SOLID).rpcs, SOL.rpc.DEFAULT_ENDPOINTS); eq(ctx.getDefaultRpcForChain(SOLID), SOL.rpc.DEFAULT_ENDPOINTS[0]);
+      // what the drawer saves is what the Solana client uses first
+      const keep = backing.one_custom_rpcs_v1; backing.one_custom_rpcs_v1 = JSON.stringify({ [SOLID]: { rpcs: ['https://mine.example'], defaultRpc: 'https://mine.example' } });
+      eq(SOL.rpc.endpoints()[0], 'https://mine.example'); if (keep === undefined) delete backing.one_custom_rpcs_v1; else backing.one_custom_rpcs_v1 = keep; }
+    { const dr = rd('scripts/shared/custom-rpc/custom-rpc-drawer.js'); assert.ok(dr.includes('getPickerChains()') && dr.includes('fam.rpc.valid(url)') && dr.indexOf('fam.rpc.changed(); return;') < dr.indexOf('_globalProviderCache'), 'Solana skips the EVM cache clearing'); }
+    assert.ok(/isFamilyChain\(chainId\)\) \{\s*return getChainInfo\(chainId\)\.explorerTx/.test(rd('scripts/shared/rpc-manager/rpc-manager.js')), 'getTHExplorer never sends Solana to Etherscan');
+
+    // ── the existing token manager with Solana picked ──
+    { const mk = () => { const n = { children: [], style: {}, className: '', value: '', _text: '', classList: { add(c) { n.className += ' ' + c; }, contains: c => n.className.split(' ').includes(c), remove() {} },
+          appendChild(c) { n.children.push(c); return c; },
+          get textContent() { return n._text + n.children.map(c => c.textContent).join(' '); }, set textContent(v) { n._text = String(v); n.children = []; } }; return n; };
+      const els = {}; const $ = id => els[id] || (els[id] = mk());
+      const toasts = [], cleared = [], rendered = []; let groups = [], searches = 0;
+      const NEW = new solanaWeb3.PublicKey(rnd(32)).toBase58();
+      const realDoc = global.document, orig = { info: SOL.rpc.getAccountInfo, price: SOL.prices.get };
+      global.document = { getElementById: $, createElement: mk };
+      SOL.rpc.getAccountInfo = async a => a === NEW ? { owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 5 } } } } : null;
+      SOL.prices.get = async () => ({ map: {} });
+      const wasHome = SOL.home; SOL.home = { isActive: () => false };
+      const hadWallets = SOL.store.hasWallets; SOL.store.hasWallets = () => true;
+      vm.runInThisContext('var _tmSelectedChainId = null; var tmSearchTimer = null;');
+      Object.assign(global, { loadWalletGroups: () => groups, showToast: m => toasts.push(m), haptic: () => {}, clearTmSearch: () => { cleared.push(1); $('tm-search').value = ''; },
+        _tmUpdateChainSelector: () => {}, renderTmActiveList: () => { rendered.push(1); }, onTmSearch: () => { searches++; } });
+      load('scripts/shared/chain-pickers.js'); load('scripts/features/solana/sol-tokens.js'); load('scripts/features/solana/sol-prices.js');
+      load(A + 'token-manager-solana.js'); const Tm = global.TmSol; assert.ok(Tm);
+      SOL.prices.get = async () => ({ map: {} });
+      // All Networks / an EVM chain: the EVM code handles the text
+      eq(Tm.onSearch('usdc'), false); eq(Tm.active(), false); { const l = mk(); eq(Tm.renderActive(l, mk()), false); eq(l.children, []); }
+      global._tmSelectedChainId = 8453; vm.runInThisContext('_tmSelectedChainId = 8453'); eq(Tm.onSearch(NEW), false, 'EVM chain picked'); eq(Tm.picked(1), false);
+      // All Networks + a mint address: ask for the network, like a 0x address does
+      vm.runInThisContext('_tmSelectedChainId = null'); eq(Tm.onSearch(NEW), true); assert.ok(/select a blockchain chain/.test($('tm-contract-status').textContent));
+      // All Networks lists the Solana tokens after the EVM rows
+      { const l = mk(), badge = mk(); Tm.appendAll(l, badge, 3); eq(l.children.length, 5); eq(badge.textContent, '8 TOKENS'); assert.ok(l.textContent.includes('SOL · Solana') && l.textContent.includes('USDC · Solana')); }
+      // MANAGE: only from the Solana Home pill or with Solana wallets only
+      groups = [{ id: 'g' }]; eq(Tm.openFromHome(), false, 'EVM Home keeps the normal manager');
+      SOL.home.isActive = () => true; eq(Tm.openFromHome(), true); eq(vm.runInThisContext('_tmSelectedChainId'), SOLID); assert.ok($('tm-overlay').className.includes('open'));
+      SOL.home.isActive = () => false; groups = []; vm.runInThisContext('_tmSelectedChainId = null'); eq(Tm.openFromHome(), true, 'Solana-only user'); eq(vm.runInThisContext('_tmSelectedChainId'), SOLID);
+      eq(Tm.picked(null), true); eq(searches, 1);
+      // Solana picked: list, search box messages, add by mint
+      { const l = mk(), badge = mk(); eq(Tm.renderActive(l, badge), true); eq(badge.textContent, '5 TOKENS'); eq(l.children.length, 5); assert.ok(l.children.every(c => c.children.length === 2), 'SOL and defaults have no delete button'); }
+      const say = q => { $('tm-search').value = q; eq(Tm.onSearch(q), true); return $('tm-contract-status').textContent; };
+      assert.ok(/EVM address/.test(say('0x' + 'a'.repeat(40)))); assert.ok(/Paste the token mint/.test(say('bonk'))); assert.ok(/Already in your list/.test(say(USDC_MINT))); eq(say(''), '');
+      const wait = () => new Promise(r => setTimeout(r, 480));
+      say(new solanaWeb3.PublicKey(rnd(32)).toBase58()); await wait(); assert.ok(/not a token mint/.test($('tm-contract-status').textContent)); eq($('tm-contract-preview').style.display, 'none');
+      say(NEW); await wait(); eq($('tm-contract-preview').style.display, 'block'); eq(SOL.tokens.userMints(), [], 'a preview saves nothing');
+      { const card = $('tm-contract-preview-card'); assert.ok(card.textContent.includes('Unverified token') && card.textContent.includes('5 decimals'));
+        const add = card.children[card.children.length - 1]; add.onclick(); await new Promise(r => setTimeout(r, 30)); eq(SOL.tokens.userMints().map(m => m.mint), [NEW]); assert.ok(/added/.test(toasts[toasts.length - 1])); }
+      { const l = mk(); Tm.renderActive(l, mk()); eq(l.children.length, 6); const last = l.children[5]; eq(last.children.length, 3, 'a user token can be removed'); last.children[2].onclick(); eq(SOL.tokens.userMints(), []); }
+      // a late answer for an old input is dropped
+      $('tm-contract-preview').style.display = 'none'; say(NEW); $('tm-search').value = 'x'; await wait(); eq($('tm-contract-preview').style.display, 'none');
+      Object.assign(SOL.rpc, { getAccountInfo: orig.info }); SOL.prices.get = orig.price; SOL.home = wasHome; SOL.store.hasWallets = hadWallets; global.document = realDoc;
+      for (const k of ['TmSol', 'loadWalletGroups', 'showToast', 'haptic', 'clearTmSearch', '_tmUpdateChainSelector', 'renderTmActiveList', 'onTmSearch']) delete global[k];
+    }
+    // wiring: one early branch each in the EVM files
+    { const tm = rd(A + 'token-manager.js'), list = rd(A + 'token-removal-and-manager-list.js'), srch = rd(A + 'add-token-by-contract-and-platform-lookup-part1.js');
+      assert.ok(tm.includes('TmSol.openFromHome()') && tm.includes('getPickerChains()') && tm.includes('TmSol.picked(_prevChainId)') && !tm.includes('getAllChains()'));
+      assert.ok(list.includes('TmSol.renderActive(list, badge)') && list.includes('TmSol.appendAll(list, badge, allTokens.length)'));
+      assert.ok(srch.indexOf('TmSol.onSearch(q)') > 0 && srch.indexOf('TmSol.onSearch(q)') < srch.indexOf('Contract address mode'));
+      assert.ok(rd(A + 'rpc-alchemy-integrators-and-chain-picker-part3.js').includes('SOL.home.renderDrawer(list)') && rd(A + 'rpc-alchemy-integrators-and-chain-picker-part2.js').split('SOL.home.paintPill()').length === 3);
+      assert.ok(!/innerHTML/.test(rd(A + 'token-manager-solana.js')), 'token names are written with textContent only'); }
   }
 
   // ══ no Solana script may log secret material ══

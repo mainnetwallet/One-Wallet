@@ -13,12 +13,11 @@
 
   var CACHE_KEY = 'one_sol_home_cache_v1';
   var CACHE_MAX = 20;
-  var PICK_MAX_ROWS = 100;
 
   var _gen = 0;          // own generation counter (the EVM session id is checked too)
   var _addr = '';        // address currently shown
   var _ctx = null;       // last { lamports, rows, prices } for re-render on price / token changes
-  var _pickFilter = '';
+  var _pill = false;     // the Home wallet pill currently shows a Solana wallet
 
   function $(id) { return document.getElementById(id); }
   function listEl() { return $('token-list'); }
@@ -258,28 +257,40 @@
     card.dataset.usdValue = (c.usd || 0).toFixed(6);
   }
 
-  function renderHead(list, sel) {
-    var head = list.querySelector('.sol-home-head');
-    if (!head) {
-      head = el('div', 'sol-home-head');
-      var ic = el('div', 'sol-hh-ic', '◎');
-      var mid = el('div', 'sol-hh-mid');
-      mid.appendChild(el('div', 'sol-hh-name', ''));
-      mid.appendChild(el('div', 'sol-hh-addr', ''));
-      var cp = el('button', 'sol-ib'); cp.type = 'button'; cp.setAttribute('aria-label', 'Copy address');
-      var cpi = el('span', 'material-icons-round', 'content_copy'); cp.appendChild(cpi);
-      cp.onclick = function (ev) { ev.stopPropagation(); copyText(_addr, 'Address copied'); };
-      var rc = el('button', 'sol-ib'); rc.type = 'button'; rc.setAttribute('aria-label', 'Receive');
-      rc.appendChild(el('span', 'material-icons-round', 'qr_code_2'));
-      rc.onclick = function (ev) { ev.stopPropagation(); openReceive(); };
-      var chev = el('span', 'material-icons-round sol-hh-chev', 'expand_more');
-      head.appendChild(ic); head.appendChild(mid); head.appendChild(cp); head.appendChild(rc); head.appendChild(chev);
-      head.onclick = function () { openPicker(); };
-      list.insertBefore(head, list.firstChild);
-    }
-    var n = selectedNames(sel);
-    head.querySelector('.sol-hh-name').textContent = n.count > 1 ? (n.group + ' · ' + n.wallet) : n.group;
-    head.querySelector('.sol-hh-addr').textContent = short(sel.address);
+  // ── the existing Home wallet pill and drawer, while the chain pill is on Solana ──
+  // Pill: same two lines as for EVM (group name, wallet · last 4). False = not on Solana, the EVM code paints it.
+  function paintPill() {
+    if (!active() || !SOL.store.isLoaded()) return false;
+    var sel = SOL.store.getSelected(); if (!sel) return false;
+    var g = SOL.store.getGroup(sel.groupId), w = g && g.wallets[sel.idx];
+    var empty = $('hw-empty'), box = $('hw-list'), gl = $('hw-group-label'), wl = $('hw-wallet-addr-label');
+    if (empty) empty.style.display = 'none';
+    if (box) box.style.display = 'flex';
+    if (gl) gl.textContent = g ? g.name : 'Solana';
+    if (wl) { wl.textContent = ((w && w.label) || String(sel.idx + 1)) + ' · …' + sel.address.slice(-4); wl.style.color = 'var(--text-secondary)'; }
+    _pill = true;
+    return true;
+  }
+  // Left Solana: hand the pill back to the EVM selection
+  function unpaintPill() {
+    if (!_pill) return;
+    _pill = false;
+    try { if (typeof window.hwUpdateGroupLabel === 'function') window.hwUpdateGroupLabel(); } catch (e) { /* ignore */ }
+  }
+  function pickAddress(address) {
+    var hit = null;
+    SOL.store.getGroups().forEach(function (g) {
+      g.wallets.forEach(function (w) { if (!hit && w.address === address) hit = { groupId: g.id, idx: w.walletIdx }; });
+    });
+    if (hit) SOL.store.setSelected(hit.groupId, hit.idx);
+    try { if (typeof window.hwCloseGroupPicker === 'function') window.hwCloseGroupPicker(); } catch (e) { /* ignore */ }
+    paintPill(); buzz();
+  }
+  function renderDrawer(list) {
+    if (!active() || !list || !SOL.ui || !SOL.ui.renderDrawer) return false;
+    var sel = SOL.store.isLoaded() ? SOL.store.getSelected() : null;
+    SOL.ui.renderDrawer(list, { selected: sel ? sel.address : '', onPick: pickAddress });
+    return true;
   }
 
   function renderNote(list, text, retry) {
@@ -299,14 +310,11 @@
     _ctx = { sel: sel, lamports: lamports, rows: rows, prices: priceMap };
     var m = buildModel(lamports, rows, priceMap);
     var want = Object.create(null);
-    var after;
+    var after = null;
     if (all) {
-      // All Networks: no Solana header; cards sit after the last EVM card
+      // All Networks: cards sit after the last EVM card
       var evmCards = Array.prototype.filter.call(list.querySelectorAll('.token-card'), function (n) { return !n.dataset.sol; });
       after = evmCards.length ? evmCards[evmCards.length - 1] : null;
-    } else {
-      renderHead(list, sel);
-      after = list.querySelector('.sol-home-head');
     }
     m.cards.forEach(function (c) {
       var id = 'token-card-sol-' + c.key;
@@ -371,11 +379,13 @@
     if (!sel) {
       _addr = ''; _ctx = null;
       if (all) { dropCards(list); return; }
+      unpaintPill();
       renderEmpty(list, SOL.store.isLoaded() ? 'none' : 'locked'); return;
     }
     if (!all) {
       prepareList(list);
       list.dataset.nxWallet = 'sol:' + sel.address.slice(-8);
+      paintPill();
     }
     var addr = sel.address;
     _addr = addr;
@@ -410,6 +420,7 @@
   function afterLoad() {
     var list = listEl(); if (!list) return Promise.resolve();
     if (active()) return Promise.resolve();
+    unpaintPill();
     if (allActive()) return loadMode(true, null);
     ++_gen; dropCards(list); // an EVM chain: a Solana request still in flight must not paint
     return Promise.resolve();
@@ -438,98 +449,6 @@
     } catch (e) { /* ignore */ }
   }
 
-  function openReceive() { // the existing Receive modal opens on Solana while the Home pill is on Solana
-    try { if (typeof window.openReceiveModal === 'function') window.openReceiveModal(); } catch (e) { /* ignore */ }
-  }
-
-  // ── wallet picker ──
-  function openPicker() {
-    var ov = $('sol-wpick-overlay'); if (!ov) return;
-    _pickFilter = '';
-    var f = $('sol-wpick-filter'); if (f) f.value = '';
-    renderPicker();
-    ov.classList.add('open'); buzz();
-  }
-  function closePicker() { var ov = $('sol-wpick-overlay'); if (ov) ov.classList.remove('open'); }
-  function setPickFilter(v) { _pickFilter = String(v || '').trim().toLowerCase(); renderPicker(); }
-  function renderPicker() {
-    var box = $('sol-wpick-list'); if (!box) return;
-    box.innerHTML = '';
-    var sel = SOL.store.getSelected();
-    var shown = 0, total = 0;
-    SOL.store.getGroups().forEach(function (g) {
-      var rowsEl = [];
-      g.wallets.forEach(function (w) {
-        total++;
-        var label = w.label || ('Wallet ' + (w.walletIdx + 1));
-        if (_pickFilter && label.toLowerCase().indexOf(_pickFilter) < 0 && w.address.toLowerCase().indexOf(_pickFilter) < 0 && g.name.toLowerCase().indexOf(_pickFilter) < 0) return;
-        if (shown >= PICK_MAX_ROWS) return;
-        shown++;
-        var on = !!(sel && sel.address === w.address);
-        var row = el('div', 'sol-wp-row' + (on ? ' on' : ''));
-        var txt = el('div', 'sol-wp-txt');
-        txt.appendChild(el('div', 'sol-wp-name', label));
-        txt.appendChild(el('div', 'sol-wp-addr', short(w.address)));
-        row.appendChild(txt);
-        if (on) row.appendChild(el('span', 'material-icons-round sol-wp-ck', 'check_circle'));
-        row.onclick = function () { pickWallet(g.id, w.walletIdx); };
-        rowsEl.push(row);
-      });
-      if (!rowsEl.length) return;
-      box.appendChild(el('div', 'sol-sub', g.name + ' · ' + g.count));
-      rowsEl.forEach(function (r) { box.appendChild(r); });
-    });
-    if (!shown) box.appendChild(el('div', 'sol-note', total ? 'No wallet matches your search.' : 'No Solana wallets yet.'));
-    else if (shown >= PICK_MAX_ROWS) box.appendChild(el('div', 'sol-note', 'Showing the first ' + PICK_MAX_ROWS + '. Use search to find another wallet.'));
-  }
-  function pickWallet(groupId, idx) {
-    if (SOL.store.setSelected(groupId, idx)) { closePicker(); }
-  }
-
-  // ── add / remove tokens by mint ──
-  function openManage() {
-    var ov = $('sol-tm-overlay'); if (!ov) return;
-    var inp = $('sol-tm-input'); if (inp) inp.value = '';
-    setTmMsg('');
-    renderManage();
-    ov.classList.add('open'); buzz();
-  }
-  function closeManage() { var ov = $('sol-tm-overlay'); if (ov) ov.classList.remove('open'); }
-  function setTmMsg(t, bad) { var m = $('sol-tm-msg'); if (m) { m.textContent = t || ''; m.style.color = bad ? 'var(--accent-red)' : 'var(--text-secondary)'; } }
-  function renderManage() {
-    var box = $('sol-tm-list'); if (!box) return;
-    box.innerHTML = '';
-    var ms = SOL.tokens.userMints();
-    if (!ms.length) { box.appendChild(el('div', 'sol-note', 'No added tokens. Default tokens (USDC, USDT, JUP, BONK) are always shown.')); return; }
-    ms.forEach(function (u) {
-      var k = SOL.tokens.known(u.mint);
-      var row = el('div', 'sol-wp-row');
-      var txt = el('div', 'sol-wp-txt');
-      txt.appendChild(el('div', 'sol-wp-name', k ? k.symbol : 'Token'));
-      txt.appendChild(el('div', 'sol-wp-addr', short(u.mint)));
-      row.appendChild(txt);
-      var rm = el('button', 'sol-ib'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove');
-      rm.appendChild(el('span', 'material-icons-round', 'delete'));
-      rm.onclick = function () { SOL.tokens.removeMint(u.mint); renderManage(); };
-      row.appendChild(rm);
-      box.appendChild(row);
-    });
-  }
-  var _adding = false;
-  async function addFromInput() {
-    if (_adding) return;
-    var inp = $('sol-tm-input'); if (!inp) return;
-    var v = inp.value.trim();
-    if (!v) { setTmMsg('Paste a token mint address', true); return; }
-    _adding = true; setTmMsg('Checking…');
-    try {
-      await SOL.tokens.addMint(v);
-      inp.value = ''; setTmMsg('Token added'); renderManage();
-    } catch (e) {
-      setTmMsg(e && e.code ? e.message : 'Couldn\u2019t check this token. Check your connection and try again.', true);
-    } finally { _adding = false; }
-  }
-
   // ── events ──
   function guardRefresh() { try { if (typeof window.homeWalletGuardRefresh === 'function') window.homeWalletGuardRefresh(); } catch (e) { /* ignore */ } }
   ['store:loaded', 'store:change', 'store:locked'].forEach(function (n) { SOL.on(n, guardRefresh); });
@@ -556,9 +475,8 @@
   SOL.home = {
     notYet: notYet,
     isActive: active, isAll: allActive, load: load, loadAll: function () { return loadMode(true, null); }, afterLoad: afterLoad, refresh: refresh, tokenCount: tokenCount,
-    buildModel: buildModel, copyText: copyText, openReceive: openReceive,
-    openPicker: openPicker, closePicker: closePicker, setPickFilter: setPickFilter,
-    openManage: openManage, closeManage: closeManage, addFromInput: addFromInput
+    buildModel: buildModel, copyText: copyText,
+    paintPill: paintPill, renderDrawer: renderDrawer
   };
 
   // The Home chain list asks the family adapter for its token count (no Solana special case in renderHcpList)

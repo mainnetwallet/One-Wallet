@@ -12,7 +12,7 @@ function _tmUpdateChainSelector() {
     if (nm) nm.textContent = 'All Networks';
     if (sb) sb.textContent = 'All chains';
   } else {
-    const chain = getAllChains().find(c => c.chainId === _tmSelectedChainId) || { emoji: '🔵', name: 'Base', chainId: 8453 };
+    const chain = getChainInfo(_tmSelectedChainId) || { emoji: '🔵', name: 'Base', chainId: 8453 };
     if (el) {
       if (chain.logoURI) {
         el.innerHTML = `<img src="${chain.logoURI}" width="24" height="24" style="border-radius:6px;object-fit:cover;display:block;" onerror="if(this.parentNode)this.outerHTML='<span style=\\'font-size:20px;\\'>${chain.emoji || '🔗'}</span>'" />`;
@@ -21,7 +21,7 @@ function _tmUpdateChainSelector() {
       }
     }
     if (nm) nm.textContent = chain.name;
-    if (sb) sb.textContent = 'ChainID: ' + (chain.chainId || '?');
+    if (sb) sb.textContent = chain.family ? chain.sub : 'ChainID: ' + (chain.chainId || '?');
   }
 }
 
@@ -48,7 +48,7 @@ function _tmBuildChainItem(c, isSelected) {
   if (c === null) {
     info.innerHTML = '<div style="font-size:13px;font-weight:700;">All Networks</div><div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">Search tokens across all chains</div>';
   } else {
-    info.innerHTML = `<div style="font-size:13px;font-weight:700;">${c.name}</div><div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">ChainID: ${c.chainId}</div>`;
+    info.innerHTML = `<div style="font-size:13px;font-weight:700;">${c.name}</div><div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);">${c.family ? c.sub : 'ChainID: ' + c.chainId}</div>`;
   }
   item.appendChild(info);
 
@@ -69,11 +69,14 @@ function _tmBuildChainItem(c, isSelected) {
 
   // Select handler
   item.addEventListener('click', () => {
+    const _prevChainId = _tmSelectedChainId;
     _tmSelectedChainId = c === null ? null : c.chainId;
     _tmUpdateChainSelector();
     closeTmChainPicker();
     if (typeof renderTmActiveList === 'function') renderTmActiveList();
     const q = document.getElementById('tm-search')?.value.trim();
+    // Into or out of Solana: redo the search for the new network
+    if (window.TmSol && TmSol.picked(_prevChainId)) return;
     if (q && /^0x/i.test(q)) {
       // Contract address already pasted: keep it and look it up on the chain just picked
       if (typeof onTmSearch === 'function') onTmSearch();
@@ -96,7 +99,7 @@ function tmFilterChains() {
   const searchEl = document.getElementById('tm-chain-search');
   if (!list) return;
   const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
-  const allChains = getAllChains().filter(c => c.chainId !== null);
+  const allChains = getPickerChains().filter(c => c.chainId !== null);
   list.innerHTML = '';
 
 
@@ -160,6 +163,8 @@ syncTokenConfig();
 let tmSearchTimer = null;
 
 function openTokenManager() {
+  // Home is on Solana, or there are only Solana wallets: open on the Solana network
+  if (window.TmSol && TmSol.openFromHome()) return;
   // Wallet check: must have at least one wallet group AND one must be selected
   const _tmGroups = (typeof loadWalletGroups === 'function') ? loadWalletGroups() : [];
   if (!_tmGroups || _tmGroups.length === 0) {

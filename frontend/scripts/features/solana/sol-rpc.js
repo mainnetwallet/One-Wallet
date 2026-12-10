@@ -240,6 +240,7 @@
   SOL.rpc = {
     DEFAULT_ENDPOINTS: DEFAULT_ENDPOINTS.slice(),
     endpoints: endpoints,
+    isEndpoint: function (u) { return !!_validEndpoint(u); },
     call: call,
     getBalance: getBalance,
     getLatestBlockhash: getLatestBlockhash,

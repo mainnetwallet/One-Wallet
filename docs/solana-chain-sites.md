@@ -9,7 +9,7 @@ list with ethers providers, balances and RPC loops. Every call site of `getAllCh
   Solana must never appear there. Where a Solana branch is needed it is an early `if (ChainFamilies.isFamilyChain(id))` in the caller.
 
 Counted by `grep -rn "getAllChains()" frontend/scripts` on `main` after PR #12: **77** call sites in code (the brief said 85; comments, the
-definition and `sol-core.js` are not counted) — A: 14, B: 36, C: 27.
+definition and `sol-core.js` are not counted) — A: 9, B: 27, C: 41 (after the re-classifications noted in the rows).
 
 Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the phase named in the Phase column. Line numbers are those of `main`; a handled site no longer calls `getAllChains()`, and edits shift later lines.
 
@@ -25,17 +25,17 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:261` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
 | [x] | A | P5 | `features/wallet/app-main/send-token-sheet.js:117` | Send token sheet chain tabs |
 | [x] | A | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:8` | Send chain picker list |
-| [ ] | A | P11 | `features/wallet/app-main/token-chain-picker-modal.js:25` | add-token chain choices (EVM platform lookup; Solana mint handled in P11) |
-| [ ] | A | P11 | `features/wallet/app-main/token-manager.js:99` | token manager chain list |
-| [ ] | A | P11 | `shared/custom-rpc/custom-rpc-drawer.js:61` | Custom RPC drawer chain list |
-| [ ] | A | P11 | `shared/rpc-manager/rpc-manager.js:359` | RPC manager chain list |
-| [ ] | B | P9 | `features/bridge/history/bridge-history-dropdown.js:97` | bridge history chain name |
-| [ ] | B | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:30` | bridge picker chain lookup |
-| [ ] | B | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:286` | bridge picker chain lookup |
+| [x] | C | P11 | `features/wallet/app-main/token-chain-picker-modal.js:25` | EVM platform lookup for CoinGecko results; a Solana search branches off in onTmSearch() before it (re-classified from A) |
+| [x] | A | P11 | `features/wallet/app-main/token-manager.js:99` | token manager chain list (P11: `getPickerChains()`) |
+| [x] | A | P11 | `shared/custom-rpc/custom-rpc-drawer.js:61` | Custom RPC drawer chain list (P11: `getPickerChains()`, Solana endpoints from the family adapter) |
+| [x] | C | P14 | `shared/rpc-manager/rpc-manager.js:359` | this is the Transfer Hub chain list (`getAllTHChains`), EVM tools: re-classified from A, P14 decides per tool |
+| [x] | B | P11 | `features/bridge/history/bridge-history-dropdown.js:97` | bridge history chain name |
+| [x] | B | P11 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:30` | bridge picker chain lookup |
+| [x] | C | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:286` | adds the Home EVM chain to the LiFi list; Solana comes from `BridgeSol.list` (re-classified from B) |
 | [x] | B | P7 | `features/swap/swap-wallet-drawer/swap-get-tokens-and-set-chain.js:91` | swap set-chain lookup (P7: a Solana swap returns its own token list before this EVM lookup) |
-| [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part1.js:292` | chain def for added token |
-| [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part2.js:54` | token manager selected chain |
-| [ ] | B | P11 | `features/wallet/app-main/add-token-on-chain.js:256` | row id lookup |
+| [x] | C | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part1.js:292` | EVM token search / add; a Solana mint never reaches it (re-classified from B) |
+| [x] | C | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part2.js:54` | EVM token search / add; a Solana mint never reaches it (re-classified from B) |
+| [x] | C | P11 | `features/wallet/app-main/add-token-on-chain.js:256` | EVM token search / add; a Solana mint never reaches it (re-classified from B) |
 | [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:15` | Home pill name / logo |
 | [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | Home pill name / logo |
 | [x] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part2.js:346` | All Networks card chain badge |
@@ -51,20 +51,20 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:79` | Send chain name / native symbol / logo |
 | [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:159` | Send chain name / native symbol / logo |
 | [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:213` | Send chain name / native symbol / logo |
-| [ ] | B | P7 | `features/wallet/app-main/token-chart-swap-navigation.js:39` | chart -> swap navigation chain name |
-| [ ] | B | P11 | `features/wallet/app-main/token-manager.js:15` | selected chain header |
-| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:18` | token manager chain lookup |
-| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:125` | token manager chain lookup |
-| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:139` | token manager chain lookup |
-| [ ] | B | P7 | `features/wallet/app-main/token-swap-sheet.js:41` | token swap sheet chain name |
-| [ ] | B | P11 | `features/wallet/app-main/tx-history-render.js:58` | History row chain name / explorer |
-| [ ] | B | P11 | `features/wallet/app-main/tx-history-render.js:79` | History row chain name / explorer |
+| [x] | C | P7 | `features/wallet/app-main/token-chart-swap-navigation.js:39` | EVM token chart -> swap (Solana cards have no chart sheet; re-classified from B) |
+| [x] | B | P11 | `features/wallet/app-main/token-manager.js:15` | selected chain header |
+| [x] | C | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:18` | EVM token rows only; Solana returns earlier through `TmSol` (re-classified from B) |
+| [x] | C | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:125` | EVM token rows only; Solana returns earlier through `TmSol` (re-classified from B) |
+| [x] | C | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:139` | EVM token rows only; Solana returns earlier through `TmSol` (re-classified from B) |
+| [x] | C | P7 | `features/wallet/app-main/token-swap-sheet.js:41` | EVM token action sheet (re-classified from B) |
+| [x] | B | P11 | `features/wallet/app-main/tx-history-render.js:58` | History row chain name / explorer |
+| [x] | B | P11 | `features/wallet/app-main/tx-history-render.js:79` | History row chain name / explorer |
 | [ ] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:221` | emoji / name lookup for the in-app browser chain |
 | [ ] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:231` | emoji / name lookup for the in-app browser chain |
-| [ ] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:127` | chain lookup in drawer |
-| [ ] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:158` | chain lookup in drawer |
-| [ ] | B | P11 | `shared/custom-rpc/custom-rpc-store.js:29` | chain name for RPC store key |
-| [ ] | B | P11 | `shared/rpc-manager/rpc-manager.js:392` | RPC manager lookup |
+| [x] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:127` | chain lookup in drawer |
+| [x] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:158` | chain lookup in drawer |
+| [x] | B | P11 | `shared/custom-rpc/custom-rpc-store.js:29` | chain name for RPC store key |
+| [x] | B | P11 | `shared/rpc-manager/rpc-manager.js:392` | `getTHExplorer`: a family chain returns its own explorer first |
 | [x] | C | P10 | `features/bridge/execute/bridge-wallet-panel-and-execute-part1.js:129` | EVM source RPC lookup; Solana branch added before it |
 | [x] | C | P10 | `features/bridge/execute/bridge-wallet-panel-and-execute-part1.js:150` | EVM source RPC lookup; Solana branch added before it |
 | [x] | C | P9 | `features/bridge/providers/bridge-quote-fetch-and-token-button-part2.js:274` | EVM custom-chain RPC fallback for quotes |
@@ -98,7 +98,7 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | Done | Class | Phase | Site | Note |
 |---|---|---|---|---|
 | [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | fallback `BUILTIN_CHAINS[0]` stays; the lookup is `getChainInfo()` |
-| [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:155` | token manager sub line chain name |
+| [x] | C | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:155` | EVM token rows only; Solana returns earlier through `TmSol` (re-classified from B) |
 | [x] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | `_walletReady ? getPickerChains() : BUILTIN_CHAINS` |
 
 ## Helpers (P1)

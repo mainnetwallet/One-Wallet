@@ -379,6 +379,10 @@
     // ── TH Explorer URL resolver — always uses the selected chain's explorer ──
     // Returns base explorer URL (no trailing slash), never falls back to etherscan.
     window.getTHExplorer = function getTHExplorer(chainId) {
+      // A non-EVM network (Solana) has its own explorer and must never fall back to Etherscan
+      if (typeof isFamilyChain === 'function' && isFamilyChain(chainId)) {
+        return getChainInfo(chainId).explorerTx.replace(/\/tx\/$/, '');
+      }
       try {
         if (chainId) {
           var chains = (typeof getAllTHChains === 'function') ? getAllTHChains() : [];

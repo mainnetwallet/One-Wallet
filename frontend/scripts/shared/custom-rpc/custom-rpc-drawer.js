@@ -58,8 +58,9 @@ function _rpcRenderChainList() {
   if (!container) return;
   container.innerHTML = '';
 
-  const chains = (typeof getAllChains === 'function' ? getAllChains() : [])
-    .filter(c => c.chainId !== null); // exclude "All Networks"
+  const chains = (typeof getPickerChains === 'function' ? getPickerChains() : [])
+    .filter(c => c.chainId !== null) // exclude "All Networks"
+    .map(c => (_rpcFamily(c.chainId) ? _rpcChain(c.chainId) : c));
 
   if (chains.length === 0) {
     container.innerHTML = '<div style="text-align:center;padding:32px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">No chains available</div>';
@@ -124,7 +125,7 @@ function _rpcRenderChainList() {
 // ── View: RPC Detail for a chain ──
 function rpcDrawerShowDetail(chainId) {
   _rpcDrawerChainId = chainId;
-  const chain = (typeof getAllChains === 'function' ? getAllChains() : []).find(c => c.chainId === chainId);
+  const chain = _rpcChain(chainId);
   if (!chain) return;
 
   document.getElementById('rpc-drawer-title').textContent = chain.name;
@@ -155,7 +156,7 @@ function _rpcRenderList(chainId) {
   if (!container) return;
   container.innerHTML = '';
 
-  const chain = (typeof getAllChains === 'function' ? getAllChains() : []).find(c => c.chainId === chainId);
+  const chain = _rpcChain(chainId);
   if (!chain) return;
 
   const store = _rpcGetCustom(chainId);
@@ -247,6 +248,8 @@ function rpcAddNew() {
 
   const chainId = _rpcDrawerChainId;
   if (!chainId) return;
+  const fam = _rpcFamily(chainId);
+  if (fam && !fam.rpc.valid(url)) { errEl.textContent = '⚠️ URL must start with https://'; return; }
 
   const data = _rpcLoad();
   if (!data[chainId]) data[chainId] = { rpcs: [], defaultRpc: null };
@@ -260,6 +263,7 @@ function rpcAddNew() {
   // If no default set yet, make this the default
   if (!data[chainId].defaultRpc) data[chainId].defaultRpc = url;
   _rpcSave(data);
+  if (fam) fam.rpc.changed();
 
   input.value = '';
   input.blur();
@@ -277,6 +281,10 @@ function rpcSetDefault(chainId, rpc) {
   _rpcSave(data);
   _rpcRenderList(chainId);
   if (typeof showToast === 'function') showToast('Default RPC updated', 'check_circle');
+
+  // A non-EVM chain has its own client: none of the EVM provider caches or Transfer Hub inputs apply to it
+  const fam = _rpcFamily(chainId);
+  if (fam) { fam.rpc.changed(); return; }
 
   // ── Clear ALL provider/RPC caches so every section immediately uses the new default ──
 
@@ -386,6 +394,8 @@ function rpcRemoveCustom(chainId, index) {
     delete data[chainId];
   }
   _rpcSave(data);
+  const fam = _rpcFamily(chainId);
+  if (fam) fam.rpc.changed();
   _rpcRenderList(chainId);
   _rpcRenderChainList();
   if (typeof showToast === 'function') showToast('RPC removed', 'delete');

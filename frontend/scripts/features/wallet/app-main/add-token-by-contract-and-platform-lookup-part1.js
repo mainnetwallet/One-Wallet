@@ -217,6 +217,9 @@ function onTmSearch() {
   const searchIcon = document.getElementById('tm-search-icon');
   if (clearBtn) clearBtn.style.display = q.length > 0 ? 'block' : 'none';
 
+  // Solana network: a mint address instead of a contract
+  if (window.TmSol && TmSol.onSearch(q)) return;
+
   // ── Contract address mode ──
   if (/^0x[0-9a-fA-F]{1,40}$/.test(q)) {
     const isValid = /^0x[0-9a-fA-F]{40}$/.test(q);

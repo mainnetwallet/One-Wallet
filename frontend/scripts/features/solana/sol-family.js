@@ -16,7 +16,13 @@
       isAddress: SOL.isAddress,
       deriveFromPhrase: function (phrase, index) { return SOL.derive.fromPhrase(phrase, index); },
       parseSecret: SOL.parseSecret,
-      store: SOL.store
+      store: SOL.store,
+      // endpoints shown by the existing Custom RPC drawer (the client reads the same store)
+      rpc: {
+        defaults: function () { return SOL.rpc.DEFAULT_ENDPOINTS.slice(); },
+        valid: function (url) { return SOL.rpc.isEndpoint(url); },
+        changed: function () { SOL.rpc._reset(); }
+      }
     });
     // sol-home.js loads before this file in the page; the self-test loads it after. Either order works.
     if (SOL.home) SOL.family.home = { tokenCount: SOL.home.tokenCount };

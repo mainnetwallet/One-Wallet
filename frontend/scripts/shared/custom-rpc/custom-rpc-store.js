@@ -20,13 +20,25 @@ function _rpcGetCustom(chainId) {
   return data[chainId] || { rpcs: [], defaultRpc: null };
 }
 
+// ── Chain lookup for the drawer: EVM / custom chains, plus a chain family (Solana) with its own built-in endpoints ──
+function _rpcFamily(chainId) {
+  var cf = window.ChainFamilies;
+  var a = (cf && cf.isFamilyChain(chainId)) ? cf.byChainId(chainId) : null;
+  return (a && a.rpc) ? a : null;
+}
+function _rpcChain(chainId) {
+  var fam = _rpcFamily(chainId);
+  if (fam) return Object.assign({}, getChainInfo(chainId), { rpcs: fam.rpc.defaults() });
+  return (typeof getAllChains === 'function' ? getAllChains() : []).find(c => c.chainId === chainId);
+}
+
 // ── Get default RPC for a chain (custom default → first custom → first builtin) ──
 function getDefaultRpcForChain(chainId) {
   const store = _rpcGetCustom(chainId);
   if (store.defaultRpc) return store.defaultRpc;
   if (store.rpcs && store.rpcs.length > 0) return store.rpcs[0];
   // Fall back to builtin
-  const chain = (typeof getAllChains === 'function' ? getAllChains() : []).find(c => c.chainId === chainId);
+  const chain = _rpcChain(chainId);
   return (chain && chain.rpcs && chain.rpcs[0]) || null;
 }
 
