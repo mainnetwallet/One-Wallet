@@ -3,6 +3,10 @@ let _swContractFetchTimer = null;
 let _swPendingContractToken = null;
 
 window.swFilterTokens = function(q) {
+  if (window.SwapSol && SwapSol.active()) { // Solana: base58 mint instead of 0x contract, checked on chain
+    SwapSol.filter(q, { all: function() { return _swAllTokens; }, render: swRenderTokenList, setPending: function(t) { _swPendingContractToken = t; } });
+    return;
+  }
   const statusEl = document.getElementById('sw-contract-status');
   const previewEl = document.getElementById('sw-contract-preview');
   _swPendingContractToken = null;
@@ -108,6 +112,10 @@ async function _swFetchContractToken(addr) {
 window.swSelectContractToken = function() {
   if (!_swPendingContractToken) return;
   const t = _swPendingContractToken;
+  if (window.SwapSol && SwapSol.active()) { // Solana: a pasted mint becomes a normal token of this session
+    if (SwapSol.usePasted(t, _swPickerSide)) { swCloseTokenPicker(); swUpdateUI(); const _i = document.getElementById('sw-from-amount'); if (_i && _i.value) swOnAmountChange(); }
+    return;
+  }
   if (_swPickerSide === 'from') {
     SW.fromToken = t;
   } else {
@@ -125,7 +133,16 @@ window.swSelectContractToken = function() {
   const inp = document.getElementById('sw-from-amount');
   if (inp && inp.value) swOnAmountChange();
 };
-window.swSelectToken = function(sym) {
+window.swSelectToken = function(sym, key) {
+  if (window.SwapSol && SwapSol.active() && key) { // Solana: rows are picked by mint (symbols can repeat)
+    SwapSol.pick(key, _swPickerSide).then(function(ok) {
+      if (!ok) return;
+      swCloseTokenPicker(); swUpdateUI();
+      const _i = document.getElementById('sw-from-amount');
+      if (_i && _i.value) swOnAmountChange();
+    });
+    return;
+  }
   const token = _nxsw_getTokens().find(t => t.sym === sym);
   if (!token) return;
   if (_swPickerSide === 'from') {

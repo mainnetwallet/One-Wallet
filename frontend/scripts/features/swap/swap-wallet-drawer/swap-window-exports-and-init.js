@@ -37,7 +37,7 @@
     }
 
     if (!SW.walletConnected || !SW.fromToken || !SW.fromToken.balance) return;
-    var bal = parseFloat(SW.fromToken.balance);
+    var bal = (window.SwapSol && SwapSol.active()) ? SwapSol.spendableNum() : parseFloat(SW.fromToken.balance); // Solana: never more than the wallet can spend
     if (isNaN(bal) || bal <= 0) return;
     var amt = bal * pct / 100;
     var decimals = amt < 0.001 ? 8 : amt < 1 ? 6 : amt < 100 ? 4 : 2;
@@ -71,7 +71,7 @@
   // Runs after DOM is ready so sw-chain-bar elements exist
   (function _swRestoreChainOnLoad() {
     function _doRestore() {
-      var chains = (typeof getAllChains === 'function' ? getAllChains() : []).filter(function(c){ return c.chainId !== null; });
+      var chains = (typeof getPickerChains === 'function' ? getPickerChains() : (typeof getAllChains === 'function' ? getAllChains() : [])).filter(function(c){ return c.chainId !== null; });
       var savedId = _swSavedChainId;
       if (!savedId) {
         // No saved chain → Base is default. Still render token logos after DOM is ready.
@@ -83,6 +83,7 @@
         // Update SW state silently (save=false, already saved)
         SW.network = { id: found.id || String(found.chainId), name: found.name, emoji: found.emoji || '🔗', chainId: found.chainId, logoURI: found.logoURI || '' };
         SW.chainId = found.chainId;
+        if (window.SwapSol) SwapSol.onChainSet(); // Solana: use the Solana wallet while this chain is shown
         SW._chainInitialized = true; // prevent swInit from overwriting
         // Update tokens for this chain
         if (typeof _nxsw_getTokens === 'function') {

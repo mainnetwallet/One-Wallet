@@ -44,7 +44,7 @@ function swInit() {
   if (!SW._chainInitialized) {
     SW._chainInitialized = true;
     // Restore saved swap chain — independent from home chain
-    const chains = (typeof getAllChains === 'function' ? getAllChains() : []).filter(c => c.chainId !== null);
+    const chains = (typeof getPickerChains === 'function' ? getPickerChains() : (typeof getAllChains === 'function' ? getAllChains() : [])).filter(c => c.chainId !== null);
     const targetChainId = _swSavedChainId || 8453;
     const targetChain = chains.find(c => String(c.chainId) === String(targetChainId)) || chains.find(c => c.chainId === 8453) || chains[0];
     if (targetChain) setSwapChain(targetChain, false);

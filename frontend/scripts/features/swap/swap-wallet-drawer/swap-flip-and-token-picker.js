@@ -202,7 +202,7 @@ function swRenderTokenList(tokens) {
   }
 
   const enriched = tokens.map(t => {
-    const liveBal = _swGetLiveBalance(t.sym);
+    const liveBal = (t.sol ? null : _swGetLiveBalance(t.sym));
     const balance = liveBal != null ? liveBal : (t.balance || 0);
     return Object.assign({}, t, { _liveBal: balance, _usdVal: balance * (t.price || 0) });
   });
@@ -228,7 +228,7 @@ function swRenderTokenList(tokens) {
     const bal    = t._liveBal;
     const usdVal = t._usdVal;
     const hasBal = _walletOk && bal > 0;
-    const isSel  = t.sym === _selSym;
+    const isSel  = t.sol ? (!!_selTok && SwapSol.keyOf(t) === SwapSol.keyOf(_selTok)) : t.sym === _selSym;
 
     let rightHtml;
     if (!_walletOk) {
@@ -242,7 +242,7 @@ function swRenderTokenList(tokens) {
         + '<div class="sw-tp-usd' + (hasBal ? ' has' : '') + '">' + _formatCurrencyDisplay(usdVal) + '</div>'
         + '</div>';
     }
-    return '<div class="sw-tp-row' + (isSel ? ' sel' : '') + '" onclick="swSelectToken(\'' + t.sym + '\')">'
+    return '<div class="sw-tp-row' + (isSel ? ' sel' : '') + '" onclick="swSelectToken(\'' + (t.sol ? '' : t.sym) + '\'' + (t.sol ? ',\'' + SwapSol.keyOf(t) + '\'' : '') + ')">'
       + _swTokenIconHtml(t, 38)
       + '<div class="sw-tp-row-main"><div class="sw-tp-sym">' + t.sym + '</div><div class="sw-tp-name">' + t.name + '</div></div>'
       + rightHtml

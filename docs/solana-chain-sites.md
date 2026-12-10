@@ -15,9 +15,9 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 
 | Done | Class | Phase | Site | Note |
 |---|---|---|---|---|
-| [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-chain-picker.js:24` | swap chain picker list |
-| [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-key-input-init-and-token-box.js:47` | swap token box chain list |
-| [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-window-exports-and-init.js:74` | swap init chain list |
+| [x] | A | P7 | `features/swap/swap-wallet-drawer/swap-chain-picker.js:24` | swap chain picker list (P7: `getPickerChains()`) |
+| [x] | A | P7 | `features/swap/swap-wallet-drawer/swap-key-input-init-and-token-box.js:47` | swap token box chain list (P7: `getPickerChains()`) |
+| [x] | A | P7 | `features/swap/swap-wallet-drawer/swap-window-exports-and-init.js:74` | swap init chain list (P7: `getPickerChains()`) |
 | [ ] | A | P12 | `features/wallet/app-main/browser-wallet-drawer.js:90` | chain list handed to InAppBrowserActivity |
 | [x] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | Home chain picker list (replaces the special Solana row) |
 | [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:176` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
@@ -32,7 +32,7 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [ ] | B | P9 | `features/bridge/history/bridge-history-dropdown.js:97` | bridge history chain name |
 | [ ] | B | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:30` | bridge picker chain lookup |
 | [ ] | B | P9 | `features/bridge/pickers/bridge-chain-token-pickers-and-history-part3.js:286` | bridge picker chain lookup |
-| [ ] | B | P7 | `features/swap/swap-wallet-drawer/swap-get-tokens-and-set-chain.js:91` | swap set-chain lookup |
+| [x] | B | P7 | `features/swap/swap-wallet-drawer/swap-get-tokens-and-set-chain.js:91` | swap set-chain lookup (P7: a Solana swap returns its own token list before this EVM lookup) |
 | [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part1.js:292` | chain def for added token |
 | [ ] | B | P11 | `features/wallet/app-main/add-token-by-contract-and-platform-lookup-part2.js:54` | token manager selected chain |
 | [ ] | B | P11 | `features/wallet/app-main/add-token-on-chain.js:256` | row id lookup |

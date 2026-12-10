@@ -49,6 +49,7 @@ const SW = {
     Promise.resolve(OneCrypto.decrypt(_rawPk)).then(function(plainPk) {
       if (!plainPk) return;
       if (SW.walletConnected) return; // already connected (e.g. Home wallet via token click) — don't overwrite
+      if (window.SwapSol && SwapSol.active()) return; // Solana is the swap chain: the EVM signer comes back when an EVM chain is picked
       SW.walletConnected = true;
       SW.walletAddress   = saved.addr;
       SW.walletPK        = plainPk;

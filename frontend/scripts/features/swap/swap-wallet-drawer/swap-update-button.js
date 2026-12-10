@@ -50,6 +50,9 @@ function swUpdateButton() {
     if (amt > _bal) { _dim('Insufficient Balance', 'account_balance_wallet'); return; }
   }
 
+  // Solana: the state of the button comes from the Solana engine (quote / review), the checks above are shared
+  if (window.SwapSol && SwapSol.active()) { SwapSol.button({ dim: _dim, active: _active }, amt); return; }
+
   // State: Quote is currently being fetched — show loading only if no route yet
   if (SW._routeFetching && !SW._cachedSwapTx) {
     _dim('Finding route…', 'sync', false);

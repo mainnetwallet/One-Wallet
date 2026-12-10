@@ -1214,6 +1214,62 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       ev('closeSendModal()'); SD.applyScan({ type: 'address', family: 'svm', address: TO, token: USDC, amount: '0.25' }); await wait(PLAN_WAIT); eq([txt('send-pill-sym'), $$('send-amount').value, $$('send-to').value], ['USDC', '0.25', TO]); eq(label(), 'Review');
       SD.applyScan({ type: 'address', family: 'svm', address: TO, token: randAddr() }); assert.ok(/don.t hold the token/.test(txt('send-status')));
       SD.applyScan({ address: 'bad' }); assert.ok(/not a valid Solana address/.test(toastsS.pop()));
+      // ══ P7 Swap, part 1: Solana in the existing Swap page (swap-flow-solana.js: picker, wallet, tokens, balances) ══
+      { const EVMW = { connected: true, address: '0xAbC0000000000000000000000000000000000001', pk: '0x' + '11'.repeat(32) };
+        global.SW = { network: { id: 'base', name: 'Base', chainId: 8453 }, walletConnected: EVMW.connected, walletAddress: EVMW.address, walletPK: EVMW.pk, fromToken: null, toToken: null };
+        global.swUpdateButton = () => {}; global._swUpdateConnectBtn = () => {}; global.swUpdateUI = () => {}; global._swFmtBal = (v, d) => String(parseFloat(Number(v).toFixed(Math.min(d, 8))));
+        let swOnAmt = 0; global.swOnAmountChange = () => { swOnAmt++; };
+        assert.ok(typeof global.getPickerChains === 'function', 'getPickerChains is loaded');
+        if (!SOL.swap) load('scripts/features/solana/sol-swap.js'); // (the engine is loaded before the Swap branch in the app)
+        load('scripts/features/swap/swap-flow-solana.js'); const SS = global.SwapSol; assert.ok(SS && SS.active && SS.onChainSet);
+
+        // EVM ids and the flag-off case never take the branch
+        assert.ok(!SS.isSol(8453) && !SS.isSol(null) && !SS.isSol(undefined) && SS.isSol(SOL.CHAIN_ID) && !SS.active());
+        backing.one_solana_enabled = '0'; global.SW.network = { chainId: SOL.CHAIN_ID }; assert.ok(!SS.active() && !SS.isSol(SOL.CHAIN_ID), 'flag off: no Solana branch'); delete backing.one_solana_enabled; global.SW.network = { id: 'base', name: 'Base', chainId: 8453 };
+
+        // the existing network picker lists Solana (not when the flag is off); the EVM row keeps its exact text
+        load('scripts/features/swap/swap-wallet-drawer/swap-chain-picker.js');
+        const rowsHtml = () => { ev('renderSwapChainList()'); return $$('sw-chain-list').children.map(c => c._html || ''); };
+        { const rows = rowsHtml(), base = rows.filter(r => r.includes('>Base<')), solr = rows.filter(r => r.includes('>Solana<')); // (the selftest registry may hold other stub families too)
+          eq([base.length, solr.length], [1, 1]); assert.ok(base[0].includes('Chain ID: 8453 · ETH'), 'EVM row unchanged');
+          assert.ok(solr[0].includes(SOL.CHAIN.sub) && !solr[0].includes('Chain ID:'), 'Solana row comes from the family descriptor');
+          // flag off at load: no family is registered, so getPickerChains() === getAllChains() and the list has no Solana row (covered by the P1 flag-off test above)
+          const keep = ChainFamilies.list; ChainFamilies.list = () => []; assert.ok(!rowsHtml().some(r => r.includes('>Solana<')) && rowsHtml().some(r => r.includes('>Base<')), 'no registered family: EVM rows only'); ChainFamilies.list = keep; }
+
+        // picking Solana parks the EVM wallet and uses a Solana wallet (an address, never a key); leaving restores the EVM wallet exactly
+        held = []; chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0);
+        global.SW.network = { id: 'solana', name: 'Solana', chainId: SOL.CHAIN_ID }; SS.onChainSet(); assert.ok(SS.active());
+        eq([global.SW.walletConnected, global.SW.walletAddress, global.SW.walletPK], [true, FROM, null]); await wait(120);
+        { const t = SS.tokens(); eq(t.map(x => x.sym), ['SOL', 'USDC', 'USDT', 'JUP', 'BONK']); eq(t.slice(0, 2).map(x => [x.isNative, x.decimals]), [[true, 9], [false, 6]]); eq(t[0].balance, 5); eq(t[2].decimals, null, 'decimals stay unknown until the chain says'); eq(t[0].color, '#9945ff,#9945ff');
+          global.SW.fromToken = t[0]; global.SW.toToken = t[1]; SS.updateBalances(); eq(txt('sw-from-bal'), '5 SOL'); eq(txt('sw-to-bal'), '0 USDC'); }
+
+        // held SPL tokens show up with their balance, by mint
+        held = [acct3(USDC, '2500000', 6)]; chain.mints[USDC] = mintAcct(TOK, 6); await SS.loadBalances(true); await wait(40);
+        eq([global.SW.toToken.sym, global.SW.toToken.balance, txt('sw-to-bal')], ['USDC', 2.5, '2.5 USDC']); eq(global.SW.fromToken.balance, 5);
+
+        // a pasted base58 mint is checked on chain; 0x text just filters; rows are picked by mint
+        { const M2 = randAddr(); chain.mints[M2] = mintAcct(TOK, 9); let pending = null; const shown = [];
+          const ctx = { all: () => SS.tokens(), render: l => shown.push(l.map(x => x.sym)), setPending: t => { pending = t; } };
+          SS.filter('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe', ctx); eq(shown[shown.length - 1], [], '0x text finds nothing on Solana');
+          SS.filter('usd', ctx); eq(shown[shown.length - 1], ['USDC', 'USDT']);
+          SS.filter(M2, ctx); await wait(80);
+          assert.ok(pending && pending.sol.mint === M2 && pending.decimals === 9 && pending.sol.unknown, 'an unknown mint is read from the chain and marked unverified'); assert.ok(/Not on the verified list/.test(txt('sw-contract-name')));
+          assert.ok(SS.usePasted(pending, 'to')); eq([global.SW.toToken.sol.mint, SS.tokens().some(x => x.sol.mint === M2)], [M2, true]);
+          SS.filter(randAddr(), ctx); await wait(80); eq(pending, null); assert.ok(/not a token on Solana/.test(txt('sw-contract-status')), 'an address that is not a mint is refused');
+          // picking the token that is already in the other box swaps the two boxes
+          assert.ok(await SS.pick('native', 'to')); eq([global.SW.fromToken.sol.mint, global.SW.toToken.sym], [M2, 'SOL']);
+          assert.ok(await SS.pick(USDC, 'from')); eq([global.SW.fromToken.sym, global.SW.fromToken.decimals], ['USDC', 6]); assert.ok(!(await SS.pick('nope', 'from')));
+          // Max: SOL keeps the rent minimum and a fee reserve, an SPL token can go to the last unit
+          const amt = $$('sw-from-amount'); amt.blur = () => {};
+          global.SW.fromToken = SS.tokens()[0]; global.SW.toToken = SS.tokens()[1]; SS.setMax(); eq(amt.value, SOL.formatUnits(5000000000n - BigInt(SOL.RENT_EXEMPT_SYSTEM) - BigInt(3000000), 9)); eq(swOnAmt, 1);
+          global.SW.fromToken = SS.tokens()[1]; global.SW.toToken = SS.tokens()[0]; SS.setMax(); eq(amt.value, '2.5'); eq(SS.spendableNum(), 2.5); }
+
+        // a lock disconnects the Solana wallet, an unlock picks it up again; an EVM chain brings the EVM wallet back untouched
+        SOL.emit('store:locked'); eq([global.SW.walletConnected, global.SW.walletAddress, global.SW.walletPK], [false, '', null]);
+        SOL.emit('store:loaded', { unlocked: true }); eq([global.SW.walletConnected, global.SW.walletAddress], [true, FROM]);
+        global.SW.network = { id: 'base', name: 'Base', chainId: 8453 }; SS.onChainSet(); assert.ok(!SS.active());
+        eq([global.SW.walletConnected, global.SW.walletAddress, global.SW.walletPK], [EVMW.connected, EVMW.address, EVMW.pk], 'the EVM swap wallet is restored exactly');
+        for (const k of ['SW', 'swUpdateButton', '_swUpdateConnectBtn', 'swUpdateUI', '_swFmtBal', 'swOnAmountChange', 'renderSwapChainList', 'openSwapChainPicker', 'closeSwapChainPicker']) delete global[k]; }
       // a lock closes an idle Solana Send
       $$('send-overlay').classList.add('open'); SOL.emit('store:locked'); assert.ok(!$$('send-overlay').classList.contains('open'));
       rpcS.getTokenAccountsByOwner = orig.gta; /* SOL.home.refresh stays stubbed: a delayed refresh outlives this block */ SP.configure({ fetchJson: null, now: null });
@@ -1228,6 +1284,18 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(rd(A9 + 'tx-history-render.js').includes('1151111081099710') && rd(A9 + 'tx-history-store-and-status.js').includes('solscan.io'), 'history knows the Solana explorer');
       const ss = rd(A9 + 'send-flow-solana.js'); assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(ss), 'the Send branch never reads a secret');
       for (const f of ['scripts/features/solana/sol-tx.js', A9 + 'send-flow-solana.js']) assert.ok(!/\b\d+n\b/.test(rd(f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+
+
+    // wiring (P7): Solana is one more row of the existing Swap page; every touched swap function takes one early branch
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), W = 'scripts/features/swap/swap-wallet-drawer/';
+      eq((idx.match(/swap-flow-solana\.js/g) || []).length, 1); assert.ok(idx.indexOf('swap-update-button.js') < idx.indexOf('swap-flow-solana.js') && idx.indexOf('chain-pickers.js') < idx.indexOf('swap-flow-solana.js'));
+      assert.ok(rd(W + 'swap-chain-picker.js').includes('getPickerChains()') && rd(W + 'swap-key-input-init-and-token-box.js').includes('getPickerChains()') && rd(W + 'swap-window-exports-and-init.js').includes('getPickerChains()'), 'picker, init and restore read the picker list');
+      const branch = { 'swap-get-tokens-and-set-chain.js': ['SwapSol.tokens()', 'SwapSol.onChainSet()'], 'swap-balances.js': ['SwapSol.updateBalances()', 'SwapSol.loadBalances(true)'], 'swap-amount-fetch-and-rpc-fallback.js': ['SwapSol.fetchQuote()', 'SwapSol.setMax()', 'SwapSol.loadBalances(true)'],
+        'swap-update-button.js': ['SwapSol.button('], 'swap-state-networks-and-chain-picker-part2.js': ['SwapSol.renderPanel(body)'], 'swap-token-select-and-settings.js': ['SwapSol.filter(', 'SwapSol.usePasted(', 'SwapSol.pick(key'],
+        'swap-window-exports-and-init.js': ['SwapSol.spendableNum()', 'SwapSol.onChainSet()'], 'swap-wallet-select-and-connect-button.js': ['SwapSol.active()'], 'swap-state-and-early-restore.js': ['SwapSol.active()'] };
+      for (const f of Object.keys(branch)) for (const needle of branch[f]) assert.ok(rd(W + f).includes(needle), f + ' has the Solana branch ' + needle);
+      assert.ok(rd(W + 'swap-flip-and-token-picker.js').includes("onclick=\"swSelectToken(\\'' + (t.sol ? '' : t.sym) + '\\''"), 'the EVM row keeps its click handler text');
+      const sf = rd('scripts/features/swap/swap-flow-solana.js'); assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(sf), 'the Swap branch never reads a secret and writes no HTML'); assert.ok(!/\b\d+n\b/.test(sf), 'BigInt(...) not literals (older WebViews)'); }
 
 
     // ══ P4 Swap: Jupiter engine (sol-swap.js, mocked Jupiter + chain, real transactions + real signatures) ══

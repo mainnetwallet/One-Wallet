@@ -55,6 +55,7 @@ window.swCloseWalletPanel = function() {
 function _swRenderWalletPanel() {
   const body   = document.getElementById('sw-wallet-panel-body');
   if (!body) return;
+  if (window.SwapSol && SwapSol.active()) { SwapSol.renderPanel(body); return; } // Solana wallets in the same drawer list
   const groups = (typeof loadWalletGroups === 'function') ? loadWalletGroups().filter(g => g && g.keys && g.keys.length > 0) : [];
   const active = (typeof SW !== 'undefined' && SW.walletAddress) ? String(SW.walletAddress).toLowerCase() : '';
 

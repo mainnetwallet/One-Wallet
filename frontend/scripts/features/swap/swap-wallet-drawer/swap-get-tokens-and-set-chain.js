@@ -1,4 +1,5 @@
 function _nxsw_getTokens() {
+  if (window.SwapSol && SwapSol.active()) return SwapSol.tokens(); // Solana: same token objects, filled from the Solana engine
   // ── Use home screen TOKEN_CONFIG, filtered by current swap chain ──
   const chainId = SW.network.chainId;
   const source  = (typeof TOKEN_CONFIG !== 'undefined' && TOKEN_CONFIG.length > 0)
@@ -146,6 +147,7 @@ function setSwapChain(chain, save) {
   // Update SW.network
   SW.network = { id: chain.id || String(chain.chainId), name: chain.name, emoji: chain.emoji || '🔗', chainId: chain.chainId, logoURI: chain.logoURI || '' };
   SW.chainId = chain.chainId;
+  if (window.SwapSol) SwapSol.onChainSet(); // Solana: swap to / from the Solana wallet (EVM wallet is parked and restored)
   // Persist
   if (save !== false) {
     try { localStorage.setItem('one_swap_chain_id', String(chain.chainId)); } catch {}
