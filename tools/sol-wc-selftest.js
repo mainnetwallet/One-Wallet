@@ -61,8 +61,10 @@ const CAIP = SOL.CHAIN.caip2, MAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
   eq([info.solRequiredChains, info.solApprovedChains], [[CAIP], [CAIP]], 'per-chain key form');
   info = ctx.wcAnalyzeProposal({ requiredNamespaces: { solana: { chains: ['solana:4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZ'], methods: [], events: [] } }, optionalNamespaces: {} }, [], [CAIP]);
   eq([info.solMissingRequired, info.solApprovedChains], [['solana:4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZ'], []], 'a required Solana network we do not offer is missing');
-  info = ctx.wcAnalyzeProposal({ requiredNamespaces: { solana: { chains: [CAIP], methods: ['solana_signIn', 'solana_signMessage'], events: ['accountsChanged'] } }, optionalNamespaces: {} }, [], [CAIP]);
-  eq(info.solUnsupported, ['solana_signIn', 'accountsChanged'], 'required Solana methods / events we lack are listed');
+  info = ctx.wcAnalyzeProposal({ requiredNamespaces: { solana: { chains: [CAIP], methods: ['solana_signIn', 'solana_signMessage'], events: ['chainChanged'] } }, optionalNamespaces: {} }, [], [CAIP]);
+  eq(info.solUnsupported, ['solana_signIn', 'chainChanged'], 'required Solana methods / events we lack are listed');
+  info = ctx.wcAnalyzeProposal({ requiredNamespaces: { solana: { chains: [CAIP], methods: ['solana_signMessage'], events: ['accountsChanged'] } }, optionalNamespaces: {} }, [], [CAIP]);
+  eq(info.solUnsupported, [], 'accountsChanged is an event One Wallet can send (P13)');
   info = ctx.wcAnalyzeProposal({ requiredNamespaces: { solana: solNs, cosmos: { chains: ['cosmos:x'], methods: [], events: [] } }, optionalNamespaces: {} }, [], [CAIP]);
   eq(info.unsupportedNamespaces, ['cosmos'], 'another blockchain stays unsupported');
   info = ctx.wcAnalyzeProposal({ requiredNamespaces: { solana: solNs }, optionalNamespaces: {} }, [1]);
@@ -101,6 +103,8 @@ const CAIP = SOL.CHAIN.caip2, MAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
     eq(ns.eip155.accounts, ['eip155:1:' + EVM], 'EVM approval is the one it always was');
     const p2 = prop({ solana: solNs }, {}); await ctx.wcApproveProposal(p2, ctx.wcAnalyzeProposal(p2.params, [1], [CAIP]), null, A0);
     eq(Object.keys(approved[1].namespaces), ['solana'], 'Solana-only: no eip155 namespace'); eq(approved[1].namespaces.solana.accounts, [CAIP + ':' + A0]);
+    { const pe = prop({ solana: { chains: [CAIP], methods: ['solana_signMessage'], events: ['accountsChanged'] } }, {}); await ctx.wcApproveProposal(pe, ctx.wcAnalyzeProposal(pe.params, [1], [CAIP]), null, A0);
+      eq(approved[approved.length - 1].namespaces.solana.events, ['accountsChanged'], 'an app that asked for accountsChanged gets it'); approved.pop(); }
     const p3 = prop({ eip155: evmNs }, {}); await ctx.wcApproveProposal(p3, ctx.wcAnalyzeProposal(p3.params, [1], [CAIP]), EVM, A0);
     eq(Object.keys(approved[2].namespaces), ['eip155'], 'an EVM-only app never gets a Solana address');
     await assert.rejects(ctx.wcApproveProposal(p2, ctx.wcAnalyzeProposal(p2.params, [1], [CAIP]), EVM, null), /cannot be connected/, 'no Solana wallet: nothing is approved');
@@ -149,7 +153,8 @@ const CAIP = SOL.CHAIN.caip2, MAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
       assert.strictEqual(R.parseRequest(m, p, A0).ok, false, m + ' ' + JSON.stringify(p).slice(0, 40));
     eq(R.parseRequest('solana_signMessage', { message: SOL.b58.encode(msg), pubkey: A1 }, A0).code, 4100, 'a request for another public key is unauthorized');
     eq(R.parseRequest('solana_signTransaction', { feePayer: A0, instructions: [], recentBlockhash: BH }, A0).code, -32602); assert.ok(/older Solana request format/.test(R.parseRequest('solana_signTransaction', { feePayer: A0, instructions: [] }, A0).message));
-    eq(R.parseRequest('solana_signIn', {}, A0).code, 4200);
+    eq(R.parseRequest('solana_signIn', {}, A0).code, 4200); assert.ok(/Sign-in with Solana/.test(R.parseRequest('solana_signIn', {}, A0).message) && /sign message/.test(R.parseRequest('solana_signIn', {}, A0).message), 'solana_signIn gets a clear refusal (P13)');
+    assert.ok(/solana_getAccounts/.test(R.parseRequest('solana_getAccounts', {}, A0).message)); eq(R.unsupportedMessage('x'.repeat(99)), 'Method not supported: ' + 'x'.repeat(40));
     const t = R.parseRequest('solana_signAndSendTransaction', [{ transaction: 'AA==', sendOptions: { skipPreflight: true } }], A0); eq([t.ok, t.send, t.batch, t.raws], [true, true, false, ['AA==']]); }
   eq(R.sessionAccount(sess), { chain: CAIP, address: A0 }); eq(R.sessionAccount({ namespaces: {} }), null); eq(R.sessionAccount({ namespaces: { solana: { accounts: ['solana:x:notanaddress'] } } }), null);
 
@@ -223,7 +228,9 @@ const CAIP = SOL.CHAIN.caip2, MAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
   { reset(); // guards: wrong chain / method / account / lock / switched off / session gone
     const msg = SOL.b58.encode(new TextEncoder().encode('x'));
     await fire('solana_signMessage', { message: msg }, { chain: 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1' }); eq([sheets.length, last().error.code], [0, 5100]);
-    await fire('solana_signIn', {}); eq([sheets.length, last().error.code], [0, 4200]); await fire('solana_getAccounts', {}); eq(last().error.code, 4200);
+    const toasts = []; ctx.showToast = (m) => toasts.push(m);
+    await fire('solana_signIn', {}); eq([sheets.length, last().error.code], [0, 4200]); assert.ok(/Sign-in with Solana/.test(last().error.message), 'the app is told why'); assert.ok(toasts.some(t => /sign in with Solana/.test(t)), 'the person sees a short note too');
+    await fire('solana_getAccounts', {}); eq(last().error.code, 4200); ctx.showToast = () => {};
     const keep = sess.namespaces.solana.accounts[0]; sess.namespaces.solana.accounts[0] = CAIP + ':' + gen().toBase58();
     await fire('solana_signMessage', { message: msg }); eq([sheets.length, last().error.code], [0, 4100], 'an account that is no longer a wallet of this app'); sess.namespaces.solana.accounts[0] = keep;
     OneCrypto.setSecret('one:master:other'); S.clearCache(); await fire('solana_signMessage', { message: msg }); eq([sheets.length, last().error.code], [0, 4100], 'locked wallet: nothing is shown'); OneCrypto.setSecret('one:master:test-P7'); await S.loadAsync();
@@ -242,6 +249,58 @@ const CAIP = SOL.CHAIN.caip2, MAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
     ctx._wcOnRequest({ topic: 't1', id: 6, params: { chainId: 'eip155:1', request: { method: 'eth_sign', params: [] } } }); await tick(); eq(last().error.code, 4200); sessions = { t1: sess };
     delete SOL.wc; ctx._wcOnRequest({ topic: 't1', id: 7, params: { chainId: CAIP, request: { method: 'solana_signMessage', params: {} } } }); await tick(); eq(last().error.code, 4200, 'without the Solana glue a Solana request is refused, not ignored'); load('scripts/features/solana/sol-walletconnect.js'); }
 
+  // ══ per-session Solana account (P13): Connected apps, one list with both families ══
+  { const upd = [], emitted = [];
+    const evmNsS = { chains: ['eip155:1'], accounts: ['eip155:1:' + EVM], methods: ['personal_sign'], events: ['chainChanged'] };
+    const both = { topic: 'tB', peer: { metadata: { name: 'Combo', url: 'https://combo.app' } }, expiry: 9,
+      namespaces: { eip155: evmNsS, solana: { chains: [CAIP], accounts: [CAIP + ':' + A0], methods: ctx.WC_SOL_METHODS, events: ['accountsChanged'] } } };
+    const noEvt = { topic: 'tN', peer: { metadata: { name: 'Plain', url: 'https://plain.app' } }, expiry: 8,
+      namespaces: { solana: { chains: [CAIP], accounts: [CAIP + ':' + A0], methods: ctx.WC_SOL_METHODS, events: [] } } };
+    const evmOnly = { topic: 'tE', peer: { metadata: { name: 'Evm', url: 'https://evm.app' } }, expiry: 7, namespaces: { eip155: evmNsS } };
+    sessions = { tB: both, tN: noEvt, tE: evmOnly };
+    ctx._wcKit = { getActiveSessions: () => sessions, respondSessionRequest: async r => { sent.push(r.response); }, emitSessionEvent: async e => { emitted.push(e); },
+      updateSession: async u => { upd.push(u); sessions[u.topic] = Object.assign({}, sessions[u.topic], { namespaces: u.namespaces }); } };
+    // the connected-apps sheet: both families in one list, Solana wallet row with a picker (two Solana wallets exist)
+    ctx.WCUI.screen = null; ctx.WCUI.queue = []; ctx.WCUI.busy = false; ctx.WCUI.state = null; ctx.wcOpenSessions();
+    let h = sheet(); assert.ok(/Combo/.test(h) && /Plain/.test(h) && /Evm/.test(h), 'one list, every app'); assert.ok(/Solana wallet/.test(h) && /WcG · Main/.test(h), 'the Solana wallet of an app is named');
+    assert.ok((h.match(/WCUI\.toggleSol/g) || []).length === 2, 'tappable for the two apps that have a Solana account (and only those)');
+    ctx.WCUI.toggleSol('tB'); h = sheet(); assert.ok(/wc-picker/.test(h) && h.includes('WCUI.chooseSol(\'tB\',1)'), 'the picker lists the Solana wallets'); ctx.WCUI.toggleSol('tB'); assert.ok(!/WCUI\.chooseSol/.test(sheet()));
+    // switching: namespaces keep the EVM part, Solana accounts change, accountsChanged goes to the app that asked for it
+    ctx.WCUI.toggleSol('tB'); await ctx.WCUI.chooseSol('tB', 1);
+    eq(upd.length, 1); eq(Object.keys(upd[0].namespaces).sort(), ['eip155', 'solana'], 'updateSession keeps every namespace');
+    eq(upd[0].namespaces.eip155, evmNsS, 'EVM namespace untouched'); eq(upd[0].namespaces.solana.accounts, [CAIP + ':' + A1]); eq(upd[0].namespaces.solana.chains, [CAIP]); eq(upd[0].namespaces.solana.events, ['accountsChanged']);
+    eq(emitted.length, 1); eq([emitted[0].topic, emitted[0].event, emitted[0].chainId], ['tB', { name: 'accountsChanged', data: [A1] }, CAIP]);
+    eq(ctx.wcSessionSolAddress(sessions.tB), A1); eq(ctx.wcSessionAddress(sessions.tB), EVM, 'EVM account unchanged'); assert.ok(/Solana wallet/.test(sheet()) && !/wc-picker/.test(sheet()), 'sheet redraws, picker closed');
+    // requests now use the new account, the old one is refused
+    reset(); sess.namespaces = sessions.tB.namespaces; sess.topic = 'tB'; sessions.t1 = sess;
+    const m2 = SOL.b58.encode(new TextEncoder().encode('hi'));
+    ctx._wcOnRequest({ topic: 'tB', id: 900, params: { chainId: CAIP, request: { method: 'solana_signMessage', params: { message: m2, pubkey: A0 } } }, verifyContext: { verified: { validation: 'VALID' } } }); await tick();
+    eq([sheets.length, last().error.code], [0, 4100], 'the app still naming the old public key is refused');
+    ctx._wcOnRequest({ topic: 'tB', id: 901, params: { chainId: CAIP, request: { method: 'solana_signMessage', params: { message: m2, pubkey: A1 } } }, verifyContext: { verified: { validation: 'VALID' } } }); await tick();
+    eq(sheets.length, 1, 'the new account can sign'); { const who = rowOf(sheets[0], 'Signing as'); assert.ok(who.includes(A1.slice(0, 5)) && !who.includes(A0.slice(0, 5)), 'the sheet names the NEW account'); }
+    delete sessions.t1; sess.namespaces = { solana: { chains: [CAIP], accounts: [CAIP + ':' + A0], methods: ctx.WC_SOL_METHODS, events: [] } }; sess.topic = 't1'; reset();
+    // an app that did not ask for accountsChanged only gets session_update, no event
+    await ctx.wcSwitchSolAccount('tN', A1); eq(upd.length, 2); eq(upd[1].namespaces.solana.accounts, [CAIP + ':' + A1]); eq(emitted.length, 1, 'no event for an app that never asked'); eq(Object.keys(upd[1].namespaces), ['solana']);
+    // same account: nothing sent; guards
+    await ctx.wcSwitchSolAccount('tN', A1); eq(upd.length, 2, 'same wallet: no update');
+    await assert.rejects(ctx.wcSwitchSolAccount('tN', gen().toBase58()), /not available/, 'only wallets of this app');
+    await assert.rejects(ctx.wcSwitchSolAccount('tE', A0), /no Solana account/, 'an EVM-only app has none');
+    await assert.rejects(ctx.wcSwitchSolAccount('gone', A0), /no longer connected/);
+    SOL.enabled = () => false; await assert.rejects(ctx.wcSwitchSolAccount('tN', A0), /not available/, 'switched off: no Solana wallet can be given'); SOL.enabled = realEnabled;
+    eq(upd.length, 2);
+    // a failing event never breaks the switch
+    ctx._wcKit.emitSessionEvent = async () => { throw new Error('relay down'); }; await ctx.wcSwitchSolAccount('tB', A0); eq(ctx.wcSessionSolAddress(sessions.tB), A0);
+    ctx._wcKit.emitSessionEvent = () => { throw new Error('sync boom'); }; await ctx.wcSwitchSolAccount('tB', A1); eq(ctx.wcSessionSolAddress(sessions.tB), A1);
+    // the EVM add-network path no longer drops the Solana namespace of a combined session
+    upd.length = 0; sessions.tB.namespaces.eip155 = Object.assign({}, evmNsS); ctx._wcSupportedChainIds = () => [1, 137, 10];
+    assert.strictEqual(await ctx.wcExtendSession('tB', 10), true); eq(Object.keys(upd[0].namespaces).sort(), ['eip155', 'solana'], 'wcExtendSession keeps the Solana namespace');
+    eq(upd[0].namespaces.eip155.chains, ['eip155:1', 'eip155:10']); eq(upd[0].namespaces.solana.accounts, [CAIP + ':' + A1]);
+    assert.strictEqual(await ctx.wcExtendSession('tN', 10), false, 'a Solana-only session cannot be given an EVM network this way');
+    // a session whose Solana wallet was removed from One Wallet shows that, and cannot be picked
+    sessions = { tG: { topic: 'tG', peer: { metadata: { name: 'Gone', url: 'https://gone.app' } }, expiry: 1, namespaces: { solana: { chains: [CAIP], accounts: [CAIP + ':' + gen().toBase58()], methods: [], events: [] } } } };
+    ctx.WCUI.screen = null; ctx.WCUI.queue = []; ctx.WCUI.state = null; ctx.wcOpenSessions(); h = sheet(); assert.ok(/Not in One Wallet/.test(h) && !/WCUI\.toggleSol/.test(h));
+    ctx.wcCloseSheet(); sessions = { t1: sess }; delete ctx._wcSupportedChainIds; load('scripts/features/walletconnect/wc-engine.js'); ctx._wcKit = ctx._wcKit; }
+
   // ══ history shape ══
   { const e = SOL.wc.historyEntry({ signature: 'S', account: A0, an: { solOut: BigInt(0), sol: [] }, peer: { url: 'https://www.raydium.io/swap' }, walletIdx: 1 });
     eq([e.pair, e.dapp, e.walletIndex, 'fromAmt' in e], ['Solana transaction', 'raydium.io', 2, false]); eq(SOL.wc.historyEntry({ signature: 'S', account: A0, an: null, peer: null }).dapp, 'WalletConnect'); }
@@ -258,6 +317,8 @@ const CAIP = SOL.CHAIN.caip2, MAIN = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
     const eng = code('scripts/features/walletconnect/wc-engine.js');
     assert.ok(/chainRef\.split\(':'\)\[0\] === 'solana'[\s\S]{0,700}SOL\.wc\.onRequest/.test(eng), 'engine routes solana: requests to SOL.wc');
     assert.ok(!/keypairFor|revealSecret/.test(eng + code('scripts/features/walletconnect/wc-ui.js')), 'engine and UI hold no Solana key access');
+    assert.ok(/async function wcSwitchSolAccount/.test(eng) && /all\.solana = /.test(eng) && /Object\.assign\(\{\}, s\.namespaces\)/.test(eng), 'account switch keeps the other namespaces');
+    assert.ok(/WCUI\.chooseSol/.test(code('scripts/features/walletconnect/wc-ui.js')) && /wcSwitchSolAccount/.test(code('scripts/features/walletconnect/wc-ui.js')), 'the sessions sheet drives the switch');
   }
 
   console.log('sol-wc-selftest: all checks passed');
