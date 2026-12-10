@@ -1191,9 +1191,33 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       backing.one_solana_enabled = '0'; assert.ok(!SD.isSol(SOL.CHAIN_ID) && !SD.takesOver(SOL.CHAIN_ID)); eq(SD.sheetRows(''), []); delete backing.one_solana_enabled;
 
       assert.ok(!htmlSets3.some(h => /sol|TxGroup/i.test(h)), 'no chain or wallet text goes through innerHTML');
-      global.__sendTest = { N3, $$, txt, wait, PLAN_WAIT, type, typeTo, label, open, ev, review, acct3, USDC, drawers, toastsS, hist, sso, SD, setHeld: v => { held = v; }, orig };
+
+      // ══ P6: SPL tokens in the same token sheet, rent notice, drawers, recents, QR / Solana Pay ══
+      held = [acct3(USDC, '2500000', 6)]; chain.mints[USDC] = mintAcct(TOK, 6); chain.tokenAccounts = [tokAcct(X.ataAddress(FROM, USDC, TOK), TOK, 2500000)]; chain.bh.lastValidBlockHeight = 10000;
+      open(); await wait(80);
+      { const rows = SD.sheetRows(''); eq(rows.map(r => [r.t.id, r.cid, r.bal]), [['sol-native', SOL.CHAIN_ID, 5], ['sol:' + USDC, SOL.CHAIN_ID, 2.5]]); eq(SD.sheetRows('usdc').length, 1); eq(SD.sheetRows('zzz'), []); eq(SD.sheetRows(USDC.toLowerCase()).length, 1, 'search by mint');
+        ev('closeSendTokenSheet()'); ev('_sendPickToken')(rows[1].t, rows[1].cid); assert.ok(SD.isPicked(rows[1].t) && !SD.isPicked(rows[0].t)); }
+      eq(txt('send-pill-sym'), 'USDC'); eq(txt('send-bal-display'), 'Balance 2.5 USDC'); typeTo(TO); type('1'); await wait(PLAN_WAIT); eq(label(), 'Review');
+      assert.ok(/\+0\.002039 SOL rent for the recipient.s token account/.test(txt('send-sol-notes')), txt('send-sol-notes')); eq($$('send-sol-notes').style.display, 'flex'); eq(txt('send-amount-usd'), '≈ $1.00');
+      ev('setSendMax()'); eq($$('send-amount').value, '2.5'); await wait(PLAN_WAIT); type('3'); eq(label(), 'Not enough USDC');
+      type('1'); await wait(PLAN_WAIT); ev('openSendConfirmSheet()'); eq(txt('csheet-amount'), '1'); eq(txt('csheet-token-sym'), 'USDC'); assert.ok(/rent/.test(txt('csheet-sol-notes')));
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: null }]; chain.sent = []; await SD.confirm(); { const t2 = solanaWeb3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(t2.verifySignatures()); eq(t2.instructions[t2.instructions.length - 1].data[9], 6); }
+      eq([sso[sso.length - 1].sym, sso[sso.length - 1].amt], ['USDC', '1']);
+      // a plan the chain rejects keeps the button disabled with the reason
+      chain.simOk = { err: 'AccountNotFound' }; type('0.1'); await wait(PLAN_WAIT); eq(label(), 'Can’t send'); eq($$('send-btn').disabled, true); assert.ok(/no SOL yet/.test(txt('send-status'))); chain.simOk = { err: null, unitsConsumed: 450 };
+      // the existing From / To drawers list Solana wallets; recents are a group of the To drawer
+      load('scripts/features/solana/sol-wallets.js');
+      if (!SOL.ui || !SOL.ui.renderDrawer) load('scripts/features/solana/sol-wallets-ui.js');
+      ev('openSendFromWgPicker()'); { const o = drawers[drawers.length - 1]; eq(o.mode, 'single'); eq(o.groups[0].name, 'TxGroup'); assert.ok(o.isKeySel(0, 0)); eq(o.values, false); assert.ok(o.groups[0].keys.every(k => SOL.isAddress(k)), 'addresses only, never keys'); o.onKey(0, 1); await wait(80); eq(txt('send-sel-wallet-addr').slice(0, 6), o.groups[0].keys[1].slice(0, 6)); ev('openSendFromWgPicker()'); drawers[drawers.length - 1].onKey(0, 0); await wait(80); }
+      ev('openSendToWgPicker()'); { const o = drawers[drawers.length - 1]; assert.ok(!o.groups[0].keys.includes(FROM), 'the sender is not offered'); const rec = o.groups[o.groups.length - 1]; eq([rec.name, rec.keys], ['Recent', [TO]]); o.onKey(0, 0); eq($$('send-to').value, o.groups[0].keys[0]); eq($$('send-to').className, 'send-input valid'); }
+      // QR / Solana Pay fills recipient, token and amount on the same screen
+      ev('closeSendModal()'); SD.applyScan({ type: 'address', family: 'svm', address: TO, token: USDC, amount: '0.25' }); await wait(PLAN_WAIT); eq([txt('send-pill-sym'), $$('send-amount').value, $$('send-to').value], ['USDC', '0.25', TO]); eq(label(), 'Review');
+      SD.applyScan({ type: 'address', family: 'svm', address: TO, token: randAddr() }); assert.ok(/don.t hold the token/.test(txt('send-status')));
+      SD.applyScan({ address: 'bad' }); assert.ok(/not a valid Solana address/.test(toastsS.pop()));
+      // a lock closes an idle Solana Send
+      $$('send-overlay').classList.add('open'); SOL.emit('store:locked'); assert.ok(!$$('send-overlay').classList.contains('open'));
       rpcS.getTokenAccountsByOwner = orig.gta; /* SOL.home.refresh stays stubbed: a delayed refresh outlives this block */ SP.configure({ fetchJson: null, now: null });
-      delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._sndSsoOpen; delete global.WDU; delete global.__sendTest; delete global.getAllChains; }
+      delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._sndSsoOpen; delete global.WDU; delete global.getAllChains; }
 
     // wiring
     { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), A9 = 'scripts/features/wallet/app-main/';

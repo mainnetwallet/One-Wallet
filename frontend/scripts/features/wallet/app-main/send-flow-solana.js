@@ -432,6 +432,7 @@
     var name = $('send-network-name'); if (name) name.textContent = SOL.CHAIN.name;
     setFrom(pickFromDefault());
     S.mint = mint || null;
+    _pending = null;
     clearForm();
     status(''); _statusAuto = false;
     refresh();
