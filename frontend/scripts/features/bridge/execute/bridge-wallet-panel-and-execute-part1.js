@@ -38,6 +38,7 @@
   }
 
   window.brExecute = async function () {
+    if (window.BridgeSol && window.BridgeSol.active()) return window.BridgeSol.execute();
     if (br.selectedRoute === null || !br.routes[br.selectedRoute]) {
       _nxdm_brShowError('Please select a route'); return;
     }

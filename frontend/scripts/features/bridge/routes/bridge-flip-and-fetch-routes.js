@@ -1,5 +1,6 @@
   // ── Flip chains ──
   window.brFlipChains = function () {
+    if (window.BridgeSol && window.BridgeSol.active() && window.BridgeSol.flipBlocked()) return;
     [br.fromChain, br.toChain] = [br.toChain, br.fromChain];
     [br.fromToken, br.toToken] = [br.toToken, br.fromToken];
     [br.allTokens.from, br.allTokens.to] = [br.allTokens.to, br.allTokens.from];
@@ -29,6 +30,7 @@
 
   // ── Fetch Routes ──
   window.brFetchRoutes = async function () {
+    if (window.BridgeSol && window.BridgeSol.active()) return window.BridgeSol.fetchRoutes();
     const amount = parseFloat($e('br-from-amount').value);
     if (!amount || amount <= 0) { _nxdm_brShowError('Enter an amount'); return; }
 

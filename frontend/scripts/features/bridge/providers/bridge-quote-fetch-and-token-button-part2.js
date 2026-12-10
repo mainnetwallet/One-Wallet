@@ -159,6 +159,7 @@
       brUpdateSliderUI(0);
       return;
     }
+    if (window.BridgeSol && window.BridgeSol.active()) return window.BridgeSol.refreshBalance();
     // Always show balance row when sender is connected
     var _brRow = $e('br-from-balance-row');
     if (_brRow) _brRow.style.display = 'flex';
@@ -383,6 +384,7 @@
   }
 
   window.brSetMaxBalance = function () {
+    if (window.BridgeSol && window.BridgeSol.active()) { window.BridgeSol.setPct(100); return; }
     if (br._fromBalance === null || br._fromBalance === undefined) return;
     const inputEl = $e('br-from-amount');
     inputEl.value = parseFloat(br._fromBalance.toFixed(8)).toString();
@@ -402,6 +404,7 @@
 
   // ── Percentage / slider amount setter ──
   window.brSetPct = function (pct) {
+    if (window.BridgeSol && window.BridgeSol.active()) { window.BridgeSol.setPct(pct); return; }
     if (br._fromBalance === null || br._fromBalance === undefined) return;
     pct = Math.max(0, Math.min(100, parseInt(pct) || 0));
     const inputEl = $e('br-from-amount');

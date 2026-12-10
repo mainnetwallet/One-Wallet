@@ -1,17 +1,20 @@
 
+  // The list a chain picker shows: the live EVM list, plus Solana in the From picker (BridgeSol.list), see bridge-flow-solana.js
+  function _brPickList() { return window.BridgeSol ? window.BridgeSol.list(br.pickerTarget, PRESET_CHAINS) : PRESET_CHAINS; }
 
   window.brFilterChains = function () {
     const searchEl = $e('br-chain-search');
     const clearBtn = $e('br-chain-search-clear');
     const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
     if (clearBtn) clearBtn.style.display = q ? 'inline-flex' : 'none';
+    const _pickList = _brPickList();
     const filtered = q
-      ? PRESET_CHAINS.filter(c =>
+      ? _pickList.filter(c =>
           c.name.toLowerCase().includes(q) ||
           c.nativeSym.toLowerCase().includes(q) ||
           String(c.id).includes(q)
         )
-      : PRESET_CHAINS;
+      : _pickList;
     brRenderChainItems(filtered);
   };
 
@@ -20,7 +23,7 @@
     const clearBtn = $e('br-chain-search-clear');
     if (searchEl) { searchEl.value = ''; searchEl.focus(); }
     if (clearBtn) clearBtn.style.display = 'none';
-    brRenderChainItems(PRESET_CHAINS);
+    brRenderChainItems(_brPickList());
   };
 
   function brSetChainBtnIcon(elId, chain) {
@@ -72,6 +75,8 @@
   }
 
   function brSelectChain(chain) {
+    // Solana row (From picker) or leaving Solana: handled by BridgeSol (bridge-flow-solana.js); an EVM pick falls through
+    if (window.BridgeSol && window.BridgeSol.onPick(chain)) return;
     var obj = { id: chain.id, name: chain.name, emoji: chain.emoji, logoURI: chain.logoURI || null, nativeSym: chain.nativeSym || 'ETH', color: chain.color || BR_CHAIN_COLORS[chain.id] || '#6366f1' };
 
     // Helper: resolve native token price from _globalPriceCache via TOKEN_CONFIG

@@ -1892,6 +1892,73 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/innerHTML|document\./.test(txSrc), 'sol-tx never touches the DOM'); }
     OneCrypto.setSecret('one:master:test-A'); }
 
+  // ══ P9 Bridge, part 1: Solana as the SOURCE chain on the existing Bridge page (bridge-flow-solana.js; stubs for the page) ══
+  {
+    const mk = () => { const o = { style: {}, children: [], className: '', value: '', _text: '', dataset: {}, disabled: false,
+      get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }, set textContent(v) { this._text = String(v); this.children = []; },
+      appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, remove() {}, dispatchEvent() {} }; return o; };
+    const reg = {}; global.document = { getElementById: id => reg[id] || (reg[id] = mk()), createElement: () => mk(), addEventListener() {}, readyState: 'complete' };
+    const EVMA = '0xAbC0000000000000000000000000000000000001', EVMK = '0x' + '11'.repeat(32), toasts = []; let calls = [];
+    global.showToast = m => { toasts.push(String(m)); }; global.haptic = () => {};
+    global.br = { fromChain: { id: 8453, name: 'Base', emoji: '🔵' }, toChain: { id: 1, name: 'Ethereum' }, pickerTarget: 'from', senderAddr: EVMA, senderKey: EVMK, recipientAddr: '', allTokens: { from: [], to: [] }, routes: [], slippageAuto: true, slippage: 0.5 };
+    for (const n of ['brUpdateSenderRow', 'brUpdateTokenBtn', 'brSetChainBtnIcon', 'brResetRoutes', 'brUpdateExecBtn', 'brCloseChainPicker', 'brUpdateRecipientDisplay', 'brUpdateSliderUI', 'brFetchRoutes', 'brOnAmountChange', 'brCloseTokenPicker'])
+      global[n] = (...a) => { calls.push(n); };
+    global._formatCurrencyDisplay = v => '$' + Number(v).toFixed(2); global.loadWalletGroups = () => [];
+    if (!SOL.bridge) load('scripts/features/solana/sol-bridge.js');
+    delete global.BridgeSol; load('scripts/features/bridge/bridge-flow-solana.js'); const BS = global.BridgeSol; assert.ok(BS && BS.active && BS.onPick && BS.list && BS.execute && BS.review);
+
+    // EVM ids and the flag-off case never take a Solana branch
+    assert.ok(!BS.isSol(8453) && !BS.isSol(null) && !BS.isSol(undefined) && BS.isSol(SOL.CHAIN_ID) && !BS.active(), 'EVM From chain: no Solana branch');
+    backing.one_solana_enabled = '0'; global.br.fromChain = { id: SOL.CHAIN_ID, name: 'Solana' }; assert.ok(!BS.active() && !BS.isSol(SOL.CHAIN_ID), 'flag off: no Solana branch');
+    eq(BS.list('from', [{ id: 1 }]), [{ id: 1 }], 'flag off: the From list is the EVM list'); delete backing.one_solana_enabled; global.br.fromChain = { id: 8453, name: 'Base', emoji: '🔵' };
+
+    // the From picker lists Solana once (after the popular chains); the To picker and the EVM rows are unchanged
+    { const base = [{ id: 8453, name: 'Base' }, { id: 1, name: 'Ethereum' }, { id: 324, name: 'zkSync' }, { id: 100, name: 'Gnosis' }];
+      const from = BS.list('from', base), to = BS.list('to', base);
+      eq(from.filter(c => c.id === SOL.CHAIN_ID).length, 1); eq(from.map(c => c.id), [8453, 1, 324, SOL.CHAIN_ID, 100]); eq(to, base, 'To picker: no Solana row (P10)'); eq(base.length, 4, 'the live list is not mutated');
+      const row = from[3]; eq([row.name, row.nativeSym, row.family], ['Solana', 'SOL', 'svm']); }
+
+    // picking an EVM chain in From while on EVM falls through (false) and touches nothing; Solana in To is refused for now
+    global.br.pickerTarget = 'from'; calls = []; eq(BS.onPick({ id: 137, name: 'Polygon' }), false); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK]); eq(calls, []);
+    global.br.pickerTarget = 'to'; toasts.length = 0; eq(BS.onPick({ id: SOL.CHAIN_ID }), true); assert.ok(/not available yet/.test(toasts[0])); eq(BS.onPick({ id: 10 }), false); eq(BS.flipBlocked.length, 0);
+    global.br.pickerTarget = 'from';
+
+    // picking Solana parks the EVM sender; leaving restores it exactly; a Solana sender never carries a key
+    const isLoaded0 = SOL.store.isLoaded; SOL.store.isLoaded = () => false;
+    { calls = []; reg['br-from-amount'] = Object.assign(mk(), { value: '' });
+      eq(BS.onPick(BS.chainRow()), true); assert.ok(BS.active(), 'From is Solana now'); eq([global.br.fromChain.id, global.br.fromChain.nativeSym, global.br.fromToken.symbol, global.br.fromToken.decimals], [SOL.CHAIN_ID, 'SOL', 'SOL', 9]);
+      eq([global.br.senderKey, global.br.senderAddr], ['', ''], 'no wallet while the store is locked, and never a key'); assert.ok(calls.includes('brResetRoutes') && calls.includes('brCloseChainPicker'));
+      eq(BS.keyOf(global.br.fromToken), 'native'); eq(global.br.fromToken.address, '11111111111111111111111111111111', 'LI.FI native SOL address');
+      // flip is held back on Solana, not on EVM
+      toasts.length = 0; eq(BS.flipBlocked(), true); assert.ok(/From network/.test(toasts[0]));
+      // an EVM pick in From puts the EVM sender back exactly, then lets the EVM code run
+      eq(BS.onPick({ id: 8453, name: 'Base' }), false); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is restored exactly'); global.br.fromChain = { id: 8453, name: 'Base' }; assert.ok(!BS.active()); }
+    SOL.store.isLoaded = isLoaded0;
+
+    // network text is cleaned before it reaches an existing (innerHTML) renderer
+    eq(BS.safe('<img src=x onerror="a">Ev\'il&Tok', 24).includes('<'), false); assert.ok(!/["'`&<>\\]/.test(BS.safe('a"b\'c`d&e<f>g\\h', 24)));
+
+    // wiring: every touched bridge function takes one early branch, the EVM code below it is untouched
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), BR = 'scripts/features/bridge/';
+      eq((idx.match(/bridge-flow-solana\.js/g) || []).length, 1); assert.ok(idx.indexOf('bridge-chain-token-pickers-and-history-part3.js') < idx.indexOf('bridge-flow-solana.js') && idx.indexOf('sol-bridge.js') < idx.indexOf('bridge-flow-solana.js'), 'engine and bridge page load first');
+      eq(fs.readFileSync(path.join(root, '..', 'html-src/partials/swap-bridge-modals.html'), 'utf8').includes('styles/features/bridge/bridge-solana.css'), true); assert.ok(fs.existsSync(path.join(root, 'styles/features/bridge/bridge-solana.css')));
+      assert.ok(fs.readFileSync(path.join(root, '..', 'html-src/partials/swap-bridge-modals/br-confirm-modal.html'), 'utf8').includes('id="brc-sol-notes"'));
+      const branch = { 'pickers/bridge-chain-picker.js': ['BridgeSol.list(br.pickerTarget', 'BridgeSol.onPick(chain)'], 'execute/bridge-wallet-panel-and-execute-part2.js': ['_brPickList()', 'BridgeSol.renderPanel(body)'],
+        'pickers/bridge-token-picker.js': ['BridgeSol.tokenList()', 'BridgeSol.renderTokens(tokens)', 'BridgeSol.filter(raw)'], 'providers/bridge-quote-fetch-and-token-button-part2.js': ['BridgeSol.refreshBalance()', 'BridgeSol.setPct(100)', 'BridgeSol.setPct(pct)'],
+        'routes/bridge-balance-routes-and-explorers-part1.js': ['BridgeSol.paintBalance()', 'BridgeSol.onAmount()', 'BridgeSol.recipientHint()'], 'routes/bridge-flip-and-fetch-routes.js': ['BridgeSol.flipBlocked()', 'BridgeSol.fetchRoutes()'],
+        'execute/bridge-confirm-modal.js': ['BridgeSol.review()', 'BridgeSol.decorateConfirm()'], 'execute/bridge-wallet-panel-and-execute-part1.js': ['BridgeSol.execute()'],
+        'history/bridge-history-clear-and-pending-status.js': ['BridgeSol.checkHistory(tx)', 'BridgeSol.isSol(tx.fromChainId)'], 'history/bridge-pending-badge-check.js': ['BridgeSol.checkHistory(tx)'] };
+      for (const f of Object.keys(branch)) for (const needle of branch[f]) assert.ok(rd(BR + f).includes(needle), f + ' has the Solana branch ' + needle);
+      // the Confirm modal opens only for a transaction that was built, checked and simulated for exactly the current inputs
+      assert.ok(/confirmReady\(\)\) \{ window\.BridgeSol\.review\(\); return; \}/.test(rd(BR + 'execute/bridge-confirm-modal.js')));
+      const src = rd(BR + 'bridge-flow-solana.js'), code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+      assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML|outerHTML|insertAdjacentHTML/.test(code), 'the Bridge branch never reads a secret and writes no HTML');
+      assert.ok(!/\b\d+n\b/.test(src), 'BigInt(...) not literals (older WebViews)'); assert.ok(/sameInputs\(rd\)/.test(code) && /ENG\.age\(rd\) > ENG\.MAX_AGE_MS\(\)/.test(code), 'execute re-checks age and inputs before signing');
+      assert.ok(/solscan\.io\/tx\//.test(src) && /ENG\.status\(sig/.test(src), 'Solscan link + engine status polling');
+      const hist = rd(BR + 'history/bridge-history-clear-and-pending-status.js'); assert.ok(hist.indexOf('BridgeSol.isSol(tx.fromChainId)') < hist.indexOf("prov === 'rubic'"), 'a Solana signature is checked by the engine before any EVM provider'); }
+    for (const k of ['br', 'brUpdateSenderRow', 'brUpdateTokenBtn', 'brSetChainBtnIcon', 'brResetRoutes', 'brUpdateExecBtn', 'brCloseChainPicker', 'brUpdateRecipientDisplay', 'brUpdateSliderUI', 'brFetchRoutes', 'brOnAmountChange', 'brCloseTokenPicker', 'BridgeSol', 'showToast', 'haptic', '_formatCurrencyDisplay', 'loadWalletGroups', 'document']) delete global[k];
+  }
+
   // ══ P8 polish: History family chip, light mode, accessibility ══
   {
     const SOLID = 1151111081099710;

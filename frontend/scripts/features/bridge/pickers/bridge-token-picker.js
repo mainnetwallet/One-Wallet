@@ -4,6 +4,8 @@
   let brTokCache = {};
 
   async function brLoadTokens(side, chainId) {
+    // Solana as the From chain: the wallet's own tokens (bridge-flow-solana.js), not a LI.FI catalogue
+    if (side === 'from' && window.BridgeSol && window.BridgeSol.isSol(chainId)) { br.allTokens.from = window.BridgeSol.tokenList(); return; }
     if (brTokCache[chainId]) {
       br.allTokens[side] = brTokCache[chainId];
       brRefreshTokenBtnLogo(side);
@@ -68,11 +70,13 @@
     $e('br-token-search').value = '';
     $e('br-token-overlay').classList.add('open');
     haptic && haptic();
+    if (side === 'from' && window.BridgeSol && window.BridgeSol.active()) br.allTokens.from = window.BridgeSol.tokenList();
     if (!br.allTokens[side]?.length) await brLoadTokens(side, chainId);
     brRenderTokenList(br.allTokens[side] || [], side);
   };
 
   function brRenderTokenList(tokens, side) {
+    if (side === 'from' && window.BridgeSol && window.BridgeSol.active()) return window.BridgeSol.renderTokens(tokens);
     const listEl = $e('br-token-list');
     if (listEl) listEl.innerHTML = '';
     const curAddr = (side === 'from' ? br.fromToken : br.toToken).address.toLowerCase();
@@ -253,6 +257,7 @@
     const q    = raw.toLowerCase();
     const side = br.pickerTarget;
     const toks = br.allTokens[side] || [];
+    if (side === 'from' && window.BridgeSol && window.BridgeSol.active()) { window.BridgeSol.filter(raw); return; }
 
     if (!q) { brRenderTokenList(toks, side); return; }
 

@@ -71,6 +71,8 @@
   async function brRenderWalletPanel() {
     const body = $e('br-wallet-panel-body');
     if (!body) return;
+    // Solana as the From chain: the sender list is the Solana wallets (the recipient list stays EVM, see bridge-flow-solana.js)
+    if (br.walletPanelTarget === 'sender' && window.BridgeSol && window.BridgeSol.active() && window.BridgeSol.renderPanel(body)) return;
     body.innerHTML = '<div class="wdu-empty">Loading wallets…</div>';
     // Decrypt groups — keys may be AES-encrypted (ncx4:...)
     let groups = [];
@@ -384,7 +386,7 @@
     const clearBtn = $e('br-chain-search-clear');
     if (searchEl) { searchEl.value = ''; }
     if (clearBtn) { clearBtn.style.display = 'none'; }
-    brRenderChainItems(PRESET_CHAINS);
+    brRenderChainItems(_brPickList());
     $e('br-chain-overlay').classList.add('open');
     haptic && haptic();
     // Auto-focus removed — prevents mobile keyboard from opening
