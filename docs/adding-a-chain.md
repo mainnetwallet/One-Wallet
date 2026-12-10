@@ -247,8 +247,9 @@ the amendments in section 7. Reuse its structure for any family:
    { id, chain:{id, chainId, name, nativeSym, emoji, color, decimals, explorerTx, explorerAddr},
      isAddress(str), deriveFromPhrase(phrase, index), parseSecret(str), store,
      home:{ load(session), refresh() },          // renders this family's tokens into Home / All Networks
-     receive:{ open() }, send:{ open(), openWithAddress(a) },
-     swap:{...}, bridge:{...}, dapp:{ handle(method, params, origin) }, walletconnect:{ namespace } }
+     rpc:{...},                                  // endpoints for the existing Custom RPC drawer
+     // Send / Swap / Bridge / Receive are NOT screens of the family: they are branches of the existing screens (rule 10)
+     dapp:{ handle(method, params, origin) }, walletconnect:{ namespace } }
    ```
 5. **Hook points** (small `if (family …) return FAM.…` branches at the top of existing entry points): chain pill picker,
    `setActiveChain`, `_loadTokensImpl` (All Networks asks each family for a section), refresh/pull-to-refresh, receive,
@@ -260,6 +261,19 @@ the amendments in section 7. Reuse its structure for any family:
    reuse `ethers` for BIP-39/HMAC where possible, hand-build small instruction layouts instead of vendoring big SDKs.
 8. **Tests**: `tools/<family>-selftest.js` (offline node: derivation vectors, address validation, tx build/sign,
    mocked RPC) wired into CI next to `wc-selftest.js`.
+
+9. **Chain lists (rule, since the Solana existing-UI PR):** a family appears in the app through
+   `getPickerChains()` (every list shown to the user) and `getChainInfo()` (every lookup by id), both in
+   `scripts/shared/chain-pickers.js`; it is never added to `getAllChains()`. Classify each `getAllChains()` call site as
+   A (picker → `getPickerChains()`), B (lookup → `getChainInfo()`) or C (EVM iteration → leave it), like
+   [solana-chain-sites.md](solana-chain-sites.md). EVM-only features keep `getAllChains()` so the family never shows a
+   broken row there.
+10. **No pages of its own:** the family works through the existing screens (Home, wallet groups, Receive, Send, Swap,
+   Bridge, History, Custom RPC, Manage tokens, in-app browser, Connected apps). Each screen gets one early
+   `if (ChainFamilies.isFamilyChain(id)) return <adapter>…` branch and, at most, a few hidden elements inside its own
+   overlay; the EVM path below the branch and the EVM layout stay unchanged. With the family's flag off the app must be
+   exactly the EVM app. Solana's adapters (`SendSol`, `SwapSol`, `BridgeSol`, `TmSol`, `ThSol`, `SOL.home`, `SOL.ui`,
+   `SOL.browser`) are the pattern; see [solana.md](solana.md).
 
 Order of work for a family: foundations + store → wallet UI (import by phrase auto-adds, key import asks family) →
 Home + Receive → Send → Swap → Bridge → dApp → WalletConnect → docs/polish. One commit per phase.

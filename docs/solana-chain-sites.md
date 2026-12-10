@@ -11,6 +11,9 @@ list with ethers providers, balances and RPC loops. Every call site of `getAllCh
 Counted by `grep -rn "getAllChains()" frontend/scripts` on `main` after PR #12: **77** call sites in code (the brief said 85; comments, the
 definition and `sol-core.js` are not counted) — A: 9, B: 27, C: 41 (after the re-classifications noted in the rows).
 
+**P15 final check:** every row below is `[x]`. Re-counted on the last commit: 61 `getAllChains()` code sites are left (all class C
+or EVM-only features), 11 call sites read `getPickerChains()` and 15 read `getChainInfo()` (the helper file itself excluded).
+
 Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the phase named in the Phase column. Line numbers are those of `main`; a handled site no longer calls `getAllChains()`, and edits shift later lines.
 
 | Done | Class | Phase | Site | Note |

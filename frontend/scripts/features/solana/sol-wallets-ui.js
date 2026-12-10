@@ -4,8 +4,10 @@
 //   - a family selector on the key tab (rule 3: the user picks EVM or Solana for a key),
 //   - a Solana path selector on the phrase tab (rule 2: a phrase always makes EVM + Solana wallets),
 //   - linked saves (SOL.wallets.saveLinked) for phrase import and Create,
-//   - a list / detail screen for Solana-only groups, a "+ SOL" chip and a Solana button for linked groups,
-//   - Receive (QR of the bare address), copy, rename (group / wallet) and delete, export of secret key / phrase.
+//   - Solana-only groups as cards / items inside the existing group list, Manage modal and group detail overlay,
+//     linked Solana wallets as extra rows of a linked group, a "+ SOL" chip,
+//   - data for the existing Receive modal, address lists and wallet drawers (renderDrawer),
+//   - rename and delete, export of secret key / phrase (copy after the shared confirm sheet).
 // Secrets rules (docs/solana-integration-report.md section 11): this file never shows a secret on screen, never puts
 // one in a data-* attribute, toast, error or log; export only copies to the clipboard after an explicit confirmation,
 // and only while SOL.store is unlocked (revealSecret / revealPhrase return null otherwise).
@@ -117,7 +119,7 @@
     (overlayIds || []).forEach(function (id) { var o = $(id); if (o) o.classList.remove('open'); });
     try { if (typeof window.renderWalletGroupsList === 'function') window.renderWalletGroupsList(); } catch (e) { /* ignore */ }
     try { if (typeof window._wgRefreshModalGroupList === 'function') window._wgRefreshModalGroupList(); } catch (e2) { /* ignore */ }
-    refresh(); buzz();
+    refreshLists(); buzz();
   }
 
   // Key import for the Solana family. Called from saveWalletGroup() when the key tab is on Solana.
@@ -241,7 +243,6 @@
     try { if (typeof window.renderWalletGroupsList === 'function') window.renderWalletGroupsList(); } catch (e) { /* ignore */ }
     try { if (typeof window.renderWgManagerList === 'function') window.renderWgManagerList(); } catch (e2) { /* ignore */ }
   }
-  function refresh() { /* kept for the callers of PR #12; the existing lists redraw themselves */ refreshLists(); }
 
   // Solana-only groups as cards in #wg-list, same markup and classes as the EVM cards (no drag: no data-gid).
   function appendGroupCards(list, startIdx) {
@@ -269,7 +270,7 @@
       var item = document.createElement('div');
       item.style.cssText = 'background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:var(--radius-md);overflow:hidden;';
       item.innerHTML = '<div style="display:flex;align-items:center;gap:12px;padding:14px 16px;">'
-        + '<div style="width:40px;height:40px;border-radius:12px;background:rgba(153,69,255,0.15);border:1px solid rgba(153,69,255,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span class="material-icons-round" style="font-size:20px;color:#c4a1ff;">folder</span></div>'
+        + '<div style="width:40px;height:40px;border-radius:12px;background:rgba(153,69,255,0.15);border:1px solid rgba(153,69,255,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span class="material-icons-round sol-tint" style="font-size:20px;">folder</span></div>'
         + '<div style="flex:1;min-width:0;"><div class="sol-mg-name" style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>'
         + '<div style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:2px;">' + plural(sg.count, 'key') + ' · Solana</div></div>'
         + '<div class="sol-chip">SOL</div></div>'
@@ -492,16 +493,29 @@
       var item = document.createElement('div');
       item.setAttribute('data-copy-addr', it.address); item.setAttribute('data-copy-name', it.label);
       item.style.cssText = 'display:flex;align-items:center;gap:12px;padding:13px 14px;background:var(--bg-glass);border:1px solid var(--border-subtle);border-radius:var(--radius-md);cursor:pointer;transition:all 0.2s;';
-      item.innerHTML = '<div style="width:32px;height:32px;border-radius:10px;background:rgba(153,69,255,0.15);border:1px solid rgba(153,69,255,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span style="font-size:11px;font-weight:800;color:#c4a1ff;font-family:var(--font-mono);">' + ((startNo || 0) + k + 1) + '</span></div>'
+      item.innerHTML = '<div style="width:32px;height:32px;border-radius:10px;background:rgba(153,69,255,0.15);border:1px solid rgba(153,69,255,0.25);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span class="sol-tint" style="font-size:11px;font-weight:800;font-family:var(--font-mono);">' + ((startNo || 0) + k + 1) + '</span></div>'
         + '<div style="flex:1;min-width:0;"><div class="sol-ai-name" style="font-size:12px;font-weight:700;color:var(--text-secondary);font-family:var(--font-mono);"></div>'
         + '<div class="sol-ai-addr" style="font-size:10px;color:var(--text-muted);font-family:var(--font-mono);margin-top:2px;word-break:break-all;line-height:1.5;"></div></div>'
-        + '<div style="width:34px;height:34px;border-radius:10px;background:rgba(153,69,255,0.1);border:1px solid rgba(153,69,255,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span class="material-icons-round" style="font-size:16px;color:#c4a1ff;">content_copy</span></div>';
+        + '<div style="width:34px;height:34px;border-radius:10px;background:rgba(153,69,255,0.1);border:1px solid rgba(153,69,255,0.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><span class="material-icons-round sol-tint" style="font-size:16px;">content_copy</span></div>';
       item.querySelector('.sol-ai-name').textContent = it.label;
       item.querySelector('.sol-ai-addr').textContent = it.address;
       item.addEventListener('click', function () { copy(it.address, it.label + ' copied!'); });
       container.appendChild(item);
     });
   }
+
+  // Create screen note: the markup keeps the pre-Solana text (flag off = the old screen); with the family registered
+  // (sol-family.js loads after this file) it also says that every new wallet gets a Solana address.
+  var CREATE_NOTE_OLD = 'Each wallet gets its own recovery phrase. Keys stay on this device.';
+  var CREATE_NOTE_SOL = 'Each wallet gets its own recovery phrase and an EVM + Solana address. Keys stay on this device.';
+  function createNote() {
+    try {
+      if (!SOL.family) return;
+      var n = document.querySelector('#wg-create-overlay .wgc-note > div');
+      if (n && n.textContent === CREATE_NOTE_OLD) n.textContent = CREATE_NOTE_SOL;
+    } catch (e) { /* ignore: the note is informational */ }
+  }
+  try { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', createNote); else setTimeout(createNote, 0); } catch (e) { /* ignore */ }
 
   // keep the existing lists in step with the store
   ['store:loaded', 'store:change', 'wallets-changed'].forEach(function (ev) { SOL.on(ev, refreshLists); });
@@ -510,7 +524,7 @@
   SOL.ui.onImportOpen = onImportOpen; SOL.ui.setKeyFamily = setKeyFamily; SOL.ui.keyFamilyIsSol = keyFamilyIsSol;
   SOL.ui.keyCount = keyCount; SOL.ui.renderKeyPreview = renderKeyPreview; SOL.ui.saveKeys = saveKeys;
   SOL.ui.phraseLinkedSave = phraseLinkedSave; SOL.ui.createdLinkedSave = createdLinkedSave;
-  SOL.ui.groupBadge = groupBadge; SOL.ui.refresh = refresh; SOL.ui.onEvmDetailOpened = onEvmDetailOpened;
+  SOL.ui.groupBadge = groupBadge; SOL.ui.onEvmDetailOpened = onEvmDetailOpened;
   SOL.ui.isSolOnlyGroup = isSolOnlyGroup; SOL.ui.extraCounts = extraCounts; SOL.ui.appendGroupCards = appendGroupCards; SOL.ui.appendManagerItems = appendManagerItems;
   SOL.ui.appendLinkedRows = appendLinkedRows; SOL.ui.openSolOnlyDetail = openSolOnlyDetail;
   SOL.ui.addressList = addressList; SOL.ui.secretsText = secretsText; SOL.ui.phrasesText = phrasesText;
@@ -520,4 +534,5 @@
   SOL.ui.sheetOk = sheetOk; SOL.ui.sheetCancel = sheetCancel;
   SOL.ui.sheet = sheet;
   SOL.ui.renderDrawer = renderDrawer;
+  SOL.ui.createNote = createNote;
 })();

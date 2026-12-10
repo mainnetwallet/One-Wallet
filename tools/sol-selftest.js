@@ -1594,8 +1594,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         assert.ok(idx.indexOf('swap-flow-solana.js') < idx.indexOf('swap-flow-solana-trade.js'), 'the trading half extends SwapSol');
         eq((home.match(/SwapSol\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks the Solana branch first'); assert.ok(!home.includes('SOL.swap.fromHome'));
         eq((home.match(/BridgeSol\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks the Bridge branch first (P10)');
-        { const tt = [], had = global.activeHomeChainId; global.showToast = m => tt.push(m); global.activeHomeChainId = 8453; eq(SOL.home.notYet('Bridge'), false); eq(tt.length, 0); assert.ok(SOL.family, 'family registered');
-          global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; delete global.showToast; }
+        assert.ok(SOL.family, 'family registered'); assert.ok(!('notYet' in SOL.home), 'P15: the PR #12 "not available for Solana yet" guard is gone');
         assert.ok(/opts\.explorerBase/.test(rd('scripts/features/swap/swap-success-overlay.js')), 'the success overlay honours explorerBase');
         // every existing swap function takes one early branch; Expert mode never skips the sheet on Solana; a held-open sheet while sending
         const ce = rd(W + 'swap-confirm-and-execute.js');
@@ -2263,6 +2262,44 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');
     for (const line of text.split('\n').filter(l => /console\.(log|info|debug|warn|error)/.test(l))) assert.ok(!/secret|phrase|mnemonic|keypair|seed|private/i.test(line), f + ' logs sensitive data: ' + line.trim());
+  }
+
+  // ══ P15: no separate Solana screens left, no dead Solana CSS, light mode + labels for the few added elements ══
+  {
+    const H = f => fs.readFileSync(path.join(root, '..', 'html-src', f), 'utf8'), rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const idx = H('index.src.html');
+    for (const gone of ['sol-send.js', 'sol-swap-ui.js', 'sol-bridge-ui.js', 'sol-send-overlays', 'sol-swap-overlays', 'sol-bridge-overlays', 'sol-home-overlays', 'sol-swap.css', 'sol-bridge.css']) assert.ok(!idx.includes(gone), 'P15: ' + gone + ' is gone');
+    eq(fs.readdirSync(path.join(root, '..', 'html-src/partials/solana')).join(','), 'sol-wallet-overlays.html', 'P15: only the shared confirm sheet partial is left');
+    const pw = H('partials/solana/sol-wallet-overlays.html');
+    eq((pw.match(/ id="/g) || []).length, 5, 'P15: the partial is the confirm sheet only'); assert.ok(/role="dialog"[^>]*aria-modal="true"[^>]*aria-label=/.test(pw));
+    // every sol-* class in the Solana CSS is used by a script or partial (no dead rules)
+    const srcs = [];
+    const walk = (d, re) => { for (const n of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, n.name); if (n.isDirectory()) walk(p, re); else if (re.test(n.name)) srcs.push(fs.readFileSync(p, 'utf8')); } };
+    walk(path.join(root, 'scripts'), /\.js$/); walk(path.join(root, '..', 'html-src'), /\.html$/);
+    const all = srcs.join('\n');
+    for (const f of fs.readdirSync(path.join(root, 'styles/features/solana'))) {
+      for (const c of new Set((rd('styles/features/solana/' + f).match(/\.sol-[a-zA-Z0-9_-]+/g) || []).map(x => x.slice(1)))) assert.ok(new RegExp('(^|[^a-zA-Z0-9_-])' + c + '($|[^a-zA-Z0-9_-])').test(all), 'P15: unused CSS class ' + c + ' in ' + f);
+    }
+    // no "not available for Solana yet" text or guard anywhere
+    assert.ok(!/available for Solana yet|SOL\.home\.notYet/.test(all), 'P15: no "not available for Solana yet" left');
+    // light mode: the purple tint has a light-mode rule; the Solana rows use the class, not an inline colour
+    const lm = rd('styles/base/light-mode-theme-overrides.css');
+    for (const c of ['sol-tint', 'sol-chip', 'sol-cf-link', 'sol-send-note .material-icons-round', 'sol-sheet-ov']) assert.ok(lm.includes('body.light-mode .' + c), 'P15: light mode rule for ' + c);
+    assert.ok(!/color:#c4a1ff/.test(rd('scripts/features/solana/sol-wallets-ui.js')), 'P15: no inline purple text colour (light mode cannot override it)');
+    // accessibility of the few added elements
+    assert.ok(/id="receive-net-select"[^>]*aria-label="Network"/.test(H('partials/receive-and-address-list.html')), 'P15: Receive network select has a label');
+    for (const [f, id] of [['partials/page-swap.html', 'sw-sol-notes'], ['partials/sw-confirm-modal.html', 'sw-conf-sol-notes'], ['partials/send-flow/send-confirm.html', 'csheet-sol-notes'], ['partials/send-flow/send-overlay.html', 'send-sol-notes'], ['partials/swap-bridge-modals/br-confirm-modal.html', 'brc-sol-notes']]) {
+      assert.ok(new RegExp('id="' + id + '"[^>]*aria-live="polite"').test(H(f)), 'P15: ' + id + ' is announced');
+    }
+    assert.ok(/id="sw-conf-sol-status"[^>]*role="status"/.test(H('partials/sw-confirm-modal.html')));
+    // EVM screens keep the pre-PR-12 text: the Create note markup is the old one, the Solana wording is set only with the family on
+    const OLD = 'Each wallet gets its own recovery phrase. Keys stay on this device.';
+    assert.ok(H('partials/wallet-group-import-create/wg-create-overlay.html').includes('<div>' + OLD + '</div>'), 'P15: Create note markup unchanged from 0327107');
+    { const node = { textContent: OLD }, realDoc = global.document, fam = SOL.family;
+      global.document = Object.assign({}, realDoc, { querySelector: sel => sel === '#wg-create-overlay .wgc-note > div' ? node : null });
+      SOL.family = null; SOL.ui.createNote(); eq(node.textContent, OLD, 'P15: flag off -> old Create note');
+      SOL.family = fam; SOL.ui.createNote(); assert.ok(/EVM \+ Solana address/.test(node.textContent), 'P15: family on -> Create note mentions Solana');
+      SOL.ui.createNote(); assert.ok(/EVM \+ Solana address/.test(node.textContent)); global.document = realDoc; }
   }
 
   console.log('sol-selftest: all checks passed');

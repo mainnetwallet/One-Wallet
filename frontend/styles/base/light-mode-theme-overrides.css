@@ -366,13 +366,10 @@
 
   /* ── Solana (P8): the purple / rose text used on dark cards is too pale on light surfaces ── */
   body.light-mode .sol-chip,
-  body.light-mode .sol-pill,
-  body.light-mode .sol-w-n,
+  body.light-mode .sol-tint,
   body.light-mode .sol-he-ic,
   body.light-mode .sol-send-note .material-icons-round,
-  body.light-mode .sol-cf-tag,
   body.light-mode .sol-cf-link { color: #6d28d9; }
   body.light-mode .sol-fam-btn.active { background: rgba(153,69,255,0.16); }
   body.light-mode .sol-act.danger:not(.primary) { color: #be123c; }
-  body.light-mode .sol-xb { color: #92400e; border-color: rgba(180,83,9,0.35); background: rgba(245,158,11,0.12); }
   body.light-mode .sol-sheet-ov { background: rgba(30,27,75,0.45); }
