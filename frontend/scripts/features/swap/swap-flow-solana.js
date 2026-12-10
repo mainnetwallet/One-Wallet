@@ -3,7 +3,8 @@
 // Solana is one more row in the existing Swap network picker. Once it is picked, the SAME page (token boxes, amount
 // field, wallet panel, token sheet, button) is driven by this file: every swap-*.js function takes one early branch
 // `if (SwapSol.active()) return SwapSol.<x>()`, and the EVM code below that branch is unchanged.
-// This file never touches a secret key: the wallet is a base58 address and signing stays inside SOL.swap (P8).
+// This file never touches a secret key: the wallet is a base58 address and signing stays inside SOL.swap.
+// The trading half (quote, button, review, confirm, execute) is in swap-flow-solana-trade.js and extends window.SwapSol.
 // Everything that came from the network (token symbol/name) is cleaned with SOL.tokens.cleanText and written with
 // textContent by the existing renderers (swRenderTokenList escapes through the same helpers).
 // ══════════════════════════════════════════════════════════════════════════════
@@ -303,21 +304,13 @@
     input.readOnly = false;
     swOnAmountChange();
   }
-  // Quote for the amount in the box. P8 fills this in (SOL.swap.quote); until then the page only shows the amount.
-  function fetchQuote() { /* P8 */ }
-  // The big button, once the shared checks (wallet, amount, tokens, balance) have passed. P8 turns this into Review.
-  function button(h) {
-    if (!S.loaded) { h.dim(S.loadFailed ? 'Balance unavailable' : 'Loading\u2026', 'sync', false); return; }
-    h.dim('Review', 'rocket_launch', false);
-  }
-
   SOL.on('store:locked', function () { S.from = null; S.tokens = []; S.loaded = false; S.lamports = null; S.loadSeq++; _loading = null; if (active()) { SW.walletConnected = false; SW.walletAddress = ''; SW.walletPK = null; paintBalances(); } });
   SOL.on('store:loaded', function () { if (active() && !S.from) { setWallet(pickWallet()); if (S.from) loadBalances(true); try { if (typeof _swUpdateConnectBtn === 'function') _swUpdateConnectBtn(); } catch (e) { /* ignore */ } } });
 
   window.SwapSol = {
     isSol: isSol, active: active, onChainSet: onChainSet, tokens: tokens, updateBalances: updateBalances, loadBalances: loadBalances,
     filter: filter, usePasted: usePasted, pick: pick, keyOf: keyOf, renderPanel: renderPanel, spendable: spendable, spendableNum: spendableNum,
-    setMax: setMax, fetchQuote: fetchQuote, button: button,
+    setMax: setMax, resolve: resolve, safeColor: safeColor,
     address: function () { return S.from; }, state: function () { return S; }, mintOf: mintOf
   };
 })();

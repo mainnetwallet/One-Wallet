@@ -1459,121 +1459,156 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         const M2 = randAddr(); chain.mints[M2] = mintAcct(T22, 6, ['transferHook']); await rejects(E.mintInfo(M2), 'mint'); chain.mints[M2] = mintAcct(T22, 6, ['nonTransferable']); await rejects(E.mintInfo(M2), 'mint');
         await rejects(E.mintInfo(randAddr()), 'mint', 'not an account'); await rejects(E.mintInfo('0xabc'), 'mint'); chain.mints[M2] = mintAcct(randAddr(), 6); await rejects(E.mintInfo(M2), 'mint', 'not a token program'); }
 
-      // ══ P4 Swap screens (sol-swap-ui.js, mini DOM, mocked Jupiter + chain) ══
+      // ══ P8 Swap, part 2: quote, review and execute on the EXISTING Swap page (swap-flow-solana-trade.js; mini DOM, mocked Jupiter + chain) ══
       { const htmlSets4 = [], reg = {}, SP = SOL.prices;
         class N4 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
           get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
           set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
           get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets4.push(String(v)); this.children = []; this._text = ''; }
+          get firstChild() { return this.children[0] || null; }
           appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
           remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
-          removeChild(c) { c.remove(); return c; }
+          removeChild(c) { c.remove(); return c; } blur() {}
           setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
           get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
-          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
-          all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
+          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; } }
         global.Image = class extends N4 { constructor() { super('img'); } };
-        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N4('div'), { id })), createElement: t => new N4(t), addEventListener() {}, readyState: 'complete' };
-        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), open = id => $$(id).classList.contains('open');
+        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N4('div'), { id })), createElement: t => new N4(t), createTextNode: t => Object.assign(new N4('#text'), { _text: String(t) }), addEventListener() {}, readyState: 'complete' };
+        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), modal = () => $$('sw-confirm-modal'), isOpen = () => modal().classList.contains('open');
         const toasts4 = []; global.showToast = m => { toasts4.push(String(m)); }; global.haptic = () => {};
         const hist = [], sso = []; global.saveTxToHistory = e => { hist.push(e); }; global._ssoOpen = o => { sso.push(o); };
-        load('scripts/features/solana/sol-swap-ui.js'); const SW = SOL.swap; assert.ok(SW.open && SW.review && SW.confirm && SW.fromHome);
-        SW.ui.quoteDelay = 0; SW.ui.refreshMs = 600000;
+
+        // the page functions this branch talks to (stand-ins that behave like the real ones for what is tested)
+        const EVM_NET = { id: 'base', name: 'Base', chainId: 8453 }, SOL_NET = { id: 'solana', name: 'Solana', chainId: SOL.CHAIN_ID };
+        const EVMA = '0xAbC0000000000000000000000000000000000001';
+        global.SW = { network: EVM_NET, walletConnected: true, walletAddress: EVMA, walletPK: '0x' + '11'.repeat(32), slippage: 0.5, fromToken: null, toToken: null, quotes: [], fromAmount: '' };
+        let btn = null, dbt = null; const pages = [], saves = [], rendered = [];
+        load('scripts/features/swap/swap-flow-solana-trade.js'); const SS = global.SwapSol; assert.ok(SS.review && SS.confirm && SS.fetchQuote && SS.button && SS.openToken && SS.fromHome && SS.onSlippage && SS.closeBlocked && SS.onSheetClosed);
+        SS.ui.refreshMs = 600000; // the 15 s price refresh never fires inside this test
+        global.swUpdateButton = () => { btn = null; SS.button({ dim: label => { btn = { label, active: false }; }, active: (label, icon, fn) => { btn = { label, active: true, fn }; } }); };
+        global.swHandleAction = () => SS.review();
+        global.swOnAmountChange = () => { SW.fromAmount = $$('sw-from-amount').value; global.swUpdateButton(); clearTimeout(dbt); dbt = setTimeout(() => { if (SS.active()) SS.fetchQuote(); }, 5); };
+        global._swSetToAmount = (v, u) => { $$('sw-to-amount').textContent = v; if (u !== undefined) $$('sw-to-usd').textContent = u; };
+        global.swFormatAmount = v => String(v); global.swRenderDexComparison = () => { rendered.push(SW.quotes.map(q => [q.dex, q.output, q.impact])); };
+        global._swResetAmount = () => { $$('sw-from-amount').value = ''; SW.fromAmount = ''; };
+        global.swUpdateUI = () => {}; global._swUpdateConnectBtn = () => {}; global._swFmtBal = (v, d) => String(parseFloat(Number(v).toFixed(Math.min(d, 8))));
+        global.switchPage = p => { pages.push(p); };
+        global.setSwapChain = (ch, save) => { SW.network = { id: ch.id || String(ch.chainId), name: ch.name, chainId: ch.chainId }; saves.push(save); SS.onChainSet(); };
+        global.swOpenConfirm = () => { modal().classList.add('open'); };
+        global.swCloseConfirm = () => { if (SS.active() && SS.closeBlocked()) return; modal().classList.remove('open'); if (SS.active()) SS.onSheetClosed(); }; // (what swap-confirm-and-execute.js does)
+
         let held = []; rpc.getTokenAccountsByOwner = async (o, p) => (p === TOK ? held : []);
         const acct4 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
-        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_swap_slip_v1;
+        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1;
         resetJ(); resetST(); chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0);
-        const QW = 40;
+        const QW = 60, orders = () => httpLog.filter(h => h.u.startsWith(V2 + '/order')), lastParams = () => new URL(orders()[orders().length - 1].u).searchParams, T = SS.trade();
+        const amt = $$('sw-from-amount'); const quoteIt = async () => { amt.value = '1'; swOnAmountChange(); await wait(QW); };
 
-        // Home hook: only on the Solana pill
-        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(SW.fromHome(), false); SOL.home.isActive = () => true; eq(SW.fromHome(), true); assert.ok(open('sol-swap-overlay')); await wait(QW); SW.close(); SOL.home.isActive = ia; }
-        backing.one_solana_enabled = '0'; eq(SW.open(), false); assert.ok(/switched off/.test(toasts4.pop())); delete backing.one_solana_enabled;
+        // EVM ids and the flag-off case never take a Solana branch; nothing is fetched for an EVM chain
+        eq(SS.active(), false); T.sending = true; eq(SS.closeBlocked(), false, 'EVM: the Confirm sheet is never held back'); T.sending = false;
+        httpLog.length = 0; await SS.fetchQuote(); eq(httpLog.length, 0, 'no quote request on an EVM chain');
+        backing.one_solana_enabled = '0'; SW.network = SOL_NET; T.sending = true; eq(SS.closeBlocked(), false, 'flag off: no Solana branch'); T.sending = false; eq(SS.fromHome(), false); eq(await SS.openToken('native'), false); SW.network = EVM_NET; delete backing.one_solana_enabled;
 
-        // open: balance, default pair SOL -> USDC, button states
-        eq(SW.open(), true); await wait(QW);
-        eq([txt('sol-sw-bal'), txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), txt('sol-sw-from-addr')], ['Balance 5 SOL', 'SOL', 'USDC', FROM]); assert.ok(/TxGroup/.test(txt('sol-sw-from-name')));
-        eq(txt('sol-sw-btn-label'), 'Enter an amount'); eq($$('sol-sw-btn').disabled, true); eq($$('sol-sw-slip').all('sol-tier').map(b => b.textContent), ['Auto', '0.5%', '1%', '3%']); assert.ok(/Jupiter picks/.test(txt('sol-sw-slip-hint')));
-        // amount -> debounced quote preview
-        httpLog.length = 0; SW.onAmount({ value: '1' }); eq(txt('sol-sw-btn-label'), 'Getting price…'); await wait(QW);
-        eq(txt('sol-sw-btn-label'), 'Review'); eq($$('sol-sw-btn').disabled, false); eq(txt('sol-sw-recv-amt'), '150'); assert.ok(/≈ \$150\.00/.test(txt('sol-sw-pay-usd')) && /≈ \$150\.00/.test(txt('sol-sw-recv-usd')));
-        { const d = txt('sol-swap-overlay') + txt('sol-sw-details'); assert.ok(/1 SOL ≈ 150 USDC/.test(d) && /0\.12%/.test(d) && /149\.25 USDC/.test(d) && /Jupiter · Raydium CLMM, Orca, Meteora b/.test(d), d); }
-        eq(httpLog.filter(h => h.u.startsWith(V2 + '/order')).length, 1, 'one preview request'); eq(new URL(httpLog[0].u).searchParams.get('taker'), null);
-        // slippage choice: remembered and sent
-        $$('sol-sw-slip').all('sol-tier')[2].onclick(); eq(backing.one_sol_swap_slip_v1, '100'); await wait(QW); eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('slippageBps'), '100');
-        $$('sol-sw-slip').all('sol-tier')[3].onclick(); assert.ok(/High slippage/.test(txt('sol-sw-slip-hint'))); $$('sol-sw-slip').all('sol-tier')[0].onclick(); await wait(QW);
-        // validation, Max, impact block, quote errors
-        SW.onAmount({ value: '10' }); eq(txt('sol-sw-btn-label'), 'Not enough SOL'); SW.onAmount({ value: '0.0000000001' }); eq(txt('sol-sw-btn-label'), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('sol-sw-status')));
-        SW.setPct(100); eq(SOL.parseUnits($$('sol-sw-amount').value, 9), 5000000000n - 890880n - 3000000n, 'Max keeps rent + 0.003 SOL'); await wait(QW);
-        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.3' }) }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Price impact too high'); eq($$('sol-sw-btn').disabled, true); assert.ok(/30\.0%/.test(txt('sol-sw-status')));
-        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.06' }) }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Review'); assert.ok(/price impact is high/.test(txt('sol-sw-notes')));
-        J.order = () => ({ status: 400, json: { error: 'no route' } }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Can’t swap'); assert.ok(/No route/.test(txt('sol-sw-status'))); resetJ();
-        J.order = () => ({ status: 503, json: null }); SW.onAmount({ value: '1' }); await wait(QW); assert.ok(/backup swap service/.test(txt('sol-sw-notes'))); resetJ();
-        SW.onAmount({ value: '1' }); await wait(QW);
+        // Home Swap button: only on the Solana pill, and the Swap chain is switched for this visit only (not saved)
+        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(SS.fromHome(), false); eq(pages.length, 0, 'EVM Home: the normal Swap page opens');
+          SOL.home.isActive = () => true; eq(SS.fromHome(), true); eq(pages, ['swap']); assert.ok(SS.active()); eq(saves[saves.length - 1], false, 'runtime only: the saved Swap network stays'); SOL.home.isActive = ia; }
+        await wait(120); { const tk = SS.tokens(); SW.fromToken = tk[0]; SW.toToken = tk[1]; } swUpdateButton(); eq([btn.label, btn.active], ['Enter Amount', false]);
 
-        // review -> confirm sheet built from the checked, simulated transaction
-        await SW.review(); assert.ok(open('sol-sw-confirm-overlay'));
-        eq([txt('sol-swcf-pay'), txt('sol-swcf-recv')], ['1 SOL', '150 USDC']); { const rows = txt('sol-swcf-rows'); assert.ok(/Minimum received149\.25 USDC/.test(rows) && /SlippageAuto \(0\.5%\)/.test(rows) && /Network fee≈ 0\.000008 SOL/.test(rows), rows); }
-        assert.ok(/opens 1 token account/.test(txt('sol-swcf-warn')) && /Checked before signing/.test(txt('sol-swcf-warn')));
-        // confirmed: overlay with Solscan, History entry, page closed
-        const signedBefore = httpLog.filter(h => h.u === V2 + '/execute').length; await SW.confirm();
-        eq(SW.isOpen(), false); eq(sso.length, 1); eq([sso[0].failed, sso[0].fromSym, sso[0].toSym, sso[0].fromAmt, sso[0].toAmt, sso[0].explorerBase, sso[0].chainName, sso[0].dex], [false, 'SOL', 'USDC', '1', '150.1', 'https://solscan.io/tx/', 'Solana', 'Jupiter'], 'actual amounts from /execute');
+        // amount -> quote becomes one row of the Live Router list and fills the receive box
+        httpLog.length = 0; amt.value = '1'; swOnAmountChange(); eq(btn.label, 'Finding route…'); await wait(QW);
+        eq([btn.label, btn.active], ['SWAP NOW', true]); eq(txt('sw-to-amount'), '150'); assert.ok(/≈ \$150\.00/.test(txt('sw-to-usd')));
+        eq(SW.quotes.length, 1); eq([SW.quotes[0].dex, SW.quotes[0].apiSource, SW.quotes[0].output, SW.quotes[0].impact], ['Jupiter', 'jupiter', 150, -0.12]); assert.ok(/^≈ 0\.0000\d+ SOL$/.test(SW.quotes[0].gasFee), SW.quotes[0].gasFee);
+        eq([$$('sw-dex-compare').style.display, txt('sw-badge-text'), $$('sw-quote-loading').style.display], ['block', 'LIVE · Jupiter', 'none']); assert.ok(rendered.length >= 1);
+        eq(orders().length, 1, 'one preview request'); eq(new URL(orders()[0].u).searchParams.get('taker'), null, 'a preview has no taker');
+        // slippage from the existing settings sheet replaces Auto and re-quotes
+        SW.slippage = 1; SS.onSlippage(); await wait(QW); eq(lastParams().get('slippageBps'), '100'); SW.slippage = 3; SS.onSlippage(); await wait(QW); eq(lastParams().get('slippageBps'), '300'); SW.slippage = 0.5; SS.onSlippage(); await wait(QW); eq(lastParams().get('slippageBps'), '50');
+        T.slipUser = false; // (a fresh page is on Auto again)
+        // validation, Max, price impact, quote errors
+        amt.value = '0.0000000001'; swOnAmountChange(); eq(btn.label, 'Too many decimals');
+        SS.setMax(); eq(SOL.parseUnits(amt.value, 9), 5000000000n - 890880n - 3000000n, 'Max keeps rent + 0.003 SOL'); await wait(QW); eq(btn.active, true);
+        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.3' }) }); await quoteIt(); eq([btn.label, btn.active], ['Price impact too high', false]); eq(SW.quotes[0].impact, -30);
+        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.06' }) }); await quoteIt(); eq([btn.label, btn.active], ['SWAP NOW', true]); assert.ok(/price impact is high/.test(txt('sw-sol-notes'))); eq($$('sw-sol-notes').style.display, 'flex');
+        J.order = () => ({ status: 400, json: { error: 'no route' } }); await quoteIt(); eq(btn.label, 'Can’t swap'); assert.ok(/No route/.test(txt('sw-error-box'))); eq([$$('sw-error-box').style.display, $$('sw-dex-compare').style.display], ['block', 'none']); resetJ();
+        J.order = () => ({ status: 503, json: null }); await quoteIt(); assert.ok(/backup swap service/.test(txt('sw-sol-notes'))); resetJ();
+
+        // review -> the existing Confirm swap sheet, built from the checked and simulated transaction
+        await quoteIt(); eq(btn.active, true); await SS.review(); assert.ok(isOpen(), 'the existing Confirm swap sheet opens');
+        eq([txt('sw-conf-from-amt'), txt('sw-conf-from-sym'), txt('sw-conf-to-amt'), txt('sw-conf-to-sym')], ['1', 'SOL', '150', 'USDC']); assert.ok(/≈ \$150\.00/.test(txt('sw-conf-from-usd')));
+        eq([txt('sw-conf-rate'), txt('sw-conf-slip'), txt('sw-conf-min'), txt('sw-conf-gas'), txt('sw-conf-impact')], ['1 SOL = 150 USDC', 'auto 0.5%', '149.25 USDC', '≈ 0.000008 SOL', '-0.120%']);
+        { const d = txt('sw-conf-dex-label'); assert.ok(/Best price · Jupiter · Raydium CLMM, Orca, Meteora b/.test(d), d); }
+        assert.ok(/opens 1 token account/.test(txt('sw-conf-sol-notes')) && /Checked before signing/.test(txt('sw-conf-sol-notes'))); eq([$$('sw-conf-sol-status').style.display, txt('sw-conf-execute-btn')], ['none', 'Confirm swap']);
+        // confirmed: the existing success overlay with Solscan, a History entry, the page is emptied
+        const execBefore = httpLog.filter(h => h.u === V2 + '/execute').length; await SS.confirm();
+        eq(sso.length, 1); eq([sso[0].failed, sso[0].fromSym, sso[0].toSym, sso[0].fromAmt, sso[0].toAmt, sso[0].explorerBase, sso[0].chainName, sso[0].dex], [false, 'SOL', 'USDC', '1', '150.1', 'https://solscan.io/tx/', 'Solana', 'Jupiter'], 'actual amounts from /execute');
         assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash)); eq([hist[0].type, hist[0].chainId, hist[0].wallet, hist[0].fromToken, hist[0].toToken, hist[0].failed, hist[0].hash], ['swap', SOL.CHAIN_ID, FROM, 'SOL', 'USDC', false, sso[0].hash]);
-        eq(httpLog.filter(h => h.u === V2 + '/execute').length, signedBefore + 1);
+        eq(httpLog.filter(h => h.u === V2 + '/execute').length, execBefore + 1); assert.ok(!isOpen()); eq([amt.value, txt('sw-to-amount'), $$('sw-dex-compare').style.display], ['', '—', 'none']);
         // refused before landing: nothing swapped, the sheet says so, Close returns to the page
-        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); J.exec = () => ({ status: 400, json: { status: 'Failed', code: -2003 } });
-        await SW.confirm(); assert.ok(/quote expired/.test(txt('sol-swcf-status')) && /Nothing was swapped/.test(txt('sol-swcf-status'))); eq(txt('sol-swcf-btn-label'), 'Close'); await SW.confirm(); assert.ok(!open('sol-sw-confirm-overlay') && SW.isOpen()); resetJ();
+        await quoteIt(); await SS.review(); J.exec = () => ({ status: 400, json: { status: 'Failed', code: -2003 } });
+        await SS.confirm(); assert.ok(/quote expired/.test(txt('sw-conf-sol-status')) && /Nothing was swapped/.test(txt('sw-conf-sol-status'))); eq(txt('sw-conf-execute-btn'), 'Close'); assert.ok(isOpen()); await SS.confirm(); assert.ok(!isOpen()); resetJ();
         // on-chain failure
-        await wait(QW); await SW.review(); J.exec = () => ({ status: 200, json: { status: 'Failed', code: -1005 } }); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 3, err: { InstructionError: [3, { Custom: 6001 }] } }];
-        await SW.confirm(); eq(sso[1].failed, true); assert.ok(/slippage/.test(sso[1].failMsg)); eq(hist[1].failed, true); eq(SW.isOpen(), false); resetJ();
-        // unknown: Solscan link, a second tap / backdrop only closes, never a second swap
-        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); let ex = 0; J.exec = () => { ex++; return { status: 503, json: null }; };
-        await SW.confirm(); assert.ok(/Check Solscan/.test(txt('sol-swcf-status'))); assert.ok($$('sol-swcf-link').href.startsWith('https://solscan.io/tx/')); eq($$('sol-swcf-cancel').disabled, true); const ex1 = ex;
-        SW.closeConfirm(); eq(SW.isOpen(), false, 'backdrop closes the whole page'); eq(ex, ex1); resetJ();
-        // stale review is re-priced and shown again before anything is signed
-        { let t = 0; E.configure({ now: () => t }); SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); t = 25000; let ex2 = 0; J.exec = () => { ex2++; return { status: 200, json: { status: 'Success' } }; };
-          await SW.confirm(); eq(ex2, 0); assert.ok(/price was updated/.test(txt('sol-swcf-status'))); eq(txt('sol-swcf-btn-label'), 'Confirm swap'); await SW.confirm(); eq(ex2, 1); E.configure({ now: null }); resetJ(); }
-        // a transaction that fails the check never reaches the confirm sheet
-        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); J.tx = () => swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 4000000000 })] });
-        await SW.review(); assert.ok(!open('sol-sw-confirm-overlay')); assert.ok(/safety check/.test(txt('sol-sw-status'))); resetJ(); await wait(QW);
-        // locked wallet at confirm: error, sheet stays
-        await SW.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SW.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sol-swcf-status'))); assert.ok(open('sol-sw-confirm-overlay')); SW.closeConfirm(); SW.closeConfirm();
-        // token sheets: pay = held tokens only, receive = catalog + paste a mint
-        held = [acct4(USDC, '2500000', 6)]; SW.close(); SW.open(); await wait(QW);
-        SW.openTokens('pay'); { const rows = $$('sol-sw-token-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/2\.5 USDC/.test(rows[1].textContent)); eq($$('sol-sw-mint-wrap').style.display, 'none'); await rows[1].onclick(); }
-        eq([txt('sol-sw-pay-sym'), txt('sol-sw-bal'), txt('sol-sw-recv-sym')], ['USDC', 'Balance 2.5 USDC', 'Select'], 'paying with the receive token clears the receive side'); eq(txt('sol-sw-btn-label'), 'Select a token');
-        SW.openTokens('recv'); { const rows = $$('sol-sw-token-list').all('sol-wp-row'); assert.ok(rows.length >= 5 && /SOL/.test(rows[0].textContent)); eq($$('sol-sw-mint-wrap').style.display, ''); await rows[0].onclick(); }
-        eq(txt('sol-sw-recv-sym'), 'SOL'); SW.setPct(100); eq($$('sol-sw-amount').value, '2.5', 'token Max = full balance'); await wait(QW); eq(txt('sol-sw-btn-label'), 'Review'); eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('outputMint'), WSOL, 'SOL is quoted as wSOL');
-        await SW.flip(); eq([txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), $$('sol-sw-amount').value], ['SOL', 'USDC', ''], 'flip swaps sides and clears the amount');
-        SW.openTokens('recv'); $$('sol-sw-mint').value = '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'; await SW.addMint(); assert.ok(/Ethereum-style/.test(txt('sol-sw-mint-hint')));
-        $$('sol-sw-mint').value = 'nope'; await SW.addMint(); assert.ok(/not a valid Solana token/.test(txt('sol-sw-mint-hint')));
-        { const M = randAddr(); chain.mints[M] = mintAcct(T22, 6, ['transferHook']); $$('sol-sw-mint').value = M; await SW.addMint(); assert.ok(/token-2022/.test(txt('sol-sw-mint-hint'))); assert.ok(open('sol-sw-token-overlay'), 'the sheet stays open on an error'); }
-        { const M = randAddr(); chain.mints[M] = mintAcct(TOK, 4); $$('sol-sw-mint').value = M; await SW.addMint(); assert.ok(!open('sol-sw-token-overlay')); eq(txt('sol-sw-recv-sym'), M.slice(0, 4) + '…' + M.slice(-4)); assert.ok(/verified list/.test(txt('sol-sw-notes')), 'unknown mint warning'); }
-        SW.closeTokens();
-        // wallet switch reloads; a lock closes an idle page
-        SOL.emit('store:selected', { address: S3.getGroup(g3.id).wallets[1].address }); await wait(QW); eq(txt('sol-sw-from-addr'), S3.getGroup(g3.id).wallets[1].address); eq($$('sol-sw-amount').value, '');
-        SOL.emit('store:locked'); eq(SW.isOpen(), false);
-        // open({ inputMint, outputMint, amount }) pre-fills
-        held = [acct4(USDC, '2500000', 6)]; S3.setSelected(g3.id, 0); SW.open({ inputMint: USDC, outputMint: WSOL, amount: '1.5' }); await wait(QW * 2); eq([txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), $$('sol-sw-amount').value, txt('sol-sw-btn-label')], ['USDC', 'SOL', '1.5', 'Review']); SW.close();
-        SW.open({ inputMint: 'bad', amount: '1e9' }); await wait(QW); eq([txt('sol-sw-pay-sym'), $$('sol-sw-amount').value], ['SOL', '']); SW.close();
+        await wait(QW); await SS.review(); J.exec = () => ({ status: 200, json: { status: 'Failed', code: -1005 } }); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 3, err: { InstructionError: [3, { Custom: 6001 }] } }];
+        await SS.confirm(); eq(sso[1].failed, true); assert.ok(/slippage/.test(sso[1].failMsg)); eq(hist[1].failed, true); assert.ok(!isOpen()); resetJ();
+        // unknown: Solscan link in the sheet; closing never sends a second swap
+        await quoteIt(); await SS.review(); let ex = 0; J.exec = () => { ex++; return { status: 503, json: null }; };
+        await SS.confirm(); assert.ok(/Check Solscan/.test(txt('sw-conf-sol-status'))); assert.ok($$('sw-conf-sol-link').href.startsWith('https://solscan.io/tx/')); eq([$$('sw-conf-sol-link').style.display, txt('sw-conf-execute-btn')], ['block', 'Close']); const ex1 = ex;
+        swCloseConfirm(); assert.ok(!isOpen()); eq([ex, amt.value, T.unknown], [ex1, '', false]); resetJ();
+        // the sheet cannot be closed while the swap is being sent
+        await quoteIt(); await SS.review(); T.sending = true; swCloseConfirm(); assert.ok(isOpen(), 'held open while sending'); T.sending = false; swCloseConfirm(); assert.ok(!isOpen());
+        // a stale review is re-priced and shown again before anything is signed
+        { let t = 0; E.configure({ now: () => t }); await quoteIt(); await SS.review(); t = 25000; let ex2 = 0; J.exec = () => { ex2++; return { status: 200, json: { status: 'Success' } }; };
+          await SS.confirm(); eq(ex2, 0); assert.ok(/price was updated/.test(txt('sw-conf-sol-status'))); eq(txt('sw-conf-execute-btn'), 'Confirm swap'); await SS.confirm(); eq(ex2, 1); E.configure({ now: null }); resetJ(); }
+        // a transaction that fails the check never reaches the sheet
+        await quoteIt(); J.tx = () => swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 4000000000 })] });
+        await SS.review(); assert.ok(!isOpen()); assert.ok(/safety check/.test(txt('sw-error-box'))); resetJ(); await wait(QW);
+        // locked wallet at confirm: error, sheet stays; a changed wallet is refused
+        await SS.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SS.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sw-conf-sol-status'))); assert.ok(isOpen()); eq(txt('sw-conf-execute-btn'), 'Close'); swCloseConfirm(); await wait(QW);
+        await SS.review(); { const st = SS.state(), f0 = st.from; st.from = randAddr(); await SS.confirm(); st.from = f0; } assert.ok(/wallet changed/.test(txt('sw-conf-sol-status'))); swCloseConfirm(); await wait(QW);
+        // a lock empties the sheet and the review
+        await SS.review(); assert.ok(isOpen()); SOL.emit('store:locked'); assert.ok(!isOpen()); eq(T.ready, null); SOL.emit('store:loaded', { unlocked: true }); await wait(QW);
 
-        assert.deepStrictEqual(htmlSets4, [], 'the swap page never sets innerHTML');
-        SP.configure({ fetchJson: null, now: null }); delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._ssoOpen; }
+        // other pairs: pay USDC / receive SOL (SOL is quoted as wSOL); receive tokens known by mint only (decimals from the chain, unverified warning)
+        held = [acct4(USDC, '2500000', 6)]; await SS.loadBalances(true); await wait(QW);
+        assert.ok(await SS.pick(USDC, 'from')); assert.ok(await SS.pick('native', 'to')); amt.value = '2.5'; httpLog.length = 0; swOnAmountChange(); await wait(QW);
+        { const u = lastParams(); eq([u.get('inputMint'), u.get('outputMint'), u.get('amount')], [USDC, WSOL, '2500000']); }
+        { const M = randAddr(), JM = SOL.tokens.DEFAULTS.filter(d => d.symbol === 'JUP')[0].mint; chain.mints[M] = mintAcct(TOK, 4); chain.mints[JM] = mintAcct(TOK, 6); let pending = null;
+          SS.filter(M, { all: () => SS.tokens(), render() {}, setPending: t => { pending = t; } }); await wait(80); assert.ok(pending && pending.sol.unknown); assert.ok(SS.usePasted(pending, 'to')); eq(SW.toToken.decimals, 4);
+          swOnAmountChange(); await wait(QW); assert.ok(/verified list/.test(txt('sw-sol-notes')), 'unverified token warning on the page');
+          SW.toToken = SS.tokens().filter(x => x.sol.mint === JM)[0]; eq(SW.toToken.decimals, null); swOnAmountChange(); await wait(QW); eq([SW.toToken.decimals, lastParams().get('outputMint'), btn.active], [6, JM, true]); }
 
-      // wiring + source rules
-      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), home = fs.readFileSync(path.join(root, '..', 'html-src/partials/page-home.html'), 'utf8');
-        for (const re of [/sol-swap\.js/g, /sol-swap-ui\.js/g, /styles\/features\/solana\/sol-swap\.css/g, /partials\/solana\/sol-swap-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
-        assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-swap-ui.js') && idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-family.js'));
-        assert.ok(idx.indexOf('sol-swap-overlays.html') < idx.indexOf('sol-home-overlays.html'), 'the wallet picker sits above the swap page');
-        eq((home.match(/SOL\.swap\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks Solana first');
-        eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first (P5 replaced the P4 guard)');
+        // leaving Solana clears the Solana side of the page; the Home token card opens the same page with the token in the Pay box
+        SW.network = EVM_NET; SS.onChainSet(); assert.ok(!SS.active()); eq([T.quote, T.ready, $$('sw-sol-notes').style.display], [null, null, 'none']);
+        { const ia = SOL.home.isActive; SOL.home.isActive = () => true; pages.length = 0; eq(await SS.openToken(USDC), true); eq(pages, ['swap']); assert.ok(SS.active()); eq([SW.fromToken.sym, SW.fromToken.balance], ['USDC', 2.5]); SOL.home.isActive = ia; }
+
+        assert.deepStrictEqual(htmlSets4, [], 'the Swap branch never sets innerHTML');
+        SS.reset(); clearTimeout(dbt); SW.network = EVM_NET; SS.onChainSet();
+        SP.configure({ fetchJson: null, now: null });
+        for (const k of ['SW', 'swUpdateButton', 'swHandleAction', 'swOnAmountChange', '_swSetToAmount', 'swFormatAmount', 'swRenderDexComparison', '_swResetAmount', 'swUpdateUI', '_swUpdateConnectBtn', '_swFmtBal', 'switchPage', 'setSwapChain', 'swOpenConfirm', 'swCloseConfirm', 'showToast', 'haptic', 'document', 'Image', 'saveTxToHistory', '_ssoOpen']) delete global[k]; }
+
+      // wiring + source rules (P8: Swap runs on the existing page; the separate Solana Swap screens are gone)
+      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), H = f => fs.readFileSync(path.join(root, '..', 'html-src', f), 'utf8'), idx = H('index.src.html'), home = H('partials/page-home.html'), W = 'scripts/features/swap/swap-wallet-drawer/';
+        for (const re of [/sol-swap\.js/g, /styles\/features\/solana\/sol-swap\.css/g, /swap-flow-solana-trade\.js/g, /styles\/features\/swap\/swap-solana\.css/g]) eq((idx.match(re) || []).length, 1, String(re));
+        assert.ok(!idx.includes('sol-swap-ui') && !idx.includes('sol-swap-overlays'), 'the separate Solana Swap page is gone');
+        assert.ok(!fs.existsSync(path.join(root, 'scripts/features/solana/sol-swap-ui.js')) && !fs.existsSync(path.join(root, '..', 'html-src/partials/solana/sol-swap-overlays.html')));
+        assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-family.js'));
+        assert.ok(idx.indexOf('swap-flow-solana.js') < idx.indexOf('swap-flow-solana-trade.js'), 'the trading half extends SwapSol');
+        eq((home.match(/SwapSol\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks the Solana branch first'); assert.ok(!home.includes('SOL.swap.fromHome'));
+        eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first (P10 replaces it)');
         { const tt = [], had = global.activeHomeChainId; global.showToast = m => tt.push(m); global.activeHomeChainId = 8453; eq(SOL.home.notYet('Bridge'), false); eq(tt.length, 0); assert.ok(SOL.family, 'family registered');
-          global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; }
+          global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; delete global.showToast; }
         assert.ok(/opts\.explorerBase/.test(rd('scripts/features/swap/swap-success-overlay.js')), 'the success overlay honours explorerBase');
-        const part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-swap-overlays.html'), 'utf8'), ui = rd('scripts/features/solana/sol-swap-ui.js');
-        for (const m of ui.matchAll(/\$\('([a-z0-9-]+)'\)/g)) assert.ok(part.includes('id="' + m[1] + '"'), 'markup has #' + m[1]);
-        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(ui), 'the swap screens never read a secret or write HTML');
+        // every existing swap function takes one early branch; Expert mode never skips the sheet on Solana; a held-open sheet while sending
+        const ce = rd(W + 'swap-confirm-and-execute.js');
+        for (const n of ['SwapSol.review()', 'SwapSol.confirm()', 'SwapSol.closeBlocked()', 'SwapSol.onSheetClosed()']) assert.ok(ce.includes(n), 'swap-confirm-and-execute.js has ' + n);
+        assert.ok(ce.indexOf('SwapSol.review()') < ce.indexOf('if (SW.expertMode)'), 'Solana goes through the sheet before Expert mode can skip it');
+        assert.ok(rd('scripts/features/swap/swap-confirm-sheet.js').includes('SwapSol.closeBlocked()'), 'the sheet animation wrapper honours the held-open rule');
+        eq((rd(W + 'swap-token-select-and-settings.js').match(/SwapSol\.onSlippage\(\)/g) || []).length, 2, 'both slippage inputs tell the Solana branch');
+        assert.ok(rd('scripts/features/solana/sol-home.js').includes('SwapSol.openToken'), 'a Solana Home card opens the Swap page');
+        // markup: every id the trade file writes to exists in the page or the sheet partial
+        const tr = rd('scripts/features/swap/swap-flow-solana-trade.js'), parts = H('partials/page-swap.html') + H('partials/sw-confirm-modal.html');
+        for (const m of tr.matchAll(/\$\('([a-z0-9-]+)'\)/g)) assert.ok(parts.includes('id="' + m[1] + '"'), 'markup has #' + m[1]);
+        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(tr), 'the swap branch never reads a secret or writes HTML'); assert.ok(!/\b\d+n\b/.test(tr), 'BigInt(...) not literals (older WebViews)');
         const eng = rd('scripts/features/solana/sol-swap.js'); eq((eng.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n').match(/keypairFor\(/g) || []).length, 1, 'one key access, inside execute()'); assert.ok(/var kp = SOL\.store\.keypairFor\(req\.taker\)/.test(eng)); assert.ok(!/innerHTML|document\.|revealSecret|revealPhrase/.test(eng));
-        for (const f of ['sol-swap.js', 'sol-swap-ui.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+        assert.ok(!/\b\d+n\b/.test(eng), 'sol-swap.js uses BigInt(...) not literals (older WebViews)'); }
 
       rpc.getMultipleAccounts = savedP4.gma; rpc.simulate = savedP4.sim; rpc.getAccountInfo = savedP4.gai; rpc.getTokenAccountsByOwner = savedP4.gta; E.configure({ http: null, sleep: null, now: null, minGapMs: 1100, execPollMs: 2500, execAttempts: 8 }); E._reset(); }
 
@@ -1835,7 +1870,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         eq(B.open(), true); await wait(QW); SOL.emit('store:locked'); eq(B.isOpen(), false);
         { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = rd('index.html'), home = rd('index.html'), uiSrc = rd('scripts/features/solana/sol-bridge-ui.js'), part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-bridge-overlays.html'), 'utf8');
           for (const re of [/sol-bridge\.js/g, /sol-bridge-ui\.js/g, /styles\/features\/solana\/sol-bridge\.css/g]) assert.ok((idx.match(re) || []).length >= 1, 'index references ' + re);
-          assert.ok(idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-bridge.js') && idx.indexOf('sol-bridge.js') < idx.indexOf('sol-bridge-ui.js'), 'engine before screens, after swap');
+          assert.ok(idx.indexOf('solana/sol-swap.js"') < idx.indexOf('solana/sol-bridge.js"') && idx.indexOf('solana/sol-bridge.js"') < idx.indexOf('solana/sol-bridge-ui.js"'), 'engine before screens, after swap');
           eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first');
           for (const m of new Set(uiSrc.match(/\$\('(sol-br[a-z0-9-]*)'\)/g) || [])) { const id = m.slice(3, -2); assert.ok(part.includes('id="' + id + '"'), 'markup has #' + id); }
           assert.ok(!/innerHTML|keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|\.secret\b/.test(uiSrc.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')), 'the screens never read a secret or write HTML'); assert.ok(!/\b\d+n\b/.test(uiSrc), 'BigInt(...) only');

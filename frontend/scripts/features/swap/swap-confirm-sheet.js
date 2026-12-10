@@ -63,6 +63,7 @@
         if (typeof window.swCloseConfirm === 'function') {
           var origClose = window.swCloseConfirm;
           window.swCloseConfirm = function(){
+            if (window.SwapSol && SwapSol.active() && SwapSol.closeBlocked()) return; // Solana: the sheet stays while the swap is sent
             origClose.apply(this, arguments);
             _close();
           };

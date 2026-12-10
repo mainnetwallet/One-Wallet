@@ -199,10 +199,12 @@ window.swSelectSlipAdv = function(el, val) {
   el.classList.add('selected');
   SW.slippage = parseFloat(val);
   document.getElementById('sw-adv-slip').value = val;
+  if (window.SwapSol) SwapSol.onSlippage(); // Solana: a chosen slippage replaces Auto and re-quotes
 };
 window.swAdvSlipInput = function(val) {
   SW.slippage = parseFloat(val) || 0.5;
   document.querySelectorAll('.sw-slip-chip-lg').forEach(c => c.classList.remove('selected'));
+  if (window.SwapSol) SwapSol.onSlippage();
 };
 window.swToggleMultiRoute = function(el) {
   SW.multiRoute = el.dataset.on !== 'true';

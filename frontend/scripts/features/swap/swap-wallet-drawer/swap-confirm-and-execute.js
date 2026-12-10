@@ -1,11 +1,13 @@
 
 // ── Confirm Modal ──
 window.swCloseConfirm = function() {
+  if (window.SwapSol && SwapSol.active() && SwapSol.closeBlocked()) return; // Solana: not while the swap is being sent
   const modal = document.getElementById('sw-confirm-modal');
   if (!modal) return;
   modal.classList.remove('cs-visible');
   setTimeout(function(){ modal.classList.remove('sw-open'); }, 380);
   SW._lockedSwapTx = null;
+  if (window.SwapSol && SwapSol.active()) SwapSol.onSheetClosed(); // Solana: the quote comes back to the page
 };
 
 function _swOpenConfirm() {
@@ -144,6 +146,8 @@ window.swHandleAction = function() {
   if (SW.fromToken && SW.toToken && SW.fromToken.sym === SW.toToken.sym) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Select different tokens'); return; }
   if (SW.fromToken && SW.fromToken.balance !== undefined && amt > SW.fromToken.balance) { if (typeof _nxsw_swShowToast === 'function') _nxsw_swShowToast('Insufficient balance'); return; }
 
+  if (window.SwapSol && SwapSol.active()) { SwapSol.review(); return; } // Solana: always through the Confirm sheet (Expert mode does not skip it)
+
   if (SW.expertMode) {
     // Expert mode: skip confirm, go direct
     swExecuteSwapDirect();
@@ -165,6 +169,7 @@ async function swExecuteSwapDirect() {
 
 // swExecuteSwap — called from confirm modal button
 window.swExecuteSwap = async function() {
+  if (window.SwapSol && SwapSol.active()) return SwapSol.confirm(); // Solana: sign + send the transaction that was checked in the sheet
   // If cached tx not ready yet, wait briefly and retry once
   if (!SW._cachedSwapTx || !SW._cachedSwapTx.to) {
     const btn = document.getElementById('sw-conf-execute-btn');

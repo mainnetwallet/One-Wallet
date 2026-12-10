@@ -206,6 +206,11 @@
     var badge = el('div', 'token-badge'); badge.style.background = safeColor(c.color) + '44';
     card.appendChild(ic); card.appendChild(info); card.appendChild(val); card.appendChild(badge);
     bindLongPress(card, c);
+    // Tap on a card: the existing Swap page on Solana with this token in the Pay box (a long press removes, it never swaps)
+    card.addEventListener('click', function () {
+      if (card._lp) { card._lp = false; return; }
+      try { if (window.SwapSol && SwapSol.openToken) SwapSol.openToken(c.native ? 'native' : c.mint); } catch (e) { /* ignore */ }
+    });
     return card;
   }
 
@@ -213,7 +218,7 @@
     if (c.native) return;
     var t = null;
     function clear() { if (t) { clearTimeout(t); t = null; } }
-    card.addEventListener('touchstart', function () { clear(); t = setTimeout(function () { t = null; buzz(); askRemove(c); }, 650); }, { passive: true });
+    card.addEventListener('touchstart', function () { clear(); t = setTimeout(function () { t = null; card._lp = true; buzz(); askRemove(c); }, 650); }, { passive: true });
     card.addEventListener('touchend', clear, { passive: true });
     card.addEventListener('touchmove', clear, { passive: true });
     card.addEventListener('contextmenu', function (e) { e.preventDefault(); askRemove(c); });
