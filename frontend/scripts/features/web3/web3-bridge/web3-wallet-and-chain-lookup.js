@@ -218,8 +218,8 @@ function _resolveChainLogoUri(chainId) {
 // Returns emoji for a chain (from chain data or a sane default).
 function _resolveChainEmoji(chainId) {
   try {
-    var _chs = (typeof getAllChains === 'function') ? getAllChains() : [];
-    var _c = _chs.find(function(x) { return x.chainId === chainId; });
+    var _c = (typeof getChainInfo === 'function') ? getChainInfo(chainId)   // family-aware (Solana); same match as before for EVM ids
+      : ((typeof getAllChains === 'function') ? getAllChains() : []).find(function(x) { return x.chainId === chainId; });
     if (_c && _c.emoji) return _c.emoji;
   } catch(_) {}
   var _EM = {1:'⬡',56:'💛',137:'⬡',42161:'🔵',10:'🔴',8453:'🔵',43114:'🔺',250:'👻',42220:'🟡',100:'🦉',59144:'◻️',534352:'📜',324:'⚡'};
@@ -228,8 +228,8 @@ function _resolveChainEmoji(chainId) {
 
 function _getChainName(chainId) {
   try {
-    var chains = getAllChains();
-    var c = chains.find(function(x) { return x.chainId === chainId; });
+    var c = (typeof getChainInfo === 'function') ? getChainInfo(chainId)   // family-aware (Solana); same match as before for EVM ids
+      : getAllChains().find(function(x) { return x.chainId === chainId; });
     if (c && c.name) return c.name;
   } catch(_) {}
   var NM = {1:'Ethereum',56:'BNB Chain',137:'Polygon',42161:'Arbitrum',10:'Optimism',8453:'Base',43114:'Avalanche',250:'Fantom'};

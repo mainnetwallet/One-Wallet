@@ -2104,6 +2104,38 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/innerHTML/.test(rd(A + 'token-manager-solana.js')), 'token names are written with textContent only'); }
   }
 
+  // ══ P12: in-app browser chain list ══
+  {
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const evmList = [
+      { id: 'all', chainId: null, name: 'All Networks', builtIn: true, rpcs: [] },
+      { id: 'base', chainId: 8453, name: 'Base', nativeSym: 'ETH', emoji: '🔵', color: '#0052ff', logoURI: 'https://example.invalid/base.png', builtIn: true, rpcs: [] },
+      { id: 'eth', chainId: 1, name: 'Ethereum', nativeSym: 'ETH', builtIn: true, rpcs: [] },
+      { id: 'custom-1', chainId: 31337, name: 'My Chain', nativeSym: 'ETH', rpcs: ['http://x'] }];
+    global.getAllChains = () => evmList.slice();
+    load('scripts/features/wallet/app-main/browser-wallet-drawer.js');
+    const list = JSON.parse(getBrowserChainListJson());
+    const row = id => list.find(c => c.chainId === id);
+    // EVM rows keep their exact shape (hex id, no family key); "All Networks" has no id and is not offered
+    eq([row(8453).hex, row(8453).name, row(8453).logoURI, 'family' in row(8453)], ['0x2105', 'Base', 'https://example.invalid/base.png', false]);
+    eq([row(1).hex, row(31337).hex, 'family' in row(31337)], ['0x1', '0x7a69', false]); assert.ok(!list.some(c => c.chainId === null));
+    // Solana is one more row: it carries the family and NO hex id, so the browser can never mistake it for an EVM chain id
+    { const sol = row(SOL.CHAIN_ID); eq([sol.family, sol.hex, sol.name], ['svm', '', 'Solana']); assert.ok(typeof sol.emoji === 'string' && typeof sol.color === 'string');
+      eq(list.filter(c => c.chainId === SOL.CHAIN_ID).length, 1, 'listed once');
+      assert.ok(list.findIndex(c => c.chainId === SOL.CHAIN_ID) > list.findIndex(c => c.chainId === 1) && list.findIndex(c => c.chainId === SOL.CHAIN_ID) < list.findIndex(c => c.chainId === 31337), 'same place as in the other pickers'); }
+    for (const c of list) if (!c.family) assert.ok(/^0x[0-9a-f]+$/.test(c.hex), 'every EVM row has a hex id: ' + c.name);
+    // flag off: no family is registered, so the list is the EVM list and has no family row
+    { const savedCF = window.ChainFamilies, savedFam = SOL.family;
+      delete window.ChainFamilies; backing.one_solana_enabled = '0'; load('scripts/shared/chain-families.js'); load('scripts/features/solana/sol-family.js');
+      const off = JSON.parse(getBrowserChainListJson()); eq(off.map(c => c.chainId), [8453, 1, 31337], 'flag off: EVM rows only'); assert.ok(off.every(c => !('family' in c)));
+      delete backing.one_solana_enabled; window.ChainFamilies = savedCF; SOL.family = savedFam; }
+    // no picker helper loaded (early boot): falls back to the EVM list
+    { const gp = global.getPickerChains; delete global.getPickerChains; delete window.getPickerChains; eq(JSON.parse(getBrowserChainListJson()).map(c => c.chainId), [8453, 1, 31337]); global.getPickerChains = gp; window.getPickerChains = gp; }
+    delete global.getAllChains;
+    const bw = rd('scripts/features/wallet/app-main/browser-wallet-drawer.js');
+    assert.ok(bw.includes('getPickerChains()') && !/function getBrowserChainListJson[\s\S]{0,300}getAllChains\(\)\s*:\s*\[\]\)\s*\n\s*\.filter/.test(bw), 'the browser chain list reads the picker list');
+  }
+
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');

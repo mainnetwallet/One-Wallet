@@ -83,21 +83,25 @@ function getBrowserWalletValuesJson() {
     return JSON.stringify({ busy: !!(wuv.busy && wuv.busy()), v: v });
   } catch(e) { return JSON.stringify({ busy: false, v: {} }); }
 }
-// Called by InAppBrowserActivity to get dynamic chain list from getAllChains()
-// Returns JSON string: [{name, chainId, hex}]
+// Called by InAppBrowserActivity to get the chain list (the same list the other pickers show: EVM chains plus Solana)
+// Returns JSON string: [{name, chainId, hex}]; a family chain (Solana) carries family:'svm' and no hex id, so the browser
+// switches that tab family without touching its EVM chain id.
 function getBrowserChainListJson() {
   try {
-    var chains = (typeof getAllChains === 'function' ? getAllChains() : [])
+    var chains = (typeof getPickerChains === 'function' ? getPickerChains() : (typeof getAllChains === 'function' ? getAllChains() : []))
       .filter(function(c){ return c.chainId !== null && c.chainId > 0; })
       .map(function(c){
-        return {
+        var fam = (typeof isFamilyChain === 'function' && isFamilyChain(c.chainId)) ? (c.family || 'svm') : '';
+        var o = {
           name:    c.name || c.id || ('Chain ' + c.chainId),
           chainId: c.chainId,
-          hex:     '0x' + c.chainId.toString(16),
+          hex:     fam ? '' : '0x' + c.chainId.toString(16),
           emoji:   c.emoji || '🔗',
           color:   c.color || '#6366f1',
           logoURI: c.logoURI || null
         };
+        if (fam) o.family = fam;
+        return o;
       });
     return JSON.stringify(chains);
   } catch(e) { return '[]'; }

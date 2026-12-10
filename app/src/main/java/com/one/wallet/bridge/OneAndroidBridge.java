@@ -314,6 +314,27 @@ public class OneAndroidBridge {
         ));
     }
 
+    /** A site asked for sol_connect and no Solana wallet is chosen yet: the same native drawer, listing Solana wallets. */
+    @JavascriptInterface
+    public void web3OpenSolWalletDrawer() {
+        InAppBrowserActivity browser = InAppBrowserActivity.getInstance();
+        if (browser == null) return;
+        browser.runOnUiThread(() -> browser.openSolWalletDrawerInBrowser());
+    }
+
+    /** Tells every browser tab the Solana account changed ({@code ""} = disconnected, e.g. the app was locked). */
+    @JavascriptInterface
+    public void web3UpdateSolAccount(final String address) {
+        InAppBrowserActivity.updateSolAccountState(address);
+    }
+
+    @JavascriptInterface
+    public String getPersistedBrowserSolWallet() {
+        InAppBrowserActivity browser = InAppBrowserActivity.getInstance();
+        if (browser == null) return "";
+        return browser.getPersistedSolWalletAddress();
+    }
+
     @JavascriptInterface
     public void showTxModal(final String reqIdStr, final String actionLabel,
                             final String siteHost, final String bodyHtml,

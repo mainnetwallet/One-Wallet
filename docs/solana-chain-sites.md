@@ -18,7 +18,7 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [x] | A | P7 | `features/swap/swap-wallet-drawer/swap-chain-picker.js:24` | swap chain picker list (P7: `getPickerChains()`) |
 | [x] | A | P7 | `features/swap/swap-wallet-drawer/swap-key-input-init-and-token-box.js:47` | swap token box chain list (P7: `getPickerChains()`) |
 | [x] | A | P7 | `features/swap/swap-wallet-drawer/swap-window-exports-and-init.js:74` | swap init chain list (P7: `getPickerChains()`) |
-| [ ] | A | P12 | `features/wallet/app-main/browser-wallet-drawer.js:90` | chain list handed to InAppBrowserActivity |
+| [x] | A | P12 | `features/wallet/app-main/browser-wallet-drawer.js:90` | chain list handed to InAppBrowserActivity |
 | [x] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | Home chain picker list (replaces the special Solana row) |
 | [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:176` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
 | [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:209` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
@@ -59,8 +59,8 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [x] | C | P7 | `features/wallet/app-main/token-swap-sheet.js:41` | EVM token action sheet (re-classified from B) |
 | [x] | B | P11 | `features/wallet/app-main/tx-history-render.js:58` | History row chain name / explorer |
 | [x] | B | P11 | `features/wallet/app-main/tx-history-render.js:79` | History row chain name / explorer |
-| [ ] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:221` | emoji / name lookup for the in-app browser chain |
-| [ ] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:231` | emoji / name lookup for the in-app browser chain |
+| [x] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:221` | emoji / name lookup for the in-app browser chain |
+| [x] | B | P12 | `features/web3/web3-bridge/web3-wallet-and-chain-lookup.js:231` | emoji / name lookup for the in-app browser chain |
 | [x] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:127` | chain lookup in drawer |
 | [x] | B | P11 | `shared/custom-rpc/custom-rpc-drawer.js:158` | chain lookup in drawer |
 | [x] | B | P11 | `shared/custom-rpc/custom-rpc-store.js:29` | chain name for RPC store key |

@@ -290,7 +290,72 @@ const transfer = (from, to, lamports) => W.SystemProgram.transfer({ fromPubkey: 
     // page ids are shared with the EVM provider's counter
     { const c = window._oneW3ReqCounter; window.solana.connect({ onlyIfTrusted: true }).catch(() => {}); assert.ok(window._oneW3ReqCounter === c + 1, 'one id space for both providers'); await new Promise(r => setTimeout(r, 20)); }
 
+    // P12: the app tells pages about a wallet change / a lock through _oneUpdate; a page that is not connected never learns an address
+    { await window.solana.disconnect().catch(() => {}); eq(window.solana.isConnected, false);
+      window.solana._oneUpdate(A1); assert.ok(!window.solana.isConnected && window.solana.publicKey === null && w.accounts.length === 0, 'an unconnected page ignores an address');
+      const p = window.solana.connect(); await waitSheet(); await approve(); await p; eq(window.solana.publicKey.toBase58(), A0);
+      const ev = []; window.solana.on('accountChanged', () => ev.push('chg')); window.solana.on('disconnect', () => ev.push('dis'));
+      window.solana._oneUpdate(A1); eq([window.solana.publicKey.toBase58(), w.accounts[0].address, ev], [A1, A1, ['chg']], 'a connected page follows the new wallet');
+      window.solana._oneUpdate('not an address'); window.solana._oneUpdate(12); eq(window.solana.publicKey.toBase58(), A1, 'junk is ignored');
+      window.solana._oneUpdate(null); assert.ok(!window.solana.isConnected && w.accounts.length === 0); eq(ev, ['chg', 'dis'], 'null = disconnected (the app was locked)');
+      window.solana._oneUpdate(A0); assert.ok(!window.solana.isConnected, 'after a lock the page stays disconnected until it asks again');
+      D.clearConnections(); }
     for (const k of ['solana', 'phantom', 'location', 'OneWeb3Bridge', '_oneSolInjected', 'addEventListener', 'dispatchEvent']) delete global[k];
+  }
+
+  // ══ P12: in-app browser glue (sol-browser.js): the browser's own wallet choice, the parked connect, lock ══
+  {
+    Object.assign(global.OneAndroid, { web3Resolve: (id, json) => answers.push({ id, ok: true, v: JSON.parse(json) }), web3Reject: (id, msg) => answers.push({ id, ok: false, v: msg }) });   // the bridge of the provider block is gone
+    reset(); D.clearConnections(); S.setSelected(grp.id, 0);
+    const opened = [], pushed = []; let persisted = '';
+    Object.assign(global.OneAndroid, { web3OpenSolWalletDrawer: () => opened.push(1), web3UpdateSolAccount: a => pushed.push(a), getPersistedBrowserSolWallet: () => persisted });
+    delete window._oneBrowserSolAddress;
+    const prevDrop = []; window._oneDropBrowserRequests = ids => prevDrop.push(ids);   // what the wallet page defines before this file loads
+    load('scripts/features/solana/sol-browser.js');
+    const B = SOL.browser; assert.ok(B && typeof window.getBrowserSolWalletDataJson === 'function');
+    const waitFor = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(f(), 'condition reached'); };
+    const connectReq = id => window.oneHandleSolanaRequest(id, 'sol_connect', '[{}]', HOST);
+
+    // the drawer list: same shape as the EVM one, addresses and labels only
+    { const raw = window.getBrowserSolWalletDataJson(), g = JSON.parse(raw);
+      eq(g.length, 1); eq([g[0].name, g[0].wallets.map(x => x.address), g[0].wallets.map(x => x.label)], ['DappG', [A0, A1], ['Main', 'Wallet 2']]);
+      eq(Object.keys(g[0].wallets[0]).sort(), ['address', 'label']); assert.ok(!/abandon|secret|phrase|mnemonic/i.test(raw), 'no secret material in the list');
+      SOL.enabled = () => false; eq(window.getBrowserSolWalletDataJson(), '[]', 'flag off: nothing to list'); delete SOL.enabled; }
+
+    // no choice and two wallets: the drawer opens first, no sheet, no answer yet
+    eq([B.selected(), B.walletForConnect(), B.hasWallets()], [null, null, true]);
+    await connectReq(7001); eq([opened.length, sheets.length, answers.length], [1, 0, 0], 'asked in the drawer, nothing else happened');
+    // a tap on a row: the parked connect continues and still shows its own Connect sheet for THAT wallet
+    eq(B.pick(A1), true); await waitFor(() => sheets.length === 1);
+    eq([sheets[0].actionLabel, rowOf(sheets[0], 'Address'), B.selected(), window._oneBrowserSolAddress], ['Connect wallet', A1, A1, A1]);
+    await sheets[0].onApprove(); eq([last().id, last().v, D.connectionFor(HOST).address], [7001, { publicKey: A1 }, A1]);
+    // a wallet the store does not know is refused and changes nothing
+    eq([B.pick(gen().toBase58()), B.pick('0x1234'), B.pick(null), B.selected()], [false, false, false, A1]);
+    // the choice is browser-wide: it is used for the next site without asking, and every connected site follows a new choice
+    reset(); D.connect('other.example', A1);
+    await window.oneHandleSolanaRequest(7002, 'sol_connect', '[{}]', 'third.example'); eq([opened.length, sheets.length], [1, 1], 'a chosen wallet needs no drawer'); eq(rowOf(sheets[0], 'Address'), A1);
+    sheets.length = 0; answers.length = 0;
+    eq(B.pick(A0), true); eq([D.connectionFor(HOST).address, D.connectionFor('other.example').address], [A0, A0], 'connected sites follow the new wallet');
+    // the saved choice (kept by the app) is restored when the page lost it, and ignored when it is not a wallet any more
+    delete window._oneBrowserSolAddress; persisted = A1; eq(B.selected(), A1); delete window._oneBrowserSolAddress; persisted = gen().toBase58(); eq(B.selected(), null); persisted = '';
+    // clear: no choice, no connected site
+    eq(B.clear(), true); eq([B.selected(), D.connections()], [null, []]);
+
+    // closing the drawer without a choice rejects the parked connect (once); a newer connect supersedes an older one
+    reset(); delete window._oneBrowserSolAddress; opened.length = 0;
+    await connectReq(7003); eq(opened.length, 1); eq(B.drawerClosed(), true); eq([last().id, last().ok, last().v], [7003, false, 'User rejected the request']); eq(B.drawerClosed(), false, 'nothing left to reject');
+    await connectReq(7004); await connectReq(7005); eq(answers.filter(a => a.id === 7004).map(a => a.v), ['Superseded by new request']); eq(B.drawerClosed(), true); eq(last().id, 7005);
+    // a tab that went away takes its parked connect with it; the wallet page's own handler still runs
+    await connectReq(7006); window._oneDropBrowserRequests([7006, 9]); eq(prevDrop, [[7006, 9]]); const n = answers.length; eq(B.drawerClosed(), false); eq(answers.length, n, 'dropped: never answered');
+    // a drawer that cannot open answers at once instead of leaving the site waiting
+    { const o = global.OneAndroid.web3OpenSolWalletDrawer; delete global.OneAndroid.web3OpenSolWalletDrawer; await connectReq(7007); eq([last().id, last().ok], [7007, false]); assert.ok(/wallet list/.test(last().v)); global.OneAndroid.web3OpenSolWalletDrawer = o; }
+    // exactly one wallet: nothing to choose, no drawer
+    { const oa = S.addresses; S.addresses = () => [oa()[0]]; reset(); opened.length = 0; eq([B.walletForConnect(), B.selected()], [A0, null]); await connectReq(7008); eq([opened.length, sheets.length, rowOf(sheets[0], 'Address')], [0, 1, A0]); S.addresses = oa; }
+    // no wallet at all: said clearly, no drawer
+    { const oa = S.addresses; S.addresses = () => []; reset(); opened.length = 0; await connectReq(7009); eq([opened.length, last().ok], [0, false]); assert.ok(/no Solana wallet/i.test(last().v)); S.addresses = oa; }
+    // locking the app tells every page at once
+    pushed.length = 0; SOL.emit('store:locked', {}); eq(pushed, [''], 'every page hears "disconnected" when the app locks');
+    reset(); D.clearConnections(); delete window._oneBrowserSolAddress;
   }
 
   // ══ wiring in the real files ══
@@ -313,6 +378,27 @@ const transfer = (from, to, lamports) => W.SystemProgram.transfer({ fromPubkey: 
     assert.ok(!/keypair|secret|seed|mnemonic|phrase|private/i.test(prov.replace(/\/\/.*$/gm, '')), 'the injected provider has nothing to do with keys');
     assert.ok(!/console\.(log|warn|error|info|debug)/.test(eng + ui + ed), 'engine, handler and signer do not log');
     assert.ok(/localStorage\.(getItem|setItem)\(CONN_KEY/.test(eng) && !/localStorage/.test(ui));
+    // P12: in-app browser wiring (Java + bridge + wallet page); the EVM click path of the chain picker is untouched
+    const bridge = fs.readFileSync(path.join(__dirname, '..', 'app/src/main/java/com/one/wallet/bridge/OneAndroidBridge.java'), 'utf8');
+    const br = code('scripts/features/solana/sol-browser.js');
+    for (const m of ['web3OpenSolWalletDrawer', 'web3UpdateSolAccount', 'getPersistedBrowserSolWallet']) assert.ok(new RegExp('@JavascriptInterface\\s+public \\w+ ' + m + '\\(').test(bridge), 'bridge method ' + m);
+    assert.ok(/browser\.openSolWalletDrawerInBrowser\(\)/.test(bridge) && /InAppBrowserActivity\.updateSolAccountState\(address\)/.test(bridge) && /browser\.getPersistedSolWalletAddress\(\)/.test(bridge));
+    assert.ok(/SOL_ADDRESS_RE\s*=\s*\n?\s*java\.util\.regex\.Pattern\.compile\("\^\[1-9A-HJ-NP-Za-km-z\]\{32,44\}\$"\)/.test(java), 'Solana addresses are validated before they are put into page JS');
+    { const pick = java.slice(java.indexOf('if (!fam.isEmpty()) { if ("svm".equals(fam)) setSolFamily(true, name, logo); return; }'));
+      assert.ok(pick.length < java.length, 'a family row switches the family and returns');
+      assert.ok(pick.indexOf('if (solFamily) setSolFamily(false, null, null);') > 0 && pick.indexOf('if (solFamily) setSolFamily(false, null, null);') < pick.indexOf('saveSelectedChain(h, n, l);'), 'an EVM pick leaves the family first, then runs the old code'); }
+    { const f = java.slice(java.indexOf('private void setSolFamily('), java.indexOf('public String getPersistedSolWalletAddress()'));
+      assert.ok(f.length > 50 && !/saveSelectedChain|KEY_SELECTED_CHAIN_ID|selectedChainId\s*=|selectedChainName\s*=|selectedChainLogoURI\s*=/.test(f), 'switching the family never writes the EVM chain'); }
+    assert.ok(/public void openWalletDrawerInBrowser\(\) \{ openWalletDrawer\(solFamily\); \}/.test(java) && /public void openSolWalletDrawerInBrowser\(\) \{ openWalletDrawer\(true\); \}/.test(java) && /getBrowserSolWalletDataJson/.test(java));
+    assert.ok(/if \(walletDrawerSvm\) \{ onSolWalletRowTap\(addr, currentlySelected\); return; \}[\s\S]{0,40}if \(currentlySelected\) \{\s*\n\s*performWalletDeselect\(\);/.test(java), 'the Solana row tap returns before the EVM select / deselect code');
+    assert.ok(/if \(!walletDrawerSvm\) startNativeValuePolling\(\)/.test(java), 'the EVM balance poll is not started for Solana rows');
+    { const u = java.slice(java.indexOf('public static void updateSolAccountState('), java.indexOf('private void hideNativeWalletDrawer()'));
+      assert.ok(/isValidSolAddress\(address\)\) arg = jsStr\(address\)/.test(u) && /window\.solana\._oneUpdate\(" \+ arg/.test(u) && !/ethereum/.test(u), 'only a validated address (or null) reaches the pages, and only the Solana provider is touched'); }
+    assert.ok(/res -> \{ if \("true"\.equals\(res\)\) updateSolAccountState\(addr\); \}/.test(java), 'pages hear about a new wallet only when the wallet page accepted it');
+    assert.ok(/SOL\.browser\.drawerClosed\(\)/.test(java) && /SOL\.browser\.pick\(/.test(java) && /SOL\.browser\.clear\(\)/.test(java));
+    assert.ok(idx.indexOf('sol-dapp-ui.js') > 0 && idx.indexOf('sol-dapp-ui.js') < idx.indexOf('sol-browser.js') && (idx.match(/sol-browser\.js/g) || []).length === 1, 'sol-browser.js loads after the handler it extends');
+    assert.ok(!/keypairFor|revealSecret|revealPhrase|parseSecret|secretKey|\.secret\b|innerHTML|document\.|localStorage|console\./.test(br), 'the browser glue handles addresses only');
+    assert.ok(/SOL\.browser\.walletForConnect\(\)/.test(ui) && /SOL\.browser\.ask\(reqId, paramsJson, host\)/.test(ui) && /else sel = SOL\.store\.getSelected\(\)/.test(ui), 'sol_connect asks the browser first, the old path stays when the glue is absent');
   }
 
   console.log('sol-dapp-selftest: all checks passed');
