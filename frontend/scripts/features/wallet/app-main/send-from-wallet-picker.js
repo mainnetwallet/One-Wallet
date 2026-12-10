@@ -7,6 +7,7 @@ const _sendKeyMetaOverride = {}; // pk -> {groupName, walletNum} set by FROM GRO
 function _normPk(k) { return String(k||'').trim().replace(/^0x/i,'').toLowerCase(); }
 
 async function openSendFromWgPicker() {
+  if (window.SendSol && SendSol.on()) return SendSol.openFrom();
   // Sync current selected pk from send-pk input (most reliable) or localStorage (AES-decrypted)
   try {
     const inputPk = (document.getElementById('send-pk') || {}).value || '';

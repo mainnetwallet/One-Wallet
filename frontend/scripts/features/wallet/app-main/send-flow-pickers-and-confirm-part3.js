@@ -1,6 +1,8 @@
 
 // ── Open Confirm Bottom Sheet ──
 async function openSendConfirmSheet() {
+  if (window.SendSol && SendSol.on()) return SendSol.openConfirm();
+  const _solNotes = document.getElementById('csheet-sol-notes'); if (_solNotes) _solNotes.style.display = 'none';
   const to  = document.getElementById('send-to')?.value.trim();
   const _amtEl2 = document.getElementById('send-amount');
   let   amt = (_amtEl2?.dataset?.fullVal?.trim()) || (_amtEl2?.value?.trim()) || '';
@@ -241,6 +243,7 @@ function closeSendConfirmSheet() {
 }
 
 async function confirmAndSend() {
+  if (window.SendSol && SendSol.on()) { closeSendConfirmSheet(); setTimeout(() => SendSol.confirm(), 320); return; }
   closeSendConfirmSheet();
   // Small delay for sheet close animation, then execute
   setTimeout(() => executeSend(), 320);

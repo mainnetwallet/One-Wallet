@@ -378,6 +378,42 @@
     return out.join('\n');
   }
 
+  // The existing wallet drawer list (WDU) showing Solana wallets: same group cards and rows as the EVM drawers.
+  // opts: { selected: address, exclude: address, recents: [address], onPick(address) }. Addresses only, never keys.
+  function renderDrawer(list, opts) {
+    if (!list || !window.WDU) return;
+    opts = opts || {};
+    var groups = [];
+    (SOL.store.isLoaded() ? SOL.store.getGroups() : []).forEach(function (g) {
+      var ws = g.wallets.filter(function (w) { return w.address !== opts.exclude; });
+      if (!ws.length) return;
+      groups.push({ id: 'sol:' + g.id, name: g.name, keys: ws.map(function (w) { return w.address; }),
+        labels: ws.map(function (w) { return w.label || ''; }), numbers: ws.map(function (w) { return w.walletIdx + 1; }) });
+    });
+    var own = Object.create(null);
+    groups.forEach(function (g) { g.keys.forEach(function (a) { own[a] = 1; }); });
+    var rec = (opts.recents || []).filter(function (a) { return a !== opts.exclude && !own[a]; });
+    if (rec.length) groups.push({ id: 'sol:recent', name: 'Recent', keys: rec, labels: rec.map(short), numbers: rec.map(function (a, i) { return i + 1; }) });
+    if (list._solOpen === undefined) {
+      list._solOpen = groups.length === 1 ? 0 : -1;
+      groups.forEach(function (g, gi) { if (g.keys.indexOf(opts.selected) >= 0) list._solOpen = gi; });
+    }
+    window.WDU.renderList(list, {
+      mode: 'single', groups: groups, values: false,
+      emptyHtml: '<div class="wdu-empty">' + (SOL.store.isLoaded() ? 'No Solana wallets' : 'Solana wallets are locked') + '<br><span style="font-size:11px;opacity:.6;">Add them in Settings \u2192 Wallet Groups</span></div>',
+      isOpen: function (gi) { return gi === list._solOpen; },
+      isKeySel: function (gi, ki) { return groups[gi].keys[ki] === opts.selected; },
+      keyInfo: function (gi, ki) { return { title: 'Wallet ' + groups[gi].numbers[ki], sub: short(groups[gi].keys[ki]) }; },
+      onExpand: function (gi) { list._solOpen = list._solOpen === gi ? -1 : gi; renderDrawer(list, opts); },
+      onKey: function (gi, ki) { if (typeof opts.onPick === 'function') opts.onPick(groups[gi].keys[ki]); }
+    });
+    // hold 1s to copy: the rows carry the address itself (the shared list would try to derive an EVM address)
+    Array.prototype.forEach.call(list.querySelectorAll ? list.querySelectorAll('.wdu-key') : [], function (row) {
+      var g = groups[parseInt(row.getAttribute('data-gi'), 10)], ki = parseInt(row.getAttribute('data-ki'), 10);
+      if (g && g.keys[ki]) { row.setAttribute('data-copy-addr', g.keys[ki]); row.setAttribute('data-copy-name', g.labels[ki] || ('Wallet ' + g.numbers[ki])); }
+    });
+  }
+
   function copy(text, msg) {
     try {
       navigator.clipboard.writeText(text).then(function () { toast(msg, 'content_copy'); buzz(); }, function () { toast('Copy failed', 'error'); });
@@ -483,4 +519,5 @@
   SOL.ui.addressesForGroups = addressesForGroups; SOL.ui.appendAddrItems = appendAddrItems;
   SOL.ui.sheetOk = sheetOk; SOL.ui.sheetCancel = sheetCancel;
   SOL.ui.sheet = sheet;
+  SOL.ui.renderDrawer = renderDrawer;
 })();

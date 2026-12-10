@@ -2,6 +2,7 @@
 let _sendToExpandedGroupIdx = -1;
 
 function openSendToWgPicker() {
+  if (window.SendSol && SendSol.on()) return SendSol.openTo();
   // Get current TO address value
   const currentAddr = ((document.getElementById('send-to') || {}).value || '').trim();
 

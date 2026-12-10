@@ -35,7 +35,6 @@ function closeSendQrScanner() {
   var overlay = document.getElementById('send-qr-modal-overlay');
   if (overlay) overlay.classList.remove('open', 'qr-ok', 'qr-paste');
   _qrHandling = false;
-  window._qrSolSend = false;
   _stopQrCamera();
 }
 
@@ -324,7 +323,7 @@ function _handleQrResult(raw) {
   if (res.type === 'address' && res.family === 'svm') {
     if (!(window.SOL && SOL.isAddress && SOL.isAddress(res.address))) return _qrReject(raw, 'Invalid Solana address. Try again.');
     if (SOL.enabled && !SOL.enabled()) return _qrReject(raw, 'Solana is switched off');
-  } else if (res.type === 'address' && window._qrSolSend === true) {
+  } else if (res.type === 'address' && !window._qrFromHome && window.SendSol && SendSol.on() && _qrSendOpen()) {
     return _qrReject(raw, 'That is not a Solana address');
   } else if (res.type === 'address') {
     var addr = res.address;
@@ -352,15 +351,20 @@ function _handleQrResult(raw) {
   setTimeout(function () { _qrDispatch(res); }, 380);
 }
 
+function _qrSendOpen() {
+  var o = document.getElementById('send-overlay');
+  return !!(o && o.classList && o.classList.contains('open'));
+}
+
 function _qrDispatch(res) {
   var fromHome = (window._qrFromHome === true);
-  var solSend = (window._qrSolSend === true);
+  var solSend = !fromHome && _qrSendOpen(); // scanned from the Send screen's own button
   window._qrFromHome = false;
   closeSendQrScanner();
 
   if (res.type === 'address' && res.family === 'svm') {
     // Solana address / Solana Pay: only the Solana send flow can use it (from Home, or from its own scan button)
-    if ((solSend || fromHome) && window.SOL && SOL.send) return SOL.send.applyScan(res);
+    if ((solSend || fromHome) && window.SendSol) return SendSol.applyScan(res);
     if (typeof showToast === 'function') showToast('That is a Solana address. Open Send on the Solana network on Home.', 'info');
     return;
   }

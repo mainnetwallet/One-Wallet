@@ -20,11 +20,11 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [ ] | A | P7 | `features/swap/swap-wallet-drawer/swap-window-exports-and-init.js:74` | swap init chain list |
 | [ ] | A | P12 | `features/wallet/app-main/browser-wallet-drawer.js:90` | chain list handed to InAppBrowserActivity |
 | [x] | A | P2 | `features/wallet/app-main/home-chain-picker-and-custom-chain.js:81` | Home chain picker list (replaces the special Solana row) |
-| [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:176` | chain picker modal (same list as Home) |
-| [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:209` | chain picker modal (same list as Home) |
-| [ ] | A | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:261` | chain picker modal (same list as Home) |
-| [ ] | A | P5 | `features/wallet/app-main/send-token-sheet.js:117` | Send token sheet chain tabs |
-| [ ] | A | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:8` | Send chain picker list |
+| [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:176` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
+| [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:209` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
+| [x] | C | P5 | `features/wallet/app-main/rpc-alchemy-integrators-and-chain-picker-part3.js:261` | Profile stats chain picker: EVM-only statistics, Solana not listed (re-classified from A) |
+| [x] | A | P5 | `features/wallet/app-main/send-token-sheet.js:117` | Send token sheet chain tabs |
+| [x] | A | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:8` | Send chain picker list |
 | [ ] | A | P11 | `features/wallet/app-main/token-chain-picker-modal.js:25` | add-token chain choices (EVM platform lookup; Solana mint handled in P11) |
 | [ ] | A | P11 | `features/wallet/app-main/token-manager.js:99` | token manager chain list |
 | [ ] | A | P11 | `shared/custom-rpc/custom-rpc-drawer.js:61` | Custom RPC drawer chain list |
@@ -40,17 +40,17 @@ Status: `[x]` = handled (or C = deliberately left alone), `[ ]` = lands in the p
 | [x] | B | P2 | `features/wallet/app-main/home-chain-bar-and-boot.js:55` | Home pill name / logo |
 | [x] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part2.js:346` | All Networks card chain badge |
 | [x] | B | P2 | `features/wallet/app-main/price-cache-rpc-fallback-and-token-loading-part3.js:78` | empty-state chain emoji |
-| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:152` | Send fee row symbol / chain |
-| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:180` | Send fee row symbol / chain |
-| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:50` | Send confirm chain name / explorer link |
-| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:521` | Send confirm chain name / explorer link |
-| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:523` | Send confirm chain name / explorer link |
-| [ ] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:524` | Send confirm chain name / explorer link |
-| [ ] | B | P5 | `features/wallet/app-main/send-token-sheet.js:90` | chain name map |
-| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:35` | Send chain name / native symbol / logo |
-| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:79` | Send chain name / native symbol / logo |
-| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:159` | Send chain name / native symbol / logo |
-| [ ] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:213` | Send chain name / native symbol / logo |
+| [x] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:152` | Send fee row symbol / chain |
+| [x] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part2.js:180` | Send fee row symbol / chain |
+| [x] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:50` | Send confirm chain name / explorer link |
+| [x] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:521` | Send confirm chain name / explorer link |
+| [x] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:523` | Send confirm chain name / explorer link |
+| [x] | B | P5 | `features/wallet/app-main/send-flow-pickers-and-confirm-part3.js:524` | Send confirm chain name / explorer link |
+| [x] | B | P5 | `features/wallet/app-main/send-token-sheet.js:90` | chain name map |
+| [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:35` | Send chain name / native symbol / logo |
+| [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:79` | Send chain name / native symbol / logo |
+| [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:159` | Send chain name / native symbol / logo |
+| [x] | B | P5 | `features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js:213` | Send chain name / native symbol / logo |
 | [ ] | B | P7 | `features/wallet/app-main/token-chart-swap-navigation.js:39` | chart -> swap navigation chain name |
 | [ ] | B | P11 | `features/wallet/app-main/token-manager.js:15` | selected chain header |
 | [ ] | B | P11 | `features/wallet/app-main/token-removal-and-manager-list.js:18` | token manager chain lookup |
