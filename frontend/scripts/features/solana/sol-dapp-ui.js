@@ -133,7 +133,14 @@
         var existing = D.connectionFor(host);
         if (existing) { resolve({ publicKey: existing.address }); return; }
         if (p0.onlyIfTrusted) { rejectCode(4100, 'This site is not connected yet.'); return; }
-        var sel = SOL.store.getSelected();
+        // P12: the wallet is the one chosen in the browser's wallet drawer; with no choice and several wallets the
+        // drawer opens first (SOL.browser.ask) and this request continues from there
+        var sel = null;
+        if (SOL.browser) {
+          var chosen = SOL.browser.walletForConnect();
+          if (chosen) sel = { address: chosen };
+          else if (SOL.browser.hasWallets()) { SOL.browser.ask(reqId, paramsJson, host); return; }
+        } else sel = SOL.store.getSelected();
         if (!sel) { reject('There is no Solana wallet in One Wallet yet. Add one first.'); return; }
         _present({
           reqId: reqId, method: method, title: 'Connect wallet', actionLabel: 'Connect wallet', siteHost: host, tone: 'info', approveLabel: 'Connect',

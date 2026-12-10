@@ -46,9 +46,9 @@
     try { localStorage.setItem(USER_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
   }
 
-  // Verifies that `mint` is really a mint account of a token program and remembers it.
-  // Returns { mint, program, decimals }. Throws Error with .code: INVALID | NOT_A_MINT | LIMIT | STORAGE.
-  async function addMint(mint) {
+  // Verifies on chain that `mint` is really a mint account of a token program. Saves nothing.
+  // Returns { mint, program, decimals }. Throws Error with .code: INVALID | NOT_A_MINT | LIMIT.
+  async function checkMint(mint) {
     var m = String(mint == null ? '' : mint).trim();
     function bad(code, msg) { var e = new Error(msg); e.code = code; return e; }
     if (!SOL.isAddress(m)) throw bad('INVALID', 'Not a valid Solana address');
@@ -62,10 +62,16 @@
     if (!info || !_isProgram(info.owner) || !parsed || parsed.type !== 'mint' || !parsed.info) throw bad('NOT_A_MINT', 'This address is not a token mint');
     var d = Number(parsed.info.decimals);
     if (!Number.isInteger(d) || d < 0 || d > 18) throw bad('NOT_A_MINT', 'This address is not a token mint');
-    var rec = { mint: m, program: info.owner, decimals: d };
+    return { mint: m, program: info.owner, decimals: d };
+  }
+  // checkMint() + remember it. Also throws STORAGE.
+  async function addMint(mint) {
+    var rec = await checkMint(mint);
+    var cur = userMints();
+    if (cur.some(function (x) { return x.mint === rec.mint; })) return rec;
     cur.push(rec);
-    if (!_saveUser(cur)) throw bad('STORAGE', 'Storage full');
-    SOL.emit('tokens:change', { mint: m });
+    if (!_saveUser(cur)) { var e = new Error('Storage full'); e.code = 'STORAGE'; throw e; }
+    SOL.emit('tokens:change', { mint: rec.mint });
     return rec;
   }
   function removeMint(mint) {
@@ -161,7 +167,7 @@
   SOL.tokens = {
     DEFAULTS: DEFAULTS, USER_KEY: USER_KEY, MAX_USER: MAX_USER,
     known: function (mint) { return KNOWN[mint] || null; },
-    userMints: userMints, addMint: addMint, removeMint: removeMint, isUserMint: isUserMint,
+    userMints: userMints, checkMint: checkMint, addMint: addMint, removeMint: removeMint, isUserMint: isUserMint,
     normalizeAccounts: normalizeAccounts, fetchAccounts: fetchAccounts, buildRows: buildRows, list: list,
     shortMint: shortMint, cleanText: cleanText
   };

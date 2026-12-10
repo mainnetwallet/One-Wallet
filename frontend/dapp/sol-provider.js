@@ -134,8 +134,9 @@
     off: function (e, cb) { listeners[e] = (listeners[e] || []).filter(function (c) { return c !== cb; }); return provider; },
     removeListener: function (e, cb) { return provider.off(e, cb); },
     emit: function (e, d) { emit(e, d); },
-    // for the app (e.g. the wallet was changed): not callable usefully by the page, it only mirrors state
-    _oneUpdate: function (a) { try { if (a === null || (typeof a === 'string' && b58decode(a).length === 32)) setAccount(a); } catch (e) {} }
+    // for the app (the wallet was changed, or the app was locked): it only mirrors state. A page that is NOT connected
+    // ignores an address (it must ask with connect() first); null always disconnects.
+    _oneUpdate: function (a) { try { if (a === null || (address && typeof a === 'string' && b58decode(a).length === 32)) setAccount(a); } catch (e) {} }
   };
 
   // ── Wallet Standard ──

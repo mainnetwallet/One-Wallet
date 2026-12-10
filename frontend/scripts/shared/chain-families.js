@@ -55,6 +55,20 @@
     return null;
   }
   function isFamilyChainId(chainId) { return !!byChainId(chainId); }
+  // Branch helper used by the existing screens: `if (ChainFamilies.isFamilyChain(id)) return <family engine>`.
+  // Never true for an EVM id, for null ("All Networks") or when the family was not registered (feature flag off).
+  function isFamilyChain(chainId) {
+    if (chainId === null || chainId === undefined || chainId === '') return false;
+    return isFamilyChainId(chainId);
+  }
+  // <family id> for a registered family chain, 'evm' for any other numeric chain id, null for null / junk.
+  function familyOf(chainId) {
+    if (chainId === null || chainId === undefined || chainId === '') return null;
+    var f = byChainId(chainId);
+    if (f) return f.id;
+    var n = Number(chainId);
+    return (Number.isFinite(n) && n > 0) ? 'evm' : null;
+  }
 
   // 'evm' | <family id> | null. A string is only ever valid for one family (0x-hex vs base58 cannot overlap).
   function classifyAddress(str) {
@@ -68,6 +82,7 @@
 
   window.ChainFamilies = {
     register: register, get: get, list: list, forEach: forEach,
-    byChainId: byChainId, isFamilyChainId: isFamilyChainId, classifyAddress: classifyAddress
+    byChainId: byChainId, isFamilyChainId: isFamilyChainId, isFamilyChain: isFamilyChain, familyOf: familyOf,
+    classifyAddress: classifyAddress
   };
 })();

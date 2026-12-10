@@ -89,6 +89,8 @@ function _hwRenderGroupPicker() {
   const groups = loadWalletGroups();
   const list = document.getElementById('hw-group-list');
   if (!list) return;
+  // Home on Solana: the same drawer lists the Solana wallets
+  if (window.SOL && SOL.home && SOL.home.renderDrawer && SOL.home.renderDrawer(list)) return;
   WDU.renderList(list, {
     mode: 'single',
     groups: groups,
@@ -129,6 +131,8 @@ function hwOpenGroupPicker() {
   });
   if (_hwInitIdx < 0) _hwInitIdx = groups.findIndex(function(g) { return g.id === homeGroupId; });
   if (_hwInitIdx >= 0) _hwOpenGroups.add(_hwInitIdx);   // only one group open at a time
+  const _hwList = document.getElementById('hw-group-list');
+  if (_hwList) delete _hwList._solOpen;                 // Solana list: expand the selected group again
   _hwRenderGroupPicker();
 
   const ov    = document.getElementById('hw-group-overlay');

@@ -158,6 +158,7 @@ function swOnAmountChange() {
 
 function swSetMax() {
   if (!SW.walletConnected || !SW.fromToken) return;
+  if (window.SwapSol && SwapSol.active()) return SwapSol.setMax(); // Solana: keeps the rent minimum and a fee reserve in the wallet
   const input = document.getElementById('sw-from-amount');
   if (!input) return;
   var bal = parseFloat(SW.fromToken.balance) || 0;
@@ -171,6 +172,7 @@ function swSetMax() {
 }
 
 async function _swFetchFromBalanceLive(onDone) {
+  if (window.SwapSol && SwapSol.active()) { SwapSol.loadBalances(true); if (typeof onDone === 'function') onDone(); return; }
   const chainId    = SW.network?.chainId;
   const walletAddr = SW.walletAddress;
   const token      = SW.fromToken;
@@ -220,10 +222,11 @@ async function _swFetchFromBalanceLive(onDone) {
 
 /* ── Fetch Quotes (simulated) ── */
 function swFetchQuotes() {
+  if (window.SwapSol && SwapSol.active()) return SwapSol.fetchQuote(); // Solana: Jupiter quote through SOL.swap
   const amt = parseFloat(SW.fromAmount);
   if (!amt || amt <= 0) return;
   if (!SW.fromToken || !SW.toToken) return;
-  if (SW.fromToken.sym === SW.toToken.sym) return;
+  if (window.SwapSol ? SwapSol.same(SW.fromToken, SW.toToken) : SW.fromToken.sym === SW.toToken.sym) return;
 
   // ── Wallet Guard: no wallet → no API call ──
   if (!SW.walletConnected || !SW.walletAddress) {

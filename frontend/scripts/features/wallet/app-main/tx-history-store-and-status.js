@@ -64,6 +64,11 @@ function saveTxToHistory(txData) {
           if (cid && typeof getExplorerUrl === 'function') {
             explorerUrl = getExplorerUrl(cid, txHash) || '';
           }
+          // A non-EVM network (Solana) links to its own explorer
+          if (!explorerUrl && typeof isFamilyChain === 'function' && isFamilyChain(cid)) {
+            var _fc = getChainInfo(cid);
+            if (_fc && _fc.explorerTx) explorerUrl = _fc.explorerTx + txHash;
+          }
           // Inline fallback map — scope-safe
           if (!explorerUrl) {
             var _EXP = {
@@ -129,6 +134,7 @@ function openTxHistory() {
 }
 
 async function txhCheckPendingStatuses() {
+  try { if (window.SOL && SOL.history) SOL.history.check(); } catch (_e) { /* Solana entries only */ }
   const allTxs  = loadTxHistory();
   // Also re-check Rubic entries marked failed in the last 24h — a false FAIL can still flip to SUCCESS
   const pending = allTxs.filter(t => {

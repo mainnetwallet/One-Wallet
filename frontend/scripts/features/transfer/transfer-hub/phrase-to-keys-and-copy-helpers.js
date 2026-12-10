@@ -81,6 +81,14 @@
                     return;
                 }
 
+                // A Solana path (m/44'/501'/...) in the existing "Derivation path" box derives Solana wallets instead
+                const _ktSolP = (window.ThSol && typeof window.ThSol.phrasePath === 'function') ? window.ThSol.phrasePath(derivationPath) : null;
+                if (_ktSolP && _ktSolP.error) {
+                    logMessagePhraseToKey('error', '❌ ' + _ktSolP.error);
+                    return;
+                }
+                const _ktSolScheme = _ktSolP ? _ktSolP.scheme : null;
+
                 started = true;
                 _ktSetGenBusy(true, 'Generating…');
                 await _ktYield(); // paint the spinner before the heavy work starts
@@ -125,9 +133,19 @@
 
                     // Seed is computed once per phrase (the slow PBKDF2 step); each wallet is then a cheap child derivation
                     let rootNode = null;
+                    let _ktSolSeed = null;
+                    if (_ktSolScheme) {
+                        try { _ktSolSeed = window.ThSol.seed(mnemonic); } catch (e) {
+                            logMessagePhraseToKey('error', `❌ Phrase #${phraseIndex + 1}: ${String(e && e.message || e).replace(/[<>]/g, '')}. Skipping...`);
+                            errorCount++;
+                            doneCount += numAddresses;
+                            continue;
+                        }
+                    } else {
                     try {
                         rootNode = ethers.HDNodeWallet.fromMnemonic(mnemonicObj, 'm');
                     } catch (e) { rootNode = null; }
+                    }
 
                     // Phrase header (compact caption line)
                     const phraseHeader = document.createElement('div');
@@ -142,13 +160,19 @@
                         try {
                             // Modify path for multiple addresses
                             const walletIndex = startIndex + i;
-                            const modifiedPath = derivationPath.replace(/\/\d+('?)$/, `/${walletIndex}$1`);
-
+                            let modifiedPath = derivationPath.replace(/\/\d+('?)$/, `/${walletIndex}$1`);
+                            let privateKey, address;
+                            if (_ktSolScheme) {
+                                // Solana: base58 address and 64-byte base58 secret key (the format Phantom / Solflare import)
+                                const _sd = window.ThSol.derive(_ktSolSeed, walletIndex, _ktSolScheme);
+                                modifiedPath = _sd.path; privateKey = _sd.secret; address = _sd.address;
+                            } else {
                             const hdNode = (rootNode && /^m\//.test(modifiedPath))
                                 ? rootNode.derivePath(modifiedPath.slice(2))
                                 : ethers.HDNodeWallet.fromMnemonic(mnemonicObj, modifiedPath);
-                            const privateKey = hdNode.privateKey;
-                            const address = hdNode.address;
+                            privateKey = hdNode.privateKey;
+                            address = hdNode.address;
+                            }
 
                             generatedKeys.push(privateKey);
                             generatedAddresses.push(address);

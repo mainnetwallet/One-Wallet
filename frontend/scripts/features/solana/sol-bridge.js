@@ -1,7 +1,7 @@
 // ══════════════════════════════════════════════════════════════════════════════
 // ONE WALLET — SOLANA FAMILY: BRIDGE ENGINE (P5, LI.FI, Solana -> EVM)
 // SOL.bridge (engine part): quote, build, check, sign and send a cross-chain transfer that starts on Solana. No DOM
-// here (see sol-bridge-ui.js).
+// here (the screens are the existing Bridge page: features/bridge/bridge-flow-solana.js and bridge-flow-solana-dest.js).
 //  * Provider: LI.FI `GET /quote` (fromChain = Solana 1151111081099710). For a Solana source the answer carries the
 //    unsigned transaction as base64 in `transactionRequest.data`. Progress after sending comes from `GET /status`.
 //  * The transaction comes from a third party, so it is never signed on trust:

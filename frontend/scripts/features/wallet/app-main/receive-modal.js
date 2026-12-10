@@ -4,32 +4,116 @@
 
 let _receiveQRInstance = null;
 
+// Network selector (EVM networks | Solana). The EVM address is the same on every EVM chain, so the selector
+// works per family; it only shows up when there are wallets of both kinds.
+let _rcvFam = 'evm';
+function _rcvSolOk() {
+  try { return !!(window.SOL && SOL.ui && SOL.ui.rcvGroups && SOL.ui.rcvGroups().length); } catch (_) { return false; }
+}
+function _rcvIsSol() { return _rcvFam === 'sol' && _rcvSolOk(); }
+
+function _receiveSetupNetwork(evmOk, solOk, wantFam) {
+  const wrap = document.getElementById('receive-net-wrap');
+  const sel = document.getElementById('receive-net-select');
+  _rcvFam = (wantFam === 'sol' && solOk) || !evmOk ? 'sol' : 'evm';
+  if (wrap) wrap.style.display = (evmOk && solOk) ? '' : 'none';
+  if (sel) {
+    sel.innerHTML = '';
+    [['evm', 'EVM networks', evmOk], ['sol', 'Solana', solOk]].forEach(([v, t, ok]) => {
+      if (!ok) return;
+      const opt = document.createElement('option');
+      opt.value = v; opt.textContent = t;
+      sel.appendChild(opt);
+    });
+    sel.value = _rcvFam;
+  }
+  _receiveApplyFamilyText();
+}
+
+function _receiveApplyFamilyText() {
+  const sol = _rcvIsSol();
+  const lbl = document.getElementById('receive-addr-label');
+  const note = document.getElementById('receive-note');
+  if (lbl) lbl.textContent = sol ? 'SOLANA ADDRESS' : 'EVM ADDRESS';
+  if (note) note.textContent = sol
+    ? 'Only send SOL and Solana (SPL) tokens to this address.'
+    : 'Same address works on Base, Ethereum, Arbitrum and other EVM networks.';
+}
+
+function receiveOnNetworkChange() {
+  const v = document.getElementById('receive-net-select')?.value;
+  _rcvFam = (v === 'sol') ? 'sol' : 'evm';
+  _receiveApplyFamilyText();
+  if (_rcvIsSol()) { _receivePopulateSolGroups(); }
+  else { const groups = loadWalletGroups(); if (groups.length) _receiveEvmDefault(groups); }
+  haptic();
+}
+
+function _receivePopulateSolGroups(selId) {
+  const groupSel = document.getElementById('receive-group-select');
+  if (groupSel) groupSel.innerHTML = '';
+  const gs = SOL.ui.rcvGroups();
+  const cur = SOL.ui.rcvSelected();
+  const target = selId || ((cur && gs.some(g => g.id === cur.groupId)) ? cur.groupId : (gs[0] && gs[0].id));
+  gs.forEach(g => {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = g.name + ' (' + g.count + ')';
+    if (g.id === target) opt.selected = true;
+    groupSel.appendChild(opt);
+  });
+  if (groupSel && target) groupSel.value = target;
+  _receivePopulateSolWallets(target, selId ? null : (cur && cur.address));
+}
+
+function _receivePopulateSolWallets(groupId, targetAddr) {
+  const walletSel = document.getElementById('receive-wallet-select');
+  if (walletSel) walletSel.innerHTML = '';
+  const ws = SOL.ui.rcvWallets(groupId);
+  ws.forEach(w => {
+    const opt = document.createElement('option');
+    opt.value = w.address; // a public address, never a key
+    opt.textContent = w.label + '  ' + w.address.slice(0, 6) + '...' + w.address.slice(-4);
+    walletSel.appendChild(opt);
+  });
+  if (walletSel && ws.length) walletSel.value = (targetAddr && ws.some(w => w.address === targetAddr)) ? targetAddr : ws[0].address;
+  _receiveUpdateQR();
+}
+
+// The wallet the Home pill uses decides the group that opens first (EVM side)
+function _receiveEvmDefault(groups) {
+  // ── FIX: hw-group-pill এর active wallet (hwSelectedKey) use করো ──
+  // hwSelectedKey = home pill এ যেই wallet connect/selected আছে সেটার private key
+  const pillKey = (typeof hwSelectedKey !== 'undefined' && hwSelectedKey) ? hwSelectedKey : null;
+
+  // pillKey থেকে group খোঁজো
+  let targetGroupId = groups[0].id;
+  if (pillKey) {
+    const pillGroup = groups.find(g => g.keys && g.keys.includes(pillKey));
+    if (pillGroup) targetGroupId = pillGroup.id;
+  }
+
+  // pillKey সহ pass করো — _receivePopulateWallets options populate করার পরেই select করবে
+  _receivePopulateGroups(groups, targetGroupId, pillKey);
+}
+
 function openReceiveModal() {
-  if (window.SOL && SOL.home && SOL.home.isActive()) { SOL.home.openReceive(); return; }
   const groups = loadWalletGroups();
   const noWallet = document.getElementById('receive-no-wallet');
   const section  = document.getElementById('receive-wallet-section');
+  const solOk = _rcvSolOk();
+  // The Home pill on Solana opens the Receive modal on Solana
+  const startSol = !!(window.SOL && SOL.home && SOL.home.isActive && SOL.home.isActive());
 
-  if (groups.length === 0) {
+  if (groups.length === 0 && !solOk) {
     if (noWallet) noWallet.style.display = 'block';
     if (section) section.style.display = 'none';
   } else {
     if (noWallet) noWallet.style.display = 'none';
     if (section) section.style.display = 'block';
-
-    // ── FIX: hw-group-pill এর active wallet (hwSelectedKey) use করো ──
-    // hwSelectedKey = home pill এ যেই wallet connect/selected আছে সেটার private key
-    const pillKey = (typeof hwSelectedKey !== 'undefined' && hwSelectedKey) ? hwSelectedKey : null;
-
-    // pillKey থেকে group খোঁজো
-    let targetGroupId = groups[0].id;
-    if (pillKey) {
-      const pillGroup = groups.find(g => g.keys && g.keys.includes(pillKey));
-      if (pillGroup) targetGroupId = pillGroup.id;
-    }
-
-    // pillKey সহ pass করো — _receivePopulateWallets options populate করার পরেই select করবে
-    _receivePopulateGroups(groups, targetGroupId, pillKey);
+    _receiveSetupNetwork(groups.length > 0, solOk, startSol ? 'sol' : 'evm');
+    if (_rcvIsSol()) _receivePopulateSolGroups();
+    else _receiveEvmDefault(groups);
   }
 
   document.getElementById('receive-overlay')?.classList.add('open');
@@ -50,6 +134,7 @@ function openReceiveForGroup(groupId) {
   } else {
     if (noWallet) noWallet.style.display = 'none';
     if (section) section.style.display = 'block';
+    _receiveSetupNetwork(true, _rcvSolOk(), 'evm');
     _receivePopulateGroups(groups, groupId);
   }
 
@@ -106,6 +191,7 @@ function _receivePopulateWallets(groupId, targetKey) {
 
 function receiveOnGroupChange() {
   const groupId = document.getElementById('receive-group-select')?.value;
+  if (_rcvIsSol()) { _receivePopulateSolWallets(groupId); return; }
   // User manually changed group — targetKey নেই, first wallet দেখাবে
   _receivePopulateWallets(groupId);
 }
@@ -119,7 +205,8 @@ function _receiveUpdateQR() {
   const pk = walletSel.value;
   if (!pk) return;
   let addr = '';
-  try { addr = new ethers.Wallet(pk).address; } catch { return; }
+  if (_rcvIsSol()) addr = pk; // the option value is the bare base58 address
+  else { try { addr = new ethers.Wallet(pk).address; } catch { return; } }
 
   (document.getElementById('receive-addr-text') || {}).textContent = addr;
 
@@ -166,7 +253,7 @@ function receiveShareAddress() {
   const addr = document.getElementById('receive-addr-text')?.textContent;
   if (!addr) return;
   if (navigator.share) {
-    navigator.share({ title: 'My EVM Address', text: addr }).catch(() => {});
+    navigator.share({ title: _rcvIsSol() ? 'My Solana Address' : 'My EVM Address', text: addr }).catch(() => {});
   } else {
     receiveCopyAddress();
   }

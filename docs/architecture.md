@@ -52,8 +52,10 @@ Related files sit together in a topic folder; a folder never changes when a scri
 | Exchange | `scripts/features/exchange/{deposit,withdraw}-modal/` | each modal's main file + its parts |
 | Shared | `scripts/shared/{rpc-manager,custom-rpc,currency}/` | RPC manager, custom RPC store + drawer, currency display + USD toggle |
 | Core | `scripts/core/{capacitor-background,console,pwa}/` | background bridge, console capture / no-op, PWA + service-worker bootstrap |
-| Solana | `scripts/features/solana/` | wallets, Home balances, Send, Swap (Jupiter), Bridge (LI.FI), dApp + WalletConnect handlers, ed25519 / base58 / RPC; see [solana.md](solana.md) |
-| | `html-src/partials/solana/`, `styles/features/solana/` | the Solana overlays and their stylesheets (light mode overrides live in `styles/base/light-mode-theme-overrides.css`) |
+| Solana | `scripts/features/solana/` | engines (store, wallets, derive, RPC, tokens, prices, tx, swap, bridge, dApp, WalletConnect, ed25519 / base58) and the Solana side of Home, the wallet screens and the in-app browser; see [solana.md](solana.md) |
+| | `features/{wallet/app-main,swap,bridge,transfer/transfer-hub}/*-solana*.js` | the Solana branch of each existing screen (`SendSol`, `TmSol`, `SwapSol`, `BridgeSol`, `ThSol`), next to the EVM files it extends |
+| | `scripts/shared/chain-families.js`, `scripts/shared/chain-pickers.js` | family registry and the chain-list helpers every picker reads (`getPickerChains()`, `getChainInfo()`) |
+| | `html-src/partials/solana/`, `styles/features/solana/` | the shared Solana confirm sheet and the few Solana styles (light mode overrides live in `styles/base/light-mode-theme-overrides.css`); there are no Solana-only pages |
 | | `frontend/dapp/sol-provider.js` | Wallet Standard / `window.solana` provider injected by `InAppBrowserActivity` |
 
 When you add a file, put it in the folder for its topic; create a new topic folder when three or more files belong
@@ -122,3 +124,6 @@ twice, there are no unreferenced files, and every non-vendor JS file passes `nod
 ## Adding chains
 
 See [adding-a-chain.md](adding-a-chain.md) for the wallet-model rules (phrase import covers every chain family, key import picks the family), the verified per-file checklist for a new EVM chain, and the plug-in approach for non-EVM families such as Solana ([solana-integration-report.md](solana-integration-report.md)).
+A non-EVM family is never added to `getAllChains()`; it shows up in every user-facing chain list through
+`getPickerChains()` and in id lookups through `getChainInfo()`, and the existing screens take one early
+`ChainFamilies.isFamilyChain(id)` branch into the family's adapter ([solana-chain-sites.md](solana-chain-sites.md)).

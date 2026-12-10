@@ -1,20 +1,7 @@
 /* Solana Home (P2): selected-wallet row, empty state, note, wallet picker rows. Theme variables only. */
-.sol-home-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border-radius: 14px; background: var(--bg-raised); border: 1px solid var(--border-subtle); cursor: pointer; }
-.sol-hh-ic { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; background: rgba(153, 69, 255, 0.18); color: #c4a1ff; flex-shrink: 0; }
-.sol-hh-mid { flex: 1; min-width: 0; }
-.sol-hh-name { font-size: 13px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sol-hh-addr { font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); }
-.sol-hh-chev { font-size: 20px; color: var(--text-secondary); flex-shrink: 0; }
 .sol-home-note { margin: 10px 4px 0; font-size: 11px; line-height: 1.45; text-align: center; color: var(--text-muted); }
 .sol-home-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 40px 20px; }
 .sol-he-ic { font-size: 34px; color: #c4a1ff; line-height: 1; }
 .sol-he-t { font-size: 13px; font-weight: 700; color: var(--text-secondary); }
 .sol-he-s { font-size: 11px; line-height: 1.6; color: var(--text-muted); max-width: 280px; }
 .sol-home-empty .sol-act { flex: 0 0 auto; margin-top: 6px; padding: 10px 22px; }
-.sol-wp-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
-.sol-wp-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--bg-glass); border: 1px solid transparent; cursor: pointer; }
-.sol-wp-row.on { border-color: rgba(153, 69, 255, 0.5); background: rgba(153, 69, 255, 0.1); }
-.sol-wp-txt { flex: 1; min-width: 0; }
-.sol-wp-name { font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sol-wp-addr { font-size: 11px; font-family: var(--font-mono); color: var(--text-secondary); }
-.sol-wp-ck { font-size: 19px; color: #c4a1ff; flex-shrink: 0; }

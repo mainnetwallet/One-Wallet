@@ -5,7 +5,7 @@ function buildSendChainList(preChainId) {
   if (!row) return;
   row.innerHTML = '';
 
-  const chains = getAllChains().filter(c => c.chainId !== null);
+  const chains = getPickerChains().filter(c => c.chainId !== null);
   chains.forEach(chain => {
     const chip = document.createElement('div');
     chip.className = 'send-chain-chip' + (chain.chainId === sendSelectedChainId ? ' selected' : '');
@@ -25,6 +25,8 @@ function buildSendChainList(preChainId) {
 }
 
 function selectSendChain(chainId) {
+  if (window.SendSol && SendSol.isSol(chainId)) { SendSol.enter(); haptic(); return; }
+  if (window.SendSol) SendSol.leave(); // puts the EVM wallet box back before the EVM path runs
   sendSelectedChainId = chainId;
   try { localStorage.setItem('one_send_chain_id', String(chainId)); } catch(e) {}
   // Update chip styles
@@ -66,6 +68,7 @@ function selectSendChain(chainId) {
 }
 
 function buildSendTokenList() {
+  if (window.SendSol && SendSol.on()) return SendSol.refresh();
   const row = document.getElementById('send-token-row');
   if (row) row.innerHTML = '';
 
@@ -206,6 +209,7 @@ function selectSendTokenDynamic(tokenId, el) {
 }
 
 function updateSendBalDisplayDynamic() {
+  if (window.SendSol && SendSol.on()) return SendSol.refresh();
   const tok = sendSelectedToken;
   const nativeTok = loadSavedTokens().find(t => (t.chainId || 8453) === sendSelectedChainId && t.isNative);
   const nativeId  = nativeTok ? nativeTok.id : 'eth';
@@ -223,6 +227,7 @@ function updateSendBalDisplayDynamic() {
 }
 
 async function fetchSendBalancesDynamic(addr, pkForCache, forceRpc) {
+  if (window.SendSol && SendSol.on()) return;
   // ── Use home screen _balanceCache instead of making new RPC calls ──
   // Cache key uses last 8 chars of PRIVATE KEY (same as home screen), not address
   const rawPk = pkForCache || (typeof _sendFromSelectedPk !== 'undefined' && _sendFromSelectedPk) || (document.getElementById('send-pk')?.value?.trim() || '');
@@ -336,7 +341,8 @@ async function fetchSendBalancesDynamic(addr, pkForCache, forceRpc) {
 }
 
 function openSendModal(preTokenId, preChainId, preFromPk) {
-  if (window.SOL && SOL.home && SOL.home.isActive()) { try { if (SOL.send) SOL.send.open(); } catch (_) {} return; }
+  if (window.SendSol && SendSol.takesOver(preChainId)) { SendSol.openModal(preTokenId); return; }
+  if (window.SendSol) SendSol.leave();
   // Set chain before building lists
   if (preChainId) {
     sendSelectedChainId = preChainId;

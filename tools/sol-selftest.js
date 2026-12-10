@@ -17,7 +17,7 @@ global.localStorage = {
 const load = f => vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 for (const f of [
   'vendor/ethers.umd.min.js', 'vendor/solana-web3.iife.min.js', 'scripts/features/wallet/app-main/one-crypto.js',
-  'scripts/shared/chain-families.js',
+  'scripts/shared/chain-families.js', 'scripts/shared/chain-pickers.js',
   'scripts/features/solana/sol-core.js', 'scripts/features/solana/sol-base58.js', 'scripts/features/solana/sol-derive.js',
   'scripts/features/solana/sol-rpc.js', 'scripts/features/solana/sol-store.js', 'scripts/features/solana/sol-wallets.js', 'scripts/features/solana/sol-family.js',
 ]) load(f);
@@ -32,6 +32,7 @@ const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon 
 const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return a; };
 
 (async () => {
+  const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
   // ══ constants, feature flag, units ══
   assert.strictEqual(SOL.CHAIN_ID, 1151111081099710);
   assert.ok(Number.isSafeInteger(SOL.CHAIN_ID));
@@ -162,6 +163,45 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     load('scripts/features/solana/sol-family.js');
     assert.strictEqual(called, 0, 'flag off must not register'); assert.strictEqual(SOL.family, undefined);
     delete backing.one_solana_enabled; window.ChainFamilies = saved; SOL.family = CF.get('svm'); }
+  // ══ P1 picker list: getPickerChains() / getChainInfo() / isFamilyChain() / familyOf() ══
+  { const evmList = [
+      { id: 'all', chainId: null, name: 'All Networks', builtIn: true, rpcs: [] },
+      { id: 'base', chainId: 8453, name: 'Base', nativeSym: 'ETH', builtIn: true, rpcs: ['https://mainnet.base.org'] },
+      { id: 'eth', chainId: 1, name: 'Ethereum', nativeSym: 'ETH', builtIn: true, rpcs: [] },
+      { id: 'custom-1', chainId: 31337, name: 'My Chain', nativeSym: 'ETH', rpcs: ['http://x'] }];
+    const snapshot = JSON.stringify(evmList);
+    global.getAllChains = () => evmList.slice();
+    const picker = getPickerChains();
+    // Solana is listed once, after the built-in EVM chains and before custom chains, in the shape pickers already read
+    eq(picker.map(c => c.chainId), [null, 8453, 1, SOL.CHAIN_ID, 31337]);
+    const solRow = picker.find(c => c.chainId === SOL.CHAIN_ID);
+    for (const k of ['id', 'chainId', 'name', 'nativeSym', 'emoji', 'color', 'logoURI', 'rpcs', 'builtIn', 'explorerTx', 'explorerAddr']) assert.ok(k in solRow, 'picker row has ' + k);
+    eq([solRow.name, solRow.nativeSym, solRow.family, solRow.builtIn, solRow.rpcs], ['Solana', 'SOL', 'svm', true, []]);
+    assert.ok(/^https:\/\/solscan\.io\//.test(solRow.explorerTx) && /^https:\/\/solscan\.io\//.test(solRow.explorerAddr));
+    // getAllChains() stays EVM-only and is never mutated
+    assert.strictEqual(JSON.stringify(evmList), snapshot); assert.ok(!getAllChains().some(c => c.chainId === SOL.CHAIN_ID));
+    picker.length = 0; assert.strictEqual(evmList.length, 4, 'the picker list is a new array, not the EVM list itself');
+    // lookups
+    eq(getChainInfo(8453).name, 'Base'); eq(getChainInfo(31337).name, 'My Chain'); eq(getChainInfo(null).name, 'All Networks');
+    eq(getChainInfo(SOL.CHAIN_ID).name, 'Solana'); eq(getChainInfo('1151111081099710').nativeSym, 'SOL');
+    assert.strictEqual(getChainInfo(999999), null); assert.strictEqual(getChainInfo(undefined), null);
+    assert.strictEqual(getChainInfo('8453'), null, 'EVM lookup stays strict (same as the old getAllChains().find)');
+    // branch helpers: true for Solana only, never for EVM ids / null / junk
+    assert.ok(isFamilyChain(SOL.CHAIN_ID) && isFamilyChain('1151111081099710') && CF.isFamilyChain(SOL.CHAIN_ID));
+    for (const id of [1, 8453, 137, 42161, 31337, null, undefined, '', 0, NaN, 'abc']) assert.ok(!isFamilyChain(id) && !CF.isFamilyChain(id), 'not a family chain: ' + id);
+    eq(familyOf(SOL.CHAIN_ID), 'svm'); eq(familyOf(8453), 'evm'); eq(CF.familyOf(1), 'evm');
+    for (const id of [null, undefined, '', 0, NaN, 'abc']) assert.strictEqual(familyOf(id), null, 'familyOf ' + id);
+    // flag off: nothing registered, so the picker list is exactly the EVM list and no helper claims a Solana id
+    { const savedCF = window.ChainFamilies; const savedFam = SOL.family;
+      delete window.ChainFamilies; backing.one_solana_enabled = '0'; load('scripts/shared/chain-families.js'); load('scripts/features/solana/sol-family.js');
+      eq(window.ChainFamilies.list().length, 0, 'flag off registers nothing');
+      eq(getPickerChains().map(c => c.chainId), [null, 8453, 1, 31337]); assert.strictEqual(getChainInfo(SOL.CHAIN_ID), null);
+      assert.ok(!isFamilyChain(SOL.CHAIN_ID)); eq(familyOf(SOL.CHAIN_ID), 'evm', 'unregistered id is just an unknown numeric id');
+      delete backing.one_solana_enabled; window.ChainFamilies = savedCF; SOL.family = savedFam; }
+    // no getAllChains at all (early boot): still safe
+    delete global.getAllChains; eq(getPickerChains().map(c => c.chainId), [SOL.CHAIN_ID]); assert.strictEqual(getChainInfo(1), null);
+  }
+
   CF.register(fake({ id: 'test', isAddress: s => s === 'zzz' }));
   eq(CF.list().map(f => f.id), ['svm', 'test']); eq(CF.classifyAddress('zzz'), 'test'); assert.ok(CF.isFamilyChainId(4242424242));
 
@@ -471,10 +511,12 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     const store = {}, toasts = [], copied = []; let qrOpts = null;
     const els = new Proxy(store, { get: (t, k) => t[k] || mk(k) });
     const cl = () => ({ _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, f) { (f === undefined ? !this._s.has(c) : f) ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } });
-    const mk = id => (store[id] = store[id] || { id, value: '', textContent: '', _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this.children.length = 0; }, style: {}, dataset: {}, children: [], placeholder: '', maxLength: 0, className: '', classList: cl(),
-      appendChild(c) { this.children.push(c); }, addEventListener(ev, fn) { this._h = fn; }, focus() {}, select() {}, setAttribute() {}, getAttribute() { return null; } });
-    global.document = { getElementById: mk, readyState: 'complete', addEventListener() {}, createElement: () => mk('el' + Math.random()) };
+    const mk = id => (store[id] = store[id] || { id, value: '', textContent: '', _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this.children.length = 0; if (/select/.test(this.id)) this.value = ''; }, style: {}, dataset: {}, children: [], placeholder: '', maxLength: 0, className: '', classList: cl(),
+      appendChild(c) { this.children.push(c); if (/select/.test(this.id) && this.value === '' && c.value) this.value = c.value; /* like a <select>: the first option is selected */ }, addEventListener(ev, fn) { this._h = fn; }, focus() {}, select() {}, setAttribute(k, v) { (this._attrs = this._attrs || {})[k] = v; }, getAttribute(k) { return (this._attrs || {})[k] || null; },
+      querySelector(sel) { this._q = this._q || {}; return this._q[sel] = this._q[sel] || mk(this.id + '|' + sel); } });
+    global.document = { getElementById: mk, readyState: 'complete', addEventListener() {}, createElement: () => mk('el' + Math.random()), querySelector: () => null };
     global.showToast = (m) => { toasts.push(String(m)); }; global.haptic = () => {};
+    global.loadWalletGroups = () => JSON.parse(backing.one_wallet_groups || '[]'); // the EVM store the lists read
     Object.defineProperty(global, 'navigator', { value: { clipboard: { writeText: t => { copied.push(t); return Promise.resolve(); } } }, configurable: true, writable: true });
     global.QRCode = function (el, o) { qrOpts = o; }; global.QRCode.CorrectLevel = { M: 1 };
     load('scripts/features/solana/sol-wallets-ui.js');
@@ -539,47 +581,122 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.strictEqual(U.createdLinkedSave('UI Created 3', [PHRASE, 'not a phrase'], () => 'x', () => {}), false); assert.ok(/skipped/i.test(last()));
       eq(S.getGroups().length, n); }
 
-    // lists: chip on linked EVM groups, stats, Solana-only section (names escaped)
+    // lists: chip on linked EVM groups; Solana-only groups join the EXISTING "Your groups" list and Manage modal (names escaped)
     assert.ok(/\+ SOL/.test(U.groupBadge('wg-ui-1'))); eq(U.groupBadge('wg-none'), ''); backing.one_solana_enabled = '0'; eq(U.groupBadge('wg-ui-1'), ''); delete backing.one_solana_enabled;
     els['wg-key-textarea'].value = SOL.b58.encode(solanaWeb3.Keypair.generate().secretKey); await U.saveKeys('<img src=x onerror=alert(1)>');
-    U.refresh();
-    { const c = S.counts(); eq(els['sol-stat-groups'].textContent, String(c.groups)); eq(els['sol-stat-wallets'].textContent, String(c.wallets)); eq(els['sol-wg-stats'].style.display, 'grid');
-      const only = els['sol-wg-list'].children; eq(only.length, W.unionGroups().filter(u => !u.evmId).length); eq(els['sol-wg-section'].style.display, 'flex');
-      const html = only.map(r => r.innerHTML).join(''); assert.ok(!html.includes('<img'), 'group name escaped'); assert.ok(html.includes('&lt;img')); }
+    { const sols = W.unionGroups().filter(u => !u.evmId && u.solId);
+      eq(U.extraCounts(), { groups: sols.length, wallets: sols.reduce((n, u) => n + u.solCount, 0) });
+      const list = mk('t-wg-list'); list.children.length = 0; U.appendGroupCards(list, 3); eq(list.children.length, sols.length);
+      const html = list.children.map(c => c._html).join(''); assert.ok(!html.includes('<img') && html.includes('&lt;img'), 'group name escaped'); assert.ok(html.includes('sol-chip') && html.includes('wg-gname'));
+      assert.ok(list.children.every(c => !c.dataset.gid), 'no data-gid: the EVM drag-reorder ignores these cards'); eq(list.children[0].className, 'wg-card');
+      const ml = mk('t-mgr'); ml.children.length = 0; U.appendManagerItems(ml); eq(ml.children.length, sols.length);
+      assert.ok(ml.children.map(c => c._html).join('').indexOf('<img') < 0, 'manager item: name goes through textContent');
+      backing.one_solana_enabled = '0'; eq(U.extraCounts(), { groups: 0, wallets: 0 }); const l2 = mk('t-wg-list2'); l2.children.length = 0; U.appendGroupCards(l2); eq(l2.children.length, 0); assert.ok(!U.isSolOnlyGroup(sols[0].solId)); delete backing.one_solana_enabled; }
 
-    // detail screen: addresses shown, never secrets; labels escaped; linked groups cannot be renamed / deleted here
-    { const sg = S.getGroups().find(x => x.name === 'UI Keys'); U.openDetail(sg.id);
-      eq(els['sol-wgd-title'].textContent, 'UI Keys'); eq(els['sol-wgd-list'].children.length, 2); assert.ok(els['sol-wgd-overlay'].classList.contains('open'));
+    // detail: the existing #wgd-overlay shows Solana wallets as more rows; a Solana-only group opens in the same overlay; secrets never on screen
+    { const sg = S.getGroups().find(x => x.name === 'UI Keys'), lg = S.findByLinked('wg-ui-1');
+      assert.ok(U.isSolOnlyGroup(sg.id) && !U.isSolOnlyGroup(lg.id) && !U.isSolOnlyGroup('nope') && !U.isSolOnlyGroup(''), 'linked groups are not Solana-only');
       await S.setLabel(sg.id, 0, '<script>x</script>'); await new Promise(r => setTimeout(r, 10));
-      const html = els['sol-wgd-list'].children.map(r => r.innerHTML).join('');
-      assert.ok(html.includes(kpA.publicKey.toBase58()) && !html.includes(secA) && !html.includes(secB) && !html.includes('<script>') && html.includes('&lt;script&gt;'));
-      assert.ok(!/Recovery phrase/.test(html), 'key-imported wallets have no phrase button'); eq(els['sol-wgd-rename'].style.display, 'flex');
-      U.openDetail(S.findByLinked('wg-ui-1').id); eq(els['sol-wgd-rename'].style.display, 'none'); eq(els['sol-wgd-delete'].style.display, 'none'); eq(els['sol-wgd-note'].style.display, 'block');
-      assert.ok(els['sol-wgd-list'].children.map(r => r.innerHTML).join('').includes('Recovery phrase'));
-      const n = S.getGroups().length; await U.deleteGroup(); eq(S.getGroups().length, n, 'linked group: delete refused here'); }
+      const ov = els['wgd-overlay']; U.openSolOnlyDetail(sg.id);
+      eq(els['wgd-title'].textContent, 'UI Keys'); eq(els['wgd-subtitle'].textContent, 'SOLANA WALLET GROUP'); eq(els['wgd-count-pill'].textContent, '2 WALLETS');
+      eq(els['wgd-wallet-list'].children.length, 2); assert.ok(ov.classList.contains('open')); eq(ov.style.display, 'flex'); eq(ov.dataset.solGroupId, sg.id); eq(ov.dataset.groupId, ''); eq(els['wgd-copy-phrase-btn'].style.display, 'none', 'key imports have no phrase');
+      const r0 = els['wgd-wallet-list'].children[0];
+      eq(r0.querySelector('.wgd-name').textContent, '<script>x</script>', 'label via textContent'); assert.ok(!r0._html.includes('<script>'));
+      assert.ok(r0.querySelector('.wgd-addr').textContent.startsWith(kpA.publicKey.toBase58().slice(0, 5)));
+      const all = els['wgd-wallet-list'].children.map(r => r._html + r.querySelector('.wgd-addr').textContent).join('');
+      assert.ok(!all.includes(secA) && !all.includes(secB) && /hidden/.test(all), 'the secret key is never shown, not even a prefix');
+      // linked group: rows appended below the EVM rows, numbering continues
+      const lst = mk('t-lk'); lst.children.length = 0; U.onEvmDetailOpened('wg-ui-1'); eq(ov.dataset.solGroupId, lg.id);
+      U.appendLinkedRows(lst, 'wg-ui-1', ov, 2); eq(lst.children.length, lg.count); assert.ok(/>3</.test(lst.children[0]._html), 'numbering continues after the EVM wallets'); eq(ov.dataset.solGroupId, lg.id);
+      const l3 = mk('t-lk3'); l3.children.length = 0; U.appendLinkedRows(l3, 'wg-none', ov, 0); eq(l3.children.length, 0, 'no Solana side: nothing added');
+      backing.one_solana_enabled = '0'; U.appendLinkedRows(l3, 'wg-ui-1', ov, 0); eq(l3.children.length, 0, 'flag off: nothing added'); U.onEvmDetailOpened('wg-ui-1'); eq(ov.dataset.solGroupId, '', 'flag off: no Solana group id'); delete backing.one_solana_enabled;
+      // copy-all helpers
+      eq(U.addressList(sg.id), sg.wallets.map(w => w.address)); eq(U.secretsText(sg.id), secA + '\n' + secB); eq(U.phrasesText(sg.id), ''); eq(U.phrasesText(lg.id), PHRASE + '\n' + P2, 'unique phrases of a linked group');
+      S.clearCache(); eq(U.secretsText(sg.id), null, 'locked: nothing'); eq(U.phrasesText(lg.id), null); await S.loadAsync(); }
 
-    // rename / delete of a Solana-only group go through the in-page sheet
-    { const sg = S.getGroups().find(x => x.name === 'UI Keys'); U.openDetail(sg.id);
-      let p = U.renameGroup(); els['sol-sheet-input'].value = 'Renamed Keys'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys'); eq(els['sol-wgd-title'].textContent, 'Renamed Keys');
-      p = U.renameGroup(); els['sol-sheet-input'].value = 'UI Phrase'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'name already used by a linked Solana group: refused'); assert.ok(/already exists/.test(last()));
-      p = U.renameGroup(); els['sol-sheet-input'].value = 'ui legacy'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'clash is case-insensitive'); assert.ok(/already exists/.test(last()));
-      p = U.renameGroup(); U.sheetCancel(); await p;
-      let q = U.deleteGroup(); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); U.sheetCancel(); await q; assert.ok(S.getGroup(sg.id), 'cancel keeps the group');
-      q = U.deleteGroup(); U.sheetOk(); await q; eq(S.getGroup(sg.id), null); assert.ok(!els['sol-wgd-overlay'].classList.contains('open')); }
+    // the existing copy-all buttons (wg-detail-ui.js) take the Solana side along; Solana-only phrase button; locked = refused
+    { load('scripts/features/wallet/app-main/wg-detail-ui.js');
+      const lg = S.findByLinked('wg-ui-1'), sg = S.getGroups().find(x => x.name === 'UI Keys'), ov = els['wgd-overlay'];
+      ov._wallets = [{ addr: '0xAAA', pk: '0xPK1' }]; ov._mnemonics = [PHRASE]; ov.dataset.groupId = 'wg-ui-1'; ov.dataset.solGroupId = lg.id; copied.length = 0;
+      wgdCopyAllAddresses(); eq(copied[0], ['0xAAA'].concat(lg.wallets.map(w => w.address)).join('\n'));
+      wgdCopyAllKeys(); eq(copied[1], ['0xPK1'].concat(lg.wallets.map(w => S.revealSecret(w.address))).join('\n'));
+      wgdCopyAllPhrases(); eq(copied[2], PHRASE, 'a linked group keeps copying its EVM phrases only (same phrases)');
+      ov.dataset.solGroupId = ''; wgdCopyAllKeys(); eq(copied[3], '0xPK1', 'EVM-only group: unchanged');
+      ov._wallets = []; ov._mnemonics = []; ov.dataset.groupId = ''; ov.dataset.solGroupId = sg.id;
+      wgdCopyAllKeys(); eq(copied[4], secA + '\n' + secB); wgdCopyAllAddresses(); eq(copied[5], sg.wallets.map(w => w.address).join('\n'));
+      ov.dataset.solGroupId = lg.id; wgdCopyAllPhrases(); eq(copied[6], PHRASE + '\n' + P2);
+      S.clearCache(); wgdCopyAllKeys(); eq(copied.length, 7, 'locked: no key copied'); assert.ok(/Unlock the app/.test(last())); wgdCopyAllPhrases(); eq(copied.length, 7); await S.loadAsync();
+      await new Promise(r => setTimeout(r, 5)); }
 
-    // export: confirm first, clipboard only, never on screen, nothing while locked
-    { const lg = S.findByLinked('wg-ui-1'); U.openDetail(lg.id);
-      const row = els['sol-wgd-list'].children[0], addr = lg.wallets[0].address, click = a => row._h({ target: { closest: () => ({ getAttribute: () => a }) }, stopPropagation() {} });
+    // rename / delete of a Solana-only group go through the in-page sheet (called from the existing Manage modal); linked groups refuse
+    { const sg = S.getGroups().find(x => x.name === 'UI Keys'), lg = S.findByLinked('wg-ui-1'), ov = els['wgd-overlay'];
+      let p = U.renameGroup(sg.id); els['sol-sheet-input'].value = 'Renamed Keys'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys');
+      p = U.renameGroup(sg.id); els['sol-sheet-input'].value = 'UI Phrase'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'name already used by a linked Solana group: refused'); assert.ok(/already exists/.test(last()));
+      p = U.renameGroup(sg.id); els['sol-sheet-input'].value = 'ui legacy'; U.sheetOk(); await p; eq(S.getGroup(sg.id).name, 'Renamed Keys', 'clash is case-insensitive'); assert.ok(/already exists/.test(last()));
+      p = U.renameGroup(sg.id); U.sheetCancel(); await p;
+      await U.renameGroup(lg.id); await U.deleteGroup(lg.id); assert.ok(S.getGroup(lg.id), 'linked group: renamed / deleted with its EVM group, not here');
+      let q = U.deleteGroup(sg.id); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); U.sheetCancel(); await q; assert.ok(S.getGroup(sg.id), 'cancel keeps the group');
+      U.openSolOnlyDetail(sg.id); assert.ok(ov.classList.contains('open'));
+      q = U.deleteGroup(sg.id); U.sheetOk(); await q; eq(S.getGroup(sg.id), null); assert.ok(!ov.classList.contains('open'), 'the detail overlay closes with its group'); }
+
+    // per-wallet actions on a row: rename, copy address, Solscan, secret key (confirm first, clipboard only, nothing while locked)
+    { const lg = S.findByLinked('wg-ui-1'), lst = mk('t-rows'); lst.children.length = 0; U.appendLinkedRows(lst, 'wg-ui-1', els['wgd-overlay'], 0);
+      const row = lst.children[0], addr = lg.wallets[0].address, q = sel => row.querySelector(sel), fire = sel => q(sel)._h({ stopPropagation() {} }), opened = [];
+      global.open = u => opened.push(u); copied.length = 0;
+      fire('.wgd-scan'); eq(opened, [SOL.CHAIN.explorerAddr + addr]);
+      fire('.wgd-copy-addr'); await new Promise(r => setTimeout(r, 10)); eq(copied, [addr]); assert.ok(/Address copied/.test(last()));
+      let p = (fire('.wgd-rename'), null); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); els['sol-sheet-input'].value = 'Trading'; U.sheetOk(); await new Promise(r => setTimeout(r, 10));
+      eq(S.getGroup(lg.id).wallets[0].label, 'Trading'); eq(q('.wgd-name').textContent, 'Trading', 'the row shows the new name'); assert.ok(/Wallet renamed/.test(last()));
+      fire('.wgd-rename'); els['sol-sheet-input'].value = ''; U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(q('.wgd-name').textContent, 'WALLET #1', 'empty = default name');
       copied.length = 0;
-      click('key'); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); assert.ok(!els['sol-sheet-text'].textContent.includes(S.revealSecret(addr))); U.sheetCancel(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 0, 'cancel copies nothing');
-      click('key'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied, [S.revealSecret(addr)]); assert.ok(/Secret key copied/.test(last()));
-      click('phrase'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied[1], PHRASE); assert.ok(/Recovery phrase copied/.test(last()));
-      click('copy'); await new Promise(r => setTimeout(r, 10)); eq(copied[2], addr);
-      click('qr'); eq(qrOpts.text, addr, 'QR holds the bare address'); eq(els['sol-rcv-addr'].textContent, addr); assert.ok(els['sol-receive-overlay'].classList.contains('open'));
-      U.copyReceive(); await new Promise(r => setTimeout(r, 10)); eq(copied[3], addr); U.closeReceive(); assert.ok(!els['sol-receive-overlay'].classList.contains('open'));
-      S.clearCache(); click('key'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 4, 'locked: nothing copied'); assert.ok(/Unlock/.test(last()));
+      fire('.wgd-copy-pk'); assert.ok(els['sol-sheet-overlay'].classList.contains('open')); assert.ok(!els['sol-sheet-text'].textContent.includes(S.revealSecret(addr))); U.sheetCancel(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 0, 'cancel copies nothing');
+      fire('.wgd-copy-pk'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied, [S.revealSecret(addr)]); assert.ok(/Secret key copied/.test(last()));
+      S.clearCache(); fire('.wgd-copy-pk'); U.sheetOk(); await new Promise(r => setTimeout(r, 10)); eq(copied.length, 1, 'locked: nothing copied'); assert.ok(/Unlock/.test(last()));
+      await S.loadAsync();
+
+      // existing Receive modal (receive-modal.js): a Network selector (EVM networks | Solana), QR of the bare address
+      load('scripts/features/wallet/app-main/receive-modal.js');
+      const evmKey = '0x' + '11'.repeat(32), evmAddr = new ethers.Wallet(evmKey).address;
+      backing.one_wallet_groups = JSON.stringify([{ id: 'wg-ui-1', name: 'UI Phrase', keys: [evmKey] }]);
+      const net = els['receive-net-select'], opts = () => net.children.map(o => o.textContent);
+      openReceiveModal();
+      eq(els['receive-net-wrap'].style.display, '', 'EVM + Solana wallets: the selector shows'); eq(opts(), ['EVM networks', 'Solana']); eq(net.value, 'evm');
+      eq(els['receive-addr-text'].textContent, evmAddr); eq(qrOpts.text, evmAddr); eq(els['receive-addr-label'].textContent, 'EVM ADDRESS'); assert.ok(/Base, Ethereum/.test(els['receive-note'].textContent));
+      assert.ok(els['receive-overlay'].classList.contains('open')); eq(els['receive-no-wallet'].style.display, 'none');
+      net.value = 'sol'; receiveOnNetworkChange();
+      { const cur = S.getSelected(), gs = S.getGroups().filter(g => g.count > 0);
+        eq(els['receive-group-select'].children.length, gs.length); eq(els['receive-group-select'].value, cur.groupId, 'opens on the selected Solana wallet'); eq(els['receive-wallet-select'].value, cur.address);
+        eq(els['receive-addr-text'].textContent, cur.address); eq(qrOpts.text, cur.address, 'QR holds the bare address'); eq(els['receive-addr-label'].textContent, 'SOLANA ADDRESS'); assert.ok(/SPL/.test(els['receive-note'].textContent));
+        const g2 = gs.find(g => g.id !== cur.groupId); els['receive-group-select'].value = g2.id; receiveOnGroupChange(); eq(els['receive-wallet-select'].value, S.getGroup(g2.id).wallets[0].address); eq(els['receive-addr-text'].textContent, S.getGroup(g2.id).wallets[0].address);
+        const w2 = S.getGroup(lg.id).wallets[1].address; els['receive-group-select'].value = lg.id; receiveOnGroupChange(); els['receive-wallet-select'].value = w2; receiveOnWalletChange(); eq(qrOpts.text, w2);
+        copied.length = 0; receiveCopyAddress(); await new Promise(r => setTimeout(r, 10)); eq(copied, [w2], 'Copy takes the shown Solana address'); }
+      net.value = 'evm'; receiveOnNetworkChange(); eq(els['receive-addr-text'].textContent, evmAddr); eq(els['receive-addr-label'].textContent, 'EVM ADDRESS');
+      SOL.home = { isActive: () => true }; openReceiveModal(); eq(net.value, 'sol', 'Home pill on Solana: the Receive modal opens on Solana'); eq(els['receive-addr-text'].textContent, S.getSelected().address); delete SOL.home;
+      openReceiveForGroup('wg-ui-1'); eq(net.value, 'evm'); eq(els['receive-addr-text'].textContent, evmAddr); await new Promise(r => setTimeout(r, 260)); // its delayed open runs while the DOM mock still exists
+      backing.one_wallet_groups = '[]'; openReceiveModal(); eq(els['receive-net-wrap'].style.display, 'none', 'Solana wallets only: no selector'); eq(net.value, 'sol'); eq(els['receive-no-wallet'].style.display, 'none'); eq(els['receive-addr-text'].textContent, S.getSelected().address);
+      backing.one_wallet_groups = JSON.stringify([{ id: 'wg-ui-1', name: 'UI Phrase', keys: [evmKey] }]); backing.one_solana_enabled = '0';
+      openReceiveModal(); eq(els['receive-net-wrap'].style.display, 'none', 'flag off: EVM only, as before'); eq(els['receive-addr-text'].textContent, evmAddr); eq(els['receive-addr-label'].textContent, 'EVM ADDRESS');
+      backing.one_wallet_groups = '[]'; openReceiveModal(); eq(els['receive-no-wallet'].style.display, 'block'); eq(els['receive-wallet-section'].style.display, 'none'); delete backing.one_solana_enabled;
+      backing.one_wallet_groups = JSON.stringify([{ id: 'wg-ui-1', name: 'UI Phrase', keys: [evmKey] }]);
+
+      // existing address lists: Copy all (Settings + Connected wallets) and the Wallet Addresses modal take linked Solana wallets along
+      { load('scripts/features/wallet/app-main/copy-all-addresses.js');
+        global._cwExpandedGroupId = null; global.selectedGroupIds = ['wg-ui-1']; global._cwGetSelectedKeys = () => new Set(); global.settingsKeys = [evmKey];
+        const solAddrs = lg.wallets.map(w => w.address); copied.length = 0;
+        eq(U.addressesForGroups(['wg-ui-1']).map(x => x.address), solAddrs); eq(U.addressesForGroups(['wg-none']), []); eq(U.addressesForGroups(['wg-ui-1', 'wg-ui-1']).length, solAddrs.length, 'no duplicates');
+        cwCopyAll(); eq(copied[0], [evmAddr].concat(solAddrs).join('\n'), 'Connected wallets: Copy all = EVM + Solana of the selected group');
+        global._cwGetSelectedKeys = () => new Set([0]); cwCopyAll(); eq(copied[1], evmAddr, 'a per-key (EVM) selection keeps EVM only');
+        copyAllAddresses(); eq(copied[2], [evmAddr].concat(solAddrs).join('\n'), 'Settings: Copy all addresses');
+        backing.one_solana_enabled = '0'; cwCopyAll(); eq(copied[3], evmAddr, 'flag off: EVM only'); copyAllAddresses(); eq(copied[4], evmAddr); delete backing.one_solana_enabled;
+        const box = mk('t-addr-box'); box.children.length = 0; U.appendAddrItems(box, U.addressesForGroups(['wg-ui-1']), 1); eq(box.children.length, solAddrs.length);
+        eq(box.children[0].getAttribute('data-copy-addr'), solAddrs[0]); assert.ok(!box.children[0]._html.includes(solAddrs[0]), 'address goes through textContent'); assert.ok(/>2</.test(box.children[0]._html), 'numbering continues after the EVM rows');
+        copied.length = 0; box.children[0]._h(); await new Promise(r => setTimeout(r, 10)); eq(copied, [solAddrs[0]]);
+        for (const k of ['_cwExpandedGroupId', 'selectedGroupIds', '_cwGetSelectedKeys', 'settingsKeys']) delete global[k];
+        const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), A = 'scripts/features/wallet/app-main/';
+        assert.ok(rd(A + 'addr-list-modal-and-cw-key-selection.js').includes('SOL.ui.addressesForGroups') && rd(A + 'addr-list-modal-and-cw-key-selection.js').includes('SOL.ui.appendAddrItems'), 'address list modal hooks');
+        const rm = rd(A + 'receive-modal.js'); assert.ok(rm.includes('SOL.ui.rcvGroups') && !/SOL\.home\.openReceive/.test(rm), 'receive modal: Solana through the selector, no separate Solana Receive'); }
       // no toast, DOM text or markup ever carried a secret or a phrase
-      const all = toasts.join('\n') + Object.values(els).map(e => e.textContent + e.innerHTML + e.value + e.placeholder).join('\n');
+      const all = toasts.join('\n') + Object.values(els).map(e => e.textContent + e._html + e.value + e.placeholder).join('\n');
       assert.ok(!all.includes(secA) && !all.includes(secB) && !all.includes(PHRASE) && !all.includes(P2), 'no secret reached the DOM or a toast');
       await S.loadAsync(); }
 
@@ -588,11 +705,16 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       const ed = rd(A + 'wallet-group-mnemonics-and-key-editing-part1.js');
       for (const s of ['SOL.ui.onImportOpen', 'SOL.ui.renderKeyPreview', 'SOL.ui.keyCount', 'SOL.ui.saveKeys', 'SOL.ui.phraseLinkedSave', 'SOL.ui.createdLinkedSave']) assert.ok(ed.includes(s), 'hook ' + s);
       assert.ok(/return newGroup\.id;/.test(ed), '_doSaveWalletGroup returns the group id');
-      assert.ok(rd(A + 'wg-drag-reorder-and-list.js').includes('SOL.ui.groupBadge') && rd(A + 'wg-drag-reorder-and-list.js').includes('SOL.ui.refresh'));
-      assert.ok(rd(A + 'wg-detail-ui.js').includes('SOL.ui.onEvmDetailOpened'));
+      const lst = rd(A + 'wg-drag-reorder-and-list.js');
+      for (const x of ['SOL.ui.groupBadge', 'SOL.ui.extraCounts', 'SOL.ui.appendGroupCards']) assert.ok(lst.includes(x), 'list hook ' + x);
+      const det = rd(A + 'wg-detail-ui.js');
+      for (const x of ['SOL.ui.onEvmDetailOpened', 'SOL.ui.isSolOnlyGroup', 'SOL.ui.openSolOnlyDetail', 'SOL.ui.appendLinkedRows', 'SOL.ui.addressList', 'SOL.ui.secretsText', 'SOL.ui.phrasesText']) assert.ok(det.includes(x), 'detail hook ' + x);
+      assert.ok(rd(A + 'wg-manager-modal.js').includes('SOL.ui.appendManagerItems') && rd(A + 'wg-manager-modal.js').includes('SOL.ui.extraCounts'), 'manager hooks');
+      const gen = rd('index.html'); // P3: no Solana-only list / detail screens any more
+      for (const gone of ['sol-wgd-overlay', 'sol-wg-section', 'sol-wg-stats', 'wgd-sol-btn', 'sol-stat-groups', 'sol-receive-overlay', 'sol-rcv-qr']) assert.ok(!gen.includes(gone), 'removed: ' + gone);
       for (const re of [/sol-wallets-ui\.js/g, /styles\/features\/solana\/sol-wallets\.css/g, /partials\/solana\/sol-wallet-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
-      const uiSrc = rd('scripts/features/solana/sol-wallets-ui.js'); eq((uiSrc.match(/reveal(Secret|Phrase)\(/g) || []).length, 2, 'secrets leave the store in exactly one place (export)'); }
-    await S.wipe(); OneCrypto.setSecret('one:master:test-A'); delete global.document; }
+      const uiSrc = rd('scripts/features/solana/sol-wallets-ui.js'); eq((uiSrc.match(/reveal(Secret|Phrase)\(/g) || []).length, 4, 'secrets leave the store only in the export helpers (copy one key, copy all keys, copy all phrases)'); }
+    await S.wipe(); OneCrypto.setSecret('one:master:test-A'); delete global.document; delete global.loadWalletGroups; delete global.open; }
 
   // ══ P2 Home: tokens, prices, Home list (sol-tokens.js / sol-prices.js / sol-home.js, mini DOM, mocked RPC + prices) ══
   { const S2 = SOL.store;
@@ -676,13 +798,13 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       querySelector(sel) { return this.querySelectorAll(sel)[0] || null; } }
     global.Image = class extends N { constructor() { super('img'); } };
     const body = new N('body'), mkStatic = id => { const n = new N('div'); n.id = id; body.appendChild(n); return n; };
-    const list = mkStatic('token-list'), ovPick = mkStatic('sol-wpick-overlay'), pickList = mkStatic('sol-wpick-list'), pickFilter = mkStatic('sol-wpick-filter'), ovTm = mkStatic('sol-tm-overlay'), tmInput = mkStatic('sol-tm-input'), tmMsg = mkStatic('sol-tm-msg'), tmList = mkStatic('sol-tm-list');
+    const list = mkStatic('token-list'), hwEmpty = mkStatic('hw-empty'), hwBox = mkStatic('hw-list'), hwGroup = mkStatic('hw-group-label'), hwAddr = mkStatic('hw-wallet-addr-label'), hwDrawer = mkStatic('hw-group-list');
     const byId = (n, id) => { if (n.id === id) return n; for (const c of n.children) { const r = byId(c, id); if (r) return r; } return null; };
     global.document = { getElementById: id => byId(body, id), createElement: t => new N(t), addEventListener() {}, readyState: 'complete' };
     vm.runInThisContext('var activeHomeChainId = ' + SOL.CHAIN_ID + '; var _portfolioTotalUsd = 0; var _portfolioLastDisplayed = "x"; var _loadTokensSession = 5; var _totals = []; function updatePortfolioTotal() { _totals.push(_portfolioTotalUsd); }');
     const toasts2 = []; global.showToast = m => { toasts2.push(String(m)); }; global.haptic = () => {};
     const copied2 = []; Object.defineProperty(global, 'navigator', { value: { clipboard: { writeText: t => { copied2.push(t); return Promise.resolve(); } } }, configurable: true, writable: true });
-    let recv = null; SOL.ui = SOL.ui || {}; SOL.ui.openReceive = (a, n) => { recv = [a, n]; }; let sheetAnswer = { ok: true }; SOL.ui.sheet = async () => sheetAnswer;
+    let recv = 0; SOL.ui = SOL.ui || {}; global.openReceiveModal = () => { recv++; }; let sheetAnswer = { ok: true }; SOL.ui.sheet = async () => sheetAnswer;
     load('scripts/features/solana/sol-home.js'); const H = SOL.home; assert.ok(H && H.load);
     const settle2 = () => new Promise(r => setTimeout(r, 30));
 
@@ -701,7 +823,8 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // first paint: selection defaults to the first wallet, SOL + USDC with USD values, spam hidden, total set
     await H.load(5);
     { const sel = S2.getSelected(); eq(sel.address, addrs[0]);
-      const head = list.firstChild; assert.ok(head.className.includes('sol-home-head')); eq(head.querySelector('.sol-hh-name').textContent, 'SolHome · first'); eq(head.querySelector('.sol-hh-addr').textContent, addrs[0].slice(0, 5) + '…' + addrs[0].slice(-5));
+      assert.ok(!list.querySelector('.sol-home-head') && list.firstChild.className === 'token-card', 'the list starts with a token card: no Solana header strip');
+      eq([hwGroup.textContent, hwAddr.textContent, hwEmpty.style.display, hwBox.style.display], ['SolHome', 'first · …' + addrs[0].slice(-4), 'none', 'flex'], 'the existing Home wallet pill shows the Solana wallet');
       const cards = list.querySelectorAll('.token-card'); eq(cards[0].id, 'token-card-sol-native'); eq(cards[1].id, 'token-card-sol-' + USDC);
       eq(cards.map(c => c.id).sort(), ['native', USDC, ...T.DEFAULTS.filter(d => d.mint !== USDC).map(d => d.mint)].map(k => 'token-card-sol-' + k).sort(), 'SOL + defaults, no spam');
       eq([cards[0].querySelector('.token-amount').textContent, cards[0].querySelector('.token-usd').textContent, cards[0].querySelector('.tlp-price').textContent, cards[0].querySelector('.tlp-change').textContent], ['2.5', '$375.00', '$150.00', '+2.50%']);
@@ -720,8 +843,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     dexAnswer = []; P._reset();
     // tapping the icon copies the mint (native: the wallet address)
     { list.querySelector('#token-card-sol-' + USDC).querySelector('.token-icon').onclick({ stopPropagation() {} }); list.querySelector('#token-card-sol-native').querySelector('.token-icon').onclick({ stopPropagation() {} }); await settle2(); eq(copied2, [USDC, addrs[0]]); assert.ok(/Token address copied/.test(toasts2[toasts2.length - 2])); }
-    // head: copy + receive buttons
-    { const head = list.firstChild; head.children[2].onclick({ stopPropagation() {} }); await settle2(); eq(copied2[2], addrs[0]); head.children[3].onclick({ stopPropagation() {} }); eq(recv, [addrs[0], 'SolHome · first']); }
+    delete global.openReceiveModal;
     // RPC down: saved balances stay, with a retry note; nothing is blanked
     { rpc.getBalance = async () => { throw new Error('down'); }; rpc.getTokenAccountsByOwner = async () => { throw new Error('down'); };
       await H.load(5); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '2.5'); assert.ok(/saved balances/.test(list.querySelector('.sol-home-note').textContent)); }
@@ -734,7 +856,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // restore real mocks; two overlapping loads for two wallets: the newer one wins
     rpc.getBalance = async a => { await new Promise(r => setTimeout(r, a === addrs[0] ? 60 : 1)); return lam[a]; }; rpc.getTokenAccountsByOwner = async () => [];
     { S2.setSelected(g.id, 0); const slow = H.load(5); await new Promise(r => setTimeout(r, 5)); S2.setSelected(g.id, 1); const fast = H.load(5); await Promise.all([slow, fast]);
-      eq(list.firstChild.querySelector('.sol-hh-addr').textContent, addrs[1].slice(0, 5) + '…' + addrs[1].slice(-5)); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'stale load did not repaint'); }
+      assert.ok(hwAddr.textContent.endsWith('…' + addrs[1].slice(-4))); eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'stale load did not repaint'); }
     // a stale EVM session id aborts the paint: the saved balance stays, the freshly fetched one is dropped
     { vm.runInThisContext('_loadTokensSession = 99'); S2.setSelected(g.id, 1); rpc.getBalance = async () => 9000000000n; await H.load(5);
       eq(list.querySelector('#token-card-sol-native').querySelector('.token-amount').textContent, '1', 'cache paints, fetched data of a stale session is dropped'); vm.runInThisContext('_loadTokensSession = 5');
@@ -742,23 +864,68 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     // inactive chain: refresh does nothing
     { vm.runInThisContext('activeHomeChainId = 1'); const n = rpcCalls; await H.refresh(true); eq(rpcCalls, n); eq(H.isActive(), false); vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID); }
 
-    // wallet picker
-    { H.openPicker(); assert.ok(ovPick.classList.contains('open')); eq(pickList.children.length, 4, 'group title + 3 wallets'); assert.ok(pickList.children[0].textContent.includes('SolHome'));
-      eq(pickList.querySelectorAll('.sol-wp-row').filter(r => r.className.includes(' on')).length, 1);
-      H.setPickFilter(addrs[2].slice(0, 8)); eq(pickList.querySelectorAll('.sol-wp-row').length, 1); H.setPickFilter('zzzzzz'); assert.ok(/No wallet matches/.test(pickList.textContent)); H.setPickFilter('');
-      pickList.querySelectorAll('.sol-wp-row')[2].onclick(); eq(S2.getSelected().address, addrs[2]); assert.ok(!ovPick.classList.contains('open')); H.closePicker(); }
+    // the existing Home wallet drawer lists the Solana wallets while the chain pill is on Solana
+    { let drawn = null, closed = 0, painted = 0; const keepRd = SOL.ui.renderDrawer; SOL.ui.renderDrawer = (l, o) => { drawn = { l, o }; };
+      global.hwCloseGroupPicker = () => { closed++; }; global.hwUpdateGroupLabel = () => { painted++; };
+      S2.setSelected(g.id, 0); eq(H.renderDrawer(hwDrawer), true); assert.ok(drawn.l === hwDrawer); eq(drawn.o.selected, addrs[0]);
+      drawn.o.onPick(addrs[2]); eq(S2.getSelected().address, addrs[2]); eq(closed, 1); assert.ok(hwAddr.textContent.endsWith('…' + addrs[2].slice(-4)));
+      vm.runInThisContext('activeHomeChainId = 8453'); drawn = null; eq(H.renderDrawer(hwDrawer), false); eq(H.paintPill(), false); eq(drawn, null, 'EVM chain: the EVM drawer and pill code run');
+      await H.afterLoad(); await H.afterLoad(); eq(painted, 1, 'the pill is handed back to the EVM selection once');
+      vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID); SOL.ui.renderDrawer = keepRd; delete global.hwCloseGroupPicker; delete global.hwUpdateGroupLabel; }
+    eq(H.tokenCount(), 5);
 
-    // token manager: add by mint (checked on chain), error messages, remove, count
     { const orig2 = rpc.getAccountInfo, NEW = randAddr(); rpc.getAccountInfo = async a => a === NEW ? { owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 6 } } } } : null;
-      H.openManage(); assert.ok(ovTm.classList.contains('open')); assert.ok(/No added tokens/.test(tmList.textContent)); eq(H.tokenCount(), 5);
-      tmInput.value = ''; await H.addFromInput(); eq(tmMsg.textContent, 'Paste a token mint address');
-      tmInput.value = 'garbage'; await H.addFromInput(); eq(tmMsg.textContent, 'Not a valid Solana address'); eq(tmMsg.style.color, 'var(--accent-red)');
-      tmInput.value = randAddr(); await H.addFromInput(); eq(tmMsg.textContent, 'This address is not a token mint');
-      tmInput.value = NEW; await H.addFromInput(); eq(tmMsg.textContent, 'Token added'); eq(tmInput.value, ''); eq(tmList.querySelectorAll('.sol-wp-row').length, 1); eq(H.tokenCount(), 6);
-      tmList.querySelectorAll('.sol-wp-row')[0].children[1].onclick(); eq(T.userMints(), []); assert.ok(/No added tokens/.test(tmList.textContent)); H.closeManage(); assert.ok(!ovTm.classList.contains('open'));
+      // checkMint verifies on chain and saves nothing; addMint saves
+      eq((await T.checkMint(NEW)).decimals, 6); eq(T.userMints(), []); await rejects(T.checkMint(randAddr()), 'NOT_A_MINT'); await rejects(T.checkMint('garbage'), 'INVALID');
       // a user-added token can be removed from the list with a confirm; defaults cannot
       await T.addMint(NEW); await H.load(5); const cardEl = list.querySelector('#token-card-sol-' + NEW); assert.ok(cardEl, 'added token listed'); cardEl._on.contextmenu[0]({ preventDefault() {} }); await settle2(); eq(T.userMints(), [], 'confirmed removal');
       list.querySelector('#token-card-sol-' + USDC)._on.contextmenu[0]({ preventDefault() {} }); await settle2(); assert.ok(/can.t be removed/.test(toasts2[toasts2.length - 1])); rpc.getAccountInfo = orig2; }
+
+    // ── P2 All Networks: Solana cards sit below the EVM cards in the SAME list and feed the SAME portfolio total ──
+    { const mkEvm = (id, usd) => { const c = new N('div'); c.className = 'token-card'; c.id = id; c.dataset.usdValue = usd; return c; };
+      vm.runInThisContext('var _homeTokenSearchQuery = ""; function _recalcPortfolioTotal() { var t = 0; document.getElementById("token-list").querySelectorAll(".token-card").forEach(function (c) { t += parseFloat(c.dataset.usdValue || "0") || 0; }); _portfolioTotalUsd = t; _totals.push(t); return t; }');
+      assert.ok(SOL.family.home && SOL.family.home.tokenCount() === H.tokenCount(), 'the family adapter exposes the token count to the Home chain list');
+      S2.setSelected(g.id, 0); P._reset(); list.innerHTML = ''; delete list.dataset.solFamily; const evm1 = mkEvm('token-card-eth-1', '10.000000'), evm2 = mkEvm('token-card-eth-2', '0.500000');
+      list.appendChild(evm1); list.appendChild(evm2);
+      vm.runInThisContext('activeHomeChainId = null;');
+      eq([H.isActive(), H.isAll()], [false, true]);
+      await H.afterLoad();
+      { const cards = list.querySelectorAll('.token-card'), sol = cards.filter(c => c.dataset.sol === '1'), evm = cards.filter(c => !c.dataset.sol);
+        assert.ok(cards[0] === evm1 && cards[1] === evm2, 'EVM cards keep their place');
+        assert.ok(sol.length >= 5 && cards.slice(2).every(c => c.dataset.sol === '1'), 'Solana cards come after every EVM card');
+        eq(sol[0].id, 'token-card-sol-native'); assert.ok(!list.querySelector('.sol-home-head'), 'no Solana header on All Networks');
+        assert.ok(sol.every(c => c.querySelector('.sol-chain-badge') && c.querySelector('.sol-chain-badge').textContent === 'Solana'), 'same chain badge the EVM cards show on All Networks');
+        const want = evm.reduce((a, c) => a + parseFloat(c.dataset.usdValue), 0) + sol.reduce((a, c) => a + parseFloat(c.dataset.usdValue), 0);
+        assert.ok(Math.abs(_totals[_totals.length - 1] - want) < 1e-6 && want > 10.5, 'one total: EVM + Solana ' + JSON.stringify({ last: _totals.slice(-3), want, usd: sol.map(c => c.dataset.usdValue) }));
+        assert.ok(sol[0].dataset.search.includes('solana') && sol[0].dataset.search.includes('sol'), 'native card is searchable');
+        const usdcCard = sol.find(c => c.id === 'token-card-sol-' + USDC); assert.ok(usdcCard.dataset.search.includes('usdc') && usdcCard.dataset.search.includes(USDC.toLowerCase()), 'SPL card is searchable by symbol and mint');
+        // a second pass reuses nodes (no flicker) and keeps the order
+        const ids = cards.map(c => c.id); await H.afterLoad(); const again = list.querySelectorAll('.token-card'); eq(again.map(c => c.id), ids); assert.ok(again.every((c, i) => c === cards[i])); }
+      // EVM cards that arrive later (appended by the EVM renderer) do not break the order once afterLoad runs again
+      const evm3 = mkEvm('token-card-eth-3', '1.000000'); list.appendChild(evm3); await H.afterLoad();
+      { const cards = list.querySelectorAll('.token-card'); eq(cards.slice(0, 3).map(c => c.id), ['token-card-eth-1', 'token-card-eth-2', 'token-card-eth-3']); assert.ok(cards.slice(3).every(c => c.dataset.sol === '1')); }
+      // refresh() works on All Networks too
+      await H.refresh(false); assert.ok(list.querySelectorAll('.token-card').filter(c => c.dataset.sol).length >= 5);
+      // Solana pill: afterLoad leaves the list to load() and paints nothing itself
+      vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID + ';'); { const n = list.querySelectorAll('.token-card').length; await H.afterLoad(); eq(list.querySelectorAll('.token-card').length, n); }
+      // back on an EVM chain: every Solana card is gone, the EVM cards and the total stay
+      vm.runInThisContext('activeHomeChainId = 8453;'); await H.afterLoad();
+      { const cards = list.querySelectorAll('.token-card'); eq(cards.map(c => c.id), ['token-card-eth-1', 'token-card-eth-2', 'token-card-eth-3']); assert.ok(Math.abs(_totals[_totals.length - 1] - 11.5) < 1e-9, 'total is the EVM total again'); }
+      // All Networks follows the Home group: a linked Solana group is selected for it (the Solana pill keeps its own pick)
+      { const g2 = await S2.addGroup(Object.assign(spec('Linked'), { linkedGroupId: 'evm-group-7' })); S2.getGroup(g2.id).wallets.forEach(w => { lam[w.address] = 1000000000n; });
+        vm.runInThisContext('var _resolveActiveGroupId = function () { return "evm-group-7"; }; activeHomeChainId = null;'); eq(S2.getSelected().groupId, g.id);
+        await H.afterLoad(); eq(S2.getSelected().groupId, g2.id, 'the linked Solana group follows the Home group'); eq(S2.getSelected().address, S2.getGroup(g2.id).wallets[0].address);
+        vm.runInThisContext('_resolveActiveGroupId = function () { return "evm-group-none"; };'); S2.setSelected(g.id, 0); await H.afterLoad(); eq(S2.getSelected().groupId, g.id, 'no linked group: the Solana selection is left alone');
+        vm.runInThisContext('_resolveActiveGroupId = function () { return "evm-group-7"; }; activeHomeChainId = ' + SOL.CHAIN_ID + ';'); await H.load(5); eq(S2.getSelected().groupId, g.id, 'Solana pill: no follow');
+        vm.runInThisContext('_resolveActiveGroupId = function () { return null; }; activeHomeChainId = null;'); await S2.removeGroup(g2.id); }
+      // All Networks with no Solana wallet selected: nothing is added
+      { const savedSel = S2.getSelected(); S2.clearSelected && S2.clearSelected(); vm.runInThisContext('activeHomeChainId = null;'); const before = list.querySelectorAll('.token-card').length; await H.afterLoad();
+        const g0 = S2.getGroups(); if (S2.getSelected() === null && !g0.length) eq(list.querySelectorAll('.token-card').filter(c => c.dataset.sol).length, 0); if (savedSel) S2.setSelected(savedSel.groupId, savedSel.idx); }
+      // flag off: no family registered, nothing is painted on All Networks and stray Solana cards are cleaned up
+      { const saved = SOL.family; vm.runInThisContext('activeHomeChainId = null;'); delete SOL.family; const stray = new N('div'); stray.className = 'token-card'; stray.id = 'token-card-sol-x'; stray.dataset.sol = '1'; list.appendChild(stray);
+        eq(H.isAll(), false); await H.afterLoad(); assert.ok(!list.querySelectorAll('.token-card').some(c => c.dataset.sol), 'flag off: no Solana card'); SOL.family = saved; }
+      list.innerHTML = ''; vm.runInThisContext('activeHomeChainId = ' + SOL.CHAIN_ID + ';');
+      eq(htmlSets.filter(h => /sol-/.test(h)), [], 'All Networks cards are built with DOM calls, never innerHTML'); }
 
     // wallets removed: back to the empty state
     await S2.wipe(); await H.load(5); assert.ok(list.querySelector('.sol-home-empty')); eq(list.querySelectorAll('.token-card').length, 0);
@@ -768,14 +935,16 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), A = 'scripts/features/wallet/app-main/', idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8');
       const part3 = rd(A + 'price-cache-rpc-fallback-and-token-loading-part3.js'); assert.ok(part3.indexOf('SOL.home.load(_mySession)') > 0 && part3.indexOf('SOL.home.load(_mySession)') < part3.indexOf('NO WALLET GUARD'), 'Solana branch runs before the EVM wallet guard');
       assert.ok(/dataset\.solFamily === '1'/.test(part3), 'leaving Solana wipes its cards');
-      const bar = rd(A + 'home-chain-bar-and-boot.js'); assert.ok(bar.includes('SOL.CHAIN_ID && !SOL.family') && bar.includes('? SOL.CHAIN'), 'setActiveChain knows Solana');
-      const pick = rd(A + 'home-chain-picker-and-custom-chain.js'); assert.ok(pick.includes('SOL.CHAIN') && pick.includes('SOL.home.tokenCount()') && pick.includes("chain.family === 'svm'"));
-      assert.ok(rd(A + 'portfolio-total-and-token-refresh-part1.js').includes('SOL.home.refresh(false)')); assert.ok(rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'));
-      assert.ok(rd(A + 'token-chain-picker-and-send-selected-box-part2.js').includes('SOL.home.isActive()'), 'Send is guarded until P3');
-      const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && guard.includes('SOL.home.openManage()'));
+      const bar = rd(A + 'home-chain-bar-and-boot.js'); assert.ok(bar.includes('SOL.CHAIN_ID && !SOL.family') && bar.includes('getChainInfo(chainId) || BUILTIN_CHAINS[0]') && !bar.includes('? SOL.CHAIN'), 'setActiveChain reads the family-aware lookup');
+      const pick = rd(A + 'home-chain-picker-and-custom-chain.js'); assert.ok(pick.includes('getPickerChains()') && pick.includes('_fam.home.tokenCount()') && pick.includes('chain.sub ? chain.sub') && !/SOL\.CHAIN|SOL\.home|'svm'/.test(pick.slice(pick.indexOf('function renderHcpList'), pick.indexOf('function renderHcpList') + 6000)), 'Home chain picker has no Solana special row');
+      const ptot = rd(A + 'portfolio-total-and-token-refresh-part1.js'); assert.ok(ptot.includes('SOL.home.refresh(false)') && ptot.includes('SOL.home.afterLoad') && ptot.includes('SOL.home.isAll()') && ptot.includes('.token-card[data-sol]'), 'loadTokens / silent refresh / card order know the All Networks Solana cards');
+      assert.ok(part3.includes("card.dataset.sol && activeHomeChainId === null"), 'EVM cleanup keeps Solana cards only on All Networks'); assert.ok(rd(A + 'token-manager.js').includes('card.dataset.sol') && rd(A + 'token-manager.js').includes('card.dataset.search'), 'Home search filters Solana cards'); assert.ok(!rd(A + 'receive-modal.js').includes('SOL.home.openReceive()'), 'P4: the Receive modal handles Solana itself');
+      assert.ok(rd(A + 'token-chain-picker-and-send-selected-box-part2.js').includes('SendSol.takesOver'), 'Send opens on Solana through the existing screen');
+      const guard = rd('scripts/features/wallet/home-wallet-guard.js'); assert.ok(guard.includes('SOL.store.hasWallets()') && !guard.includes('SOL.home.openManage'), 'MANAGE opens the existing token manager on every chain');
       assert.ok(rd('scripts/features/wallet/tokens/token-cache-storage.js').includes('!c.dataset.sol'), 'Solana cards are never snapshotted as EVM cards');
       assert.ok(rd('scripts/features/wallet/tokens/token-list-restore.js').includes('SOL.CHAIN_ID') && rd('scripts/features/wallet/tokens/early-token-render.js').includes('1151111081099710'), 'EVM cache never paints over the Solana list');
-      for (const re of [/sol-tokens\.js/g, /sol-prices\.js/g, /sol-home\.js/g, /styles\/features\/solana\/sol-home\.css/g, /partials\/solana\/sol-home-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
+      for (const re of [/sol-tokens\.js/g, /sol-prices\.js/g, /sol-home\.js/g, /styles\/features\/solana\/sol-home\.css/g, /token-manager-solana\.js/g]) eq((idx.match(re) || []).length, 1, String(re));
+      assert.ok(!/sol-home-overlays|sol-tm-overlay|sol-wpick/.test(idx), 'the Solana picker and token manager overlays are gone');
       for (const f of ['sol-home.js', 'sol-tokens.js', 'sol-prices.js']) for (const m of rd('scripts/features/solana/' + f).matchAll(/innerHTML\s*=\s*([^;]+);/g)) eq(m[1].trim(), "''", f + ' only clears with innerHTML');
       assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(rd('scripts/features/solana/sol-home.js')), 'Home never calls a secret-reading API'); }
     delete global.document; delete global.Image; OneCrypto.setSecret('one:master:test-A'); }
@@ -926,7 +1095,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(/frozen/.test(fe({ data: { err: { InstructionError: [3, { Custom: 17 }] } } }))); assert.ok(/Couldn.t reach/.test(fe(new Error('Failed to fetch')))); assert.ok(/busy/.test(fe(new Error('HTTP 429'))));
       eq(fe(new Error('weird internal text with 0xdeadbeef')), 'The transaction could not be completed.', 'unknown errors never echo raw node text'); }
 
-    // ══ P3 Send screens (sol-send.js, mini DOM, mocked chain) + QR classifier ══
+    // ══ QR classifier ══
     { load('scripts/features/scan/qr-classify.js'); const qc = global.qrClassify, SP = SOL.prices;
       const A = randAddr(), M = randAddr();
       eq(qc(A), { type: 'address', family: 'svm', address: A }); eq(qc('  ' + A + '\n'), { type: 'address', family: 'svm', address: A });
@@ -940,116 +1109,200 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       eq(qc('https://example.com/' + A).type, 'url'); eq(qc('wc:' + 'a'.repeat(64) + '@2?relay-protocol=irn&symKey=' + 'b'.repeat(64)).type, 'walletconnect');
       for (const m of ['0OIl'.repeat(10), 'x'.repeat(40)]) assert.notStrictEqual(qc(m).family, 'svm', 'not base58');
     }
+    // ══ P5/P6 Send: the existing Send screen with a Solana branch (send-flow-solana.js, mini DOM, mocked chain) ══
     { const rpcS = SOL.rpc, SP = SOL.prices, orig = { gta: rpcS.getTokenAccountsByOwner, refresh: SOL.home.refresh }; SOL.home.refresh = () => {};
       const htmlSets3 = [], reg = {};
-      class N3 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
+      class N3 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = { cssText: '' }; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
         get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
         set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
-        get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets3.push(String(v)); this.children = []; this._text = ''; }
+        get innerHTML() { return this._html || ''; } set innerHTML(v) { this._html = String(v); if (String(v) !== '') htmlSets3.push(String(v)); this.children = []; this._text = ''; }
         appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
         remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
-        setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
-        get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
-        get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
+        setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; } addEventListener() {} querySelector() { return null; } querySelectorAll() { return []; }
+        get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); const put = x => { s.className = [...x].join(' '); }; return { add(...c) { const x = set(); c.forEach(v => x.add(v)); put(x); }, remove(...c) { const x = set(); c.forEach(v => x.delete(v)); put(x); }, toggle(c, f) { const x = set(); if (f === undefined ? !x.has(c) : f) x.add(c); else x.delete(c); put(x); }, contains(c) { return set().has(c); } }; }
         all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
       global.Image = class extends N3 { constructor() { super('img'); } };
-      global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N3('div'), { id })), createElement: t => new N3(t), addEventListener() {}, readyState: 'complete' };
+      global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N3('div'), { id })), createElement: t => new N3(t), createTextNode: t => Object.assign(new N3('#text'), { _text: String(t) }), querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, readyState: 'complete' };
       const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms));
       const toastsS = []; global.showToast = m => { toastsS.push(String(m)); }; global.haptic = () => {};
       const hist = [], sso = []; global.saveTxToHistory = e => { hist.push(e); }; global._sndSsoOpen = o => { sso.push(o); };
-      load('scripts/features/solana/sol-send.js'); const SD = SOL.send; assert.ok(SD && SD.open);
+      // EVM helpers the Send files read
+      global.getAllChains = () => [{ chainId: 8453, name: 'Base', nativeSym: 'ETH' }];
+      global.loadSavedTokens = () => []; global.loadWalletGroups = () => []; global.validatedKeys = []; global.getTokenLogoEl = () => new N3('img');
+      global._formatCurrencyDisplay = v => '$' + Number(v).toFixed(2); global.attachSheetSwipeClose = () => {}; global.attachBackdropSwipeClose = () => {};
+      const drawers = []; global.WDU = { renderList: (c, o) => { drawers.push(o); c._o = o; }, addressOf: () => '', defaultNumber: (g, i) => i + 1 };
+      const A9 = 'scripts/features/wallet/app-main/';
+      for (const f of ['send-state-and-chain-config.js', 'send-selected-box-and-key-list.js', 'send-input-handlers.js', 'send-from-wallet-picker.js', 'send-to-address-picker.js',
+        'token-chain-picker-and-send-selected-box-part2.js', 'send-flow-pickers-and-confirm-part2.js', 'send-flow-pickers-and-confirm-part3.js', 'send-token-sheet.js', 'send-flow-solana.js']) load(A9 + f);
+      const SD = global.SendSol, ev = s => vm.runInThisContext(s); assert.ok(SD && SD.on);
       const acct3 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
       const USDC = SOL.MINTS.usdc; let held = [];
       rpcS.getTokenAccountsByOwner = async (o, p) => (p === TOK ? held : []);
-      SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [SOL.MINTS.wsol]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1;
+      SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [SOL.MINTS.wsol]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_recent_v1; delete backing.one_sol_fee_tier_v1;
       resetChain(); chain.lamports[FROM] = 5000000000n; chain.accounts[TO] = { lamports: 5, owner: SOL.PROGRAMS.system }; chain.lamports[TO] = 5n;
-      const PLAN_WAIT = 700;
-
-      // no wallet selected yet / feature flag
-      S3.clearSelected();
-      backing.one_solana_enabled = '0'; eq(SD.open(), false); assert.ok(/switched off/.test(toastsS.pop())); delete backing.one_solana_enabled;
+      const PLAN_WAIT = 700, type = v => { $$('send-amount').value = v; $$('send-amount').dataset.userTyped = '1'; ev('onSendAmountInput()'); }, typeTo = v => { $$('send-to').value = v; ev('onSendToInput()'); };
+      const label = () => txt('send-btn-label'), open = () => ev('openSendModal(null, ' + SOL.CHAIN_ID + ')');
       S3.setSelected(g3.id, 0);
 
-      // open: balance, token pill, fee tiers, button state
-      eq(SD.open(), true); assert.ok($$('sol-send-overlay').classList.contains('open')); await wait(80);
-      eq(txt('sol-send-bal'), 'Balance 5 SOL'); eq(txt('sol-send-pill-sym'), 'SOL'); eq(txt('sol-send-from-addr'), FROM); assert.ok(/TxGroup/.test(txt('sol-send-from-name')));
-      eq(txt('sol-send-btn-label'), 'Enter an amount'); eq($$('sol-send-btn').disabled, true); eq($$('sol-send-tiers').all('sol-tier').length, 4);
-      SD.onAmount({ value: '0,5' }); eq(txt('sol-send-btn-label'), 'Enter a recipient');
-      SD.onTo('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'); eq(txt('sol-send-btn-label'), 'Invalid address'); assert.ok(/Ethereum-style/.test(txt('sol-send-to-hint'))); assert.ok($$('sol-send-to-hint').className.includes('err'));
-      SD.onTo('1'.repeat(40)); assert.ok(/Not a valid Solana address/.test(txt('sol-send-to-hint')));
-      SD.onTo(TO); eq(txt('sol-send-to-hint'), ''); eq(txt('sol-send-btn-label'), 'Checking…'); eq($$('sol-send-btn').disabled, true);
-      await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Review'); eq($$('sol-send-btn').disabled, false); assert.ok(/≈ \$75\.00/.test(txt('sol-send-usd')), txt('sol-send-usd'));
-      { const tiers = $$('sol-send-tiers').all('sol-tier'); eq(tiers.map(t => t.children[0].textContent), ['Slow', 'Standard', 'Fast', 'Turbo']); eq(tiers[0].children[1].textContent, '0.000005'); eq(tiers.filter(t => t.className.includes(' on')).length, 1); assert.ok(tiers[1].className.includes(' on'), 'standard is the default');
-        tiers[3].onclick(); assert.ok($$('sol-send-tiers').all('sol-tier')[3].className.includes(' on')); eq(backing.one_sol_fee_tier_v1, 'turbo', 'tier choice is remembered'); $$('sol-send-tiers').all('sol-tier')[1].onclick(); }
-      // validation messages
-      SD.onAmount({ value: '999' }); eq(txt('sol-send-btn-label'), 'Not enough SOL'); SD.onAmount({ value: '0.0000000001' }); eq(txt('sol-send-btn-label'), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('sol-send-status')));
-      { const o = { value: 'a1b.2.3' }; SD.onAmount(o); eq(o.value, '1.23', 'letters and extra dots are stripped'); }
-      // percent / Max keep the rent-exempt minimum
-      SD.setPct(100); await wait(PLAN_WAIT); { const fee = X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 1000n }), 'standard').totalLamports; const amt = SOL.parseUnits($$('sol-send-amount').value, 9); eq(5000000000n - amt - fee >= 890880n, true, 'Max leaves the rent-exempt minimum'); eq(txt('sol-send-btn-label'), 'Review'); }
-      SD.setPct(50); await wait(PLAN_WAIT); assert.ok(SOL.parseUnits($$('sol-send-amount').value, 9) < 2500000000n && SOL.parseUnits($$('sol-send-amount').value, 9) > 2400000000n, '50% of the spendable amount');
-      SD.onAmount({ value: '0.5' }); await wait(PLAN_WAIT);
+      // EVM ids and the flag-off case never take the branch
+      ev('activeHomeChainId = 8453;');
+      assert.ok(!SD.isSol(8453) && !SD.isSol(null) && SD.isSol(SOL.CHAIN_ID) && !SD.on() && !SD.takesOver(8453) && !SD.takesOver(undefined));
+      typeTo('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'); eq($$('send-to').className, 'send-input valid', 'EVM recipient check unchanged'); typeTo(TO); eq($$('send-to').className, 'send-input invalid'); $$('send-to').value = '';
+      // the same Send screen opens on Solana
+      open(); assert.ok(SD.on() && $$('send-overlay').classList.contains('open')); await wait(80);
+      eq(txt('send-network-name'), 'Solana'); eq(txt('send-pill-sym'), 'SOL'); eq(txt('send-bal-display'), 'Balance 5 SOL'); assert.ok(/TxGroup/.test(txt('send-sel-wallet-label'))); eq(txt('send-sel-wallet-addr'), FROM.slice(0, 6) + '…' + FROM.slice(-4));
+      eq(label(), 'Enter an amount'); eq($$('send-btn').disabled, true); eq(txt('send-gas-mode'), 'Standard'); assert.ok(!('one_send_chain_id' in backing), 'the saved Send chain stays an EVM id');
+      type('0,5'); eq(label(), 'Enter recipient address');
+      typeTo('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'); eq(label(), 'Invalid address'); eq($$('send-to').className, 'send-input invalid'); assert.ok(/Ethereum-style/.test(txt('send-status')));
+      typeTo('1'.repeat(40)); assert.ok(/Not a valid Solana address/.test(txt('send-status')));
+      typeTo(TO); eq($$('send-to').className, 'send-input valid'); eq(txt('send-status'), ''); eq(label(), 'Checking…'); eq($$('send-btn').disabled, true);
+      await wait(PLAN_WAIT); eq(label(), 'Review'); eq($$('send-btn').disabled, false); eq(txt('send-amount-usd'), '≈ $75.00'); eq(txt('send-fee-note').endsWith(' SOL'), true);
+      // fee pill cycles Slow / Standard / Fast / Turbo and is remembered
+      ev('sendCycleGasMode()'); eq(txt('send-gas-mode'), 'Fast'); ev('sendCycleGasMode()'); ev('sendCycleGasMode()'); eq(txt('send-gas-mode'), 'Slow'); eq(backing.one_sol_fee_tier_v1, 'slow'); eq(txt('send-fee-note'), '0.000005 SOL'); ev('sendCycleGasMode()');
+      type('999'); eq(label(), 'Not enough SOL'); type('0.0000000001'); eq(label(), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('send-status')));
+      type('a1b.2.3'); eq($$('send-amount').value, '1.23', 'letters and extra dots are stripped');
+      // Max and percent keep the rent-exempt minimum
+      ev('setSendMax()'); await wait(PLAN_WAIT); { const fee = X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 1000n }), 'standard').totalLamports; const amt = SOL.parseUnits($$('send-amount').value, 9); eq(5000000000n - amt - fee >= 890880n, true); eq(label(), 'Review'); }
+      ev('onSendPctSlider(50)'); await wait(PLAN_WAIT); { const v = SOL.parseUnits($$('send-amount').value, 9); assert.ok(v < 2500000000n && v > 2400000000n); }
+      type('0.5'); await wait(PLAN_WAIT);
 
-      // review -> confirm sheet
-      SD.review(); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq(txt('sol-cf-amount'), '0.5 SOL'); eq(txt('sol-cf-to'), TO); eq(txt('sol-cf-from'), FROM); assert.ok(/Standard/.test(txt('sol-cf-fee')));
-      assert.ok(/haven.t sent to this address before/.test(txt('sol-cf-warn'))); eq($$('sol-cf-rent-row').style.display, 'none');
-      eq(txt('sol-cf-total'), SOL.formatUnits(500000000n + X.tierById(await X.prepare({ from: FROM, to: TO, amountRaw: 500000000n }), 'standard').totalLamports, 9) + ' SOL'); // same fee model
-      // success path: history, recents, success overlay, everything closed
+      // existing confirm sheet, existing success overlay, history, recents
+      ev('openSendConfirmSheet()'); eq(txt('csheet-amount'), '0.5'); eq(txt('csheet-token-sym'), 'SOL'); eq(txt('csheet-to'), TO); eq(txt('csheet-from'), FROM); eq(txt('csheet-network'), 'Solana'); assert.ok(/SOL · Standard$/.test(txt('csheet-gas')));
+      assert.ok(/haven.t sent to this address before/.test(txt('csheet-sol-notes')));
       chain.statuses = [{ confirmationStatus: 'confirmed', slot: 31337, err: null }]; chain.sent = [];
-      await SD.confirm(); eq(chain.sent.length >= 1, true); eq(SD.isOpen(), false); assert.ok(!$$('sol-send-overlay').classList.contains('open') && !$$('sol-send-confirm-overlay').classList.contains('open'));
-      eq(sso.length, 1); eq([sso[0].failed, sso[0].sym, sso[0].amt, sso[0].chainName, sso[0].explorerBase, sso[0].toAddr, sso[0].block], [false, 'SOL', '0.5', 'Solana', 'https://solscan.io/tx/', TO, 31337]); assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash), 'base58 signature');
+      await $$('confirm-send-btn').onclick(); await wait(500); eq(chain.sent.length >= 1, true);
+      eq(sso.length, 1); eq([sso[0].failed, sso[0].sym, sso[0].amt, sso[0].chainName, sso[0].explorerBase, sso[0].toAddr, sso[0].block], [false, 'SOL', '0.5', 'Solana', 'https://solscan.io/tx/', TO, 31337]); assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash));
       eq([hist[0].type, hist[0].chainId, hist[0].hash, hist[0].wallet, hist[0].fromToken, hist[0].failed], ['send', SOL.CHAIN_ID, sso[0].hash, FROM, 'SOL', false]); assert.ok(/^0\.5 SOL → /.test(hist[0].pair));
-      eq(JSON.parse(backing.one_sol_recent_v1), [TO], 'recipient remembered (public address only)');
-
-      // on-chain failure -> failed overlay + failed history entry
-      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review();
-      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 5, err: { InstructionError: [2, { Custom: 1 }] } }]; await SD.confirm();
+      eq(JSON.parse(backing.one_sol_recent_v1), [TO], 'recipient remembered (public address only)'); eq($$('send-amount').value, ''); eq(global.sendRunning, false);
+      // on-chain failure
+      const review = async v => { type(v); await wait(PLAN_WAIT); ev('openSendConfirmSheet()'); };
+      await review('0.1'); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 5, err: { InstructionError: [2, { Custom: 1 }] } }]; await SD.confirm();
       eq(sso.length, 2); eq(sso[1].failed, true); assert.ok(/Not enough SOL/.test(sso[1].failMsg)); eq(hist[1].failed, true);
-      // expired blockhash: nothing sent, sheet stays so the person can retry
-      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); chain.height = 100; chain.bh = { blockhash: chain.bh.blockhash, lastValidBlockHeight: 102 }; chain.statuses = [];
-      await SD.confirm(); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq(txt('sol-cf-btn-label'), 'Try again'); assert.ok(/nothing was sent/.test(txt('sol-cf-status'))); eq($$('sol-cf-btn').disabled, false); eq(sso.length, 2);
-      // unknown outcome: link to the explorer, and a second tap only closes (never double-sends)
-      X.configure({ timeoutMs: 0 }); chain.bh.lastValidBlockHeight = 10000; chain.sent = []; await SD.confirm(); X.configure({ timeoutMs: 60000 }); assert.ok(/Check Solscan/.test(txt('sol-cf-status'))); assert.ok($$('sol-cf-link').href.startsWith('https://solscan.io/tx/')); const sentN = chain.sent.length;
-      await SD.confirm(); eq(SD.isOpen(), false); eq(chain.sent.length, sentN, 'no second broadcast');
-      // locked wallet while sending reports an error and keeps the sheet
-      SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); SD.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SD.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sol-cf-status'))); assert.ok($$('sol-send-confirm-overlay').classList.contains('open')); eq($$('sol-cf-btn').disabled, false); SD.close();
-      // closing is refused while a send runs; a lock event closes an idle page
-      SD.open(); await wait(50); assert.ok(SD.isOpen()); SOL.emit('store:locked'); eq(SD.isOpen(), false);
+      // expired blockhash: nothing sent, the amount stays for a retry
+      await review('0.1'); chain.height = 100; chain.bh = { blockhash: chain.bh.blockhash, lastValidBlockHeight: 102 }; chain.statuses = [];
+      await SD.confirm(); assert.ok(/nothing was sent/.test(txt('send-status'))); eq($$('send-amount').value, '0.1'); eq(sso.length, 2);
+      // unknown outcome: explorer link, amount cleared so one tap cannot send twice
+      await wait(PLAN_WAIT); ev('openSendConfirmSheet()'); X.configure({ timeoutMs: 0 }); chain.bh.lastValidBlockHeight = 10000; chain.sent = []; await SD.confirm(); X.configure({ timeoutMs: 60000 });
+      assert.ok(/Check Solscan/.test(txt('send-status'))); assert.ok($$('send-status').all('sol-cf-link')[0].href.startsWith('https://solscan.io/tx/')); eq($$('send-amount').value, ''); const sentN = chain.sent.length; await SD.confirm(); eq(chain.sent.length, sentN, 'no second broadcast');
+      // locked wallet while sending
+      await review('0.1'); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SD.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('send-status'))); eq($$('send-btn').disabled, false);
+      // going back to an EVM chain leaves the branch and clears the Solana form
+      ev('selectSendChain(8453)'); assert.ok(!SD.on()); eq([$$('send-to').value, $$('send-amount').value, txt('send-fee-note')], ['', '', '']); eq(backing.one_send_chain_id, '8453'); delete backing.one_send_chain_id;
+      // flag off: Solana is neither listed nor taken
+      backing.one_solana_enabled = '0'; assert.ok(!SD.isSol(SOL.CHAIN_ID) && !SD.takesOver(SOL.CHAIN_ID)); eq(SD.sheetRows(''), []); delete backing.one_solana_enabled;
 
-      // tokens: pick USDC (no token account at the recipient yet -> rent notice), unknown extension warnings flow through
+      assert.ok(!htmlSets3.some(h => /sol|TxGroup/i.test(h)), 'no chain or wallet text goes through innerHTML');
+
+      // ══ P6: SPL tokens in the same token sheet, rent notice, drawers, recents, QR / Solana Pay ══
       held = [acct3(USDC, '2500000', 6)]; chain.mints[USDC] = mintAcct(TOK, 6); chain.tokenAccounts = [tokAcct(X.ataAddress(FROM, USDC, TOK), TOK, 2500000)]; chain.bh.lastValidBlockHeight = 10000;
-      SD.open({ to: TO }); await wait(80); SD.openTokens(); { const rows = $$('sol-send-token-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/USDC/.test(rows[1].textContent) && /2\.5 USDC/.test(rows[1].textContent)); rows[1].onclick(); }
-      eq(txt('sol-send-pill-sym'), 'USDC'); eq(txt('sol-send-bal'), 'Balance 2.5 USDC'); SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Review');
-      assert.ok(/\+0\.002039 SOL rent for the recipient.s token account/.test(txt('sol-send-notes')), txt('sol-send-notes')); assert.ok(/≈ \$1\.00/.test(txt('sol-send-usd')));
-      SD.setPct(100); eq($$('sol-send-amount').value, '2.5'); await wait(PLAN_WAIT); SD.onAmount({ value: '3' }); eq(txt('sol-send-btn-label'), 'Not enough USDC');
-      SD.onAmount({ value: '1' }); await wait(PLAN_WAIT); SD.review(); eq(txt('sol-cf-amount'), '1 USDC'); eq($$('sol-cf-rent-row').style.display, ''); assert.ok(/^\+0\.002039 SOL$/.test(txt('sol-cf-rent'))); assert.ok(/token account is created/.test(txt('sol-cf-warn')));
-      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: null }]; chain.sent = []; await SD.confirm(); { const t = solanaWeb3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(t.verifySignatures()); eq(t.instructions[t.instructions.length - 1].data[9], 6); }
+      open(); await wait(80);
+      { const rows = SD.sheetRows(''); eq(rows.map(r => [r.t.id, r.cid, r.bal]), [['sol-native', SOL.CHAIN_ID, 5], ['sol:' + USDC, SOL.CHAIN_ID, 2.5]]); eq(SD.sheetRows('usdc').length, 1); eq(SD.sheetRows('zzz'), []); eq(SD.sheetRows(USDC.toLowerCase()).length, 1, 'search by mint');
+        ev('closeSendTokenSheet()'); ev('_sendPickToken')(rows[1].t, rows[1].cid); assert.ok(SD.isPicked(rows[1].t) && !SD.isPicked(rows[0].t)); }
+      eq(txt('send-pill-sym'), 'USDC'); eq(txt('send-bal-display'), 'Balance 2.5 USDC'); typeTo(TO); type('1'); await wait(PLAN_WAIT); eq(label(), 'Review');
+      assert.ok(/\+0\.002039 SOL rent for the recipient.s token account/.test(txt('send-sol-notes')), txt('send-sol-notes')); eq($$('send-sol-notes').style.display, 'flex'); eq(txt('send-amount-usd'), '≈ $1.00');
+      ev('setSendMax()'); eq($$('send-amount').value, '2.5'); await wait(PLAN_WAIT); type('3'); eq(label(), 'Not enough USDC');
+      type('1'); await wait(PLAN_WAIT); ev('openSendConfirmSheet()'); eq(txt('csheet-amount'), '1'); eq(txt('csheet-token-sym'), 'USDC'); assert.ok(/rent/.test(txt('csheet-sol-notes')));
+      chain.statuses = [{ confirmationStatus: 'confirmed', slot: 9, err: null }]; chain.sent = []; await SD.confirm(); { const t2 = solanaWeb3.Transaction.from(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(t2.verifySignatures()); eq(t2.instructions[t2.instructions.length - 1].data[9], 6); }
       eq([sso[sso.length - 1].sym, sso[sso.length - 1].amt], ['USDC', '1']);
       // a plan the chain rejects keeps the button disabled with the reason
-      chain.simOk = { err: 'AccountNotFound' }; SD.open({ to: TO }); await wait(80); SD.onAmount({ value: '0.1' }); await wait(PLAN_WAIT); eq(txt('sol-send-btn-label'), 'Can’t send'); eq($$('sol-send-btn').disabled, true); assert.ok(/no SOL yet/.test(txt('sol-send-status'))); chain.simOk = { err: null, unitsConsumed: 450 }; SD.close();
-      // wallets sheet + recents
-      SD.open(); await wait(80); SD.openRecipients(); { const rows = $$('sol-send-to-list').all('sol-wp-row'); assert.ok(rows.length >= 3, 'other wallets of the group + the recent recipient'); const own = S3.getGroup(g3.id).wallets[1].address; assert.ok(rows.some(r => r.children[0].children[1].textContent === own.slice(0, 5) + '…' + own.slice(-5))); rows[0].onclick(); }
-      assert.ok(SOL.isAddress($$('sol-send-to').value) && $$('sol-send-to').value !== FROM); assert.ok(!$$('sol-send-to-overlay').classList.contains('open')); SD.close();
-      // QR: scan button flags the Solana flow; a Solana Pay scan fills recipient, token and amount
-      let scanned = 0; global.openSendQrScanner = f => { scanned++; eq(f, false); }; SD.open(); await wait(80); SD.scan(); eq(scanned, 1); eq(global._qrSolSend, true); global._qrSolSend = false;
-      SD.applyScan({ type: 'address', family: 'svm', address: TO, token: USDC, amount: '0.25' }); await wait(PLAN_WAIT); eq([txt('sol-send-pill-sym'), $$('sol-send-amount').value, $$('sol-send-to').value], ['USDC', '0.25', TO]); eq(txt('sol-send-btn-label'), 'Review');
-      SD.applyScan({ type: 'address', family: 'svm', address: TO, token: randAddr() }); assert.ok(/don.t hold the token/.test(txt('sol-send-status'))); SD.close();
-      SD.applyScan({ type: 'address', family: 'svm', address: TO, amount: '1' }); await wait(80); eq(SD.isOpen(), true, 'a scan from Home opens Send'); eq($$('sol-send-to').value, TO); SD.close(); SD.applyScan({ address: 'bad' }); assert.ok(/not a valid Solana address/.test(toastsS.pop()));
+      chain.simOk = { err: 'AccountNotFound' }; type('0.1'); await wait(PLAN_WAIT); eq(label(), 'Can’t send'); eq($$('send-btn').disabled, true); assert.ok(/no SOL yet/.test(txt('send-status'))); chain.simOk = { err: null, unitsConsumed: 450 };
+      // the existing From / To drawers list Solana wallets; recents are a group of the To drawer
+      load('scripts/features/solana/sol-wallets.js');
+      if (!SOL.ui || !SOL.ui.renderDrawer) load('scripts/features/solana/sol-wallets-ui.js');
+      ev('openSendFromWgPicker()'); { const o = drawers[drawers.length - 1]; eq(o.mode, 'single'); eq(o.groups[0].name, 'TxGroup'); assert.ok(o.isKeySel(0, 0)); eq(o.values, false); assert.ok(o.groups[0].keys.every(k => SOL.isAddress(k)), 'addresses only, never keys'); o.onKey(0, 1); await wait(80); eq(txt('send-sel-wallet-addr').slice(0, 6), o.groups[0].keys[1].slice(0, 6)); ev('openSendFromWgPicker()'); drawers[drawers.length - 1].onKey(0, 0); await wait(80); }
+      ev('openSendToWgPicker()'); { const o = drawers[drawers.length - 1]; assert.ok(!o.groups[0].keys.includes(FROM), 'the sender is not offered'); const rec = o.groups[o.groups.length - 1]; eq([rec.name, rec.keys], ['Recent', [TO]]); o.onKey(0, 0); eq($$('send-to').value, o.groups[0].keys[0]); eq($$('send-to').className, 'send-input valid'); }
+      // QR / Solana Pay fills recipient, token and amount on the same screen
+      ev('closeSendModal()'); SD.applyScan({ type: 'address', family: 'svm', address: TO, token: USDC, amount: '0.25' }); await wait(PLAN_WAIT); eq([txt('send-pill-sym'), $$('send-amount').value, $$('send-to').value], ['USDC', '0.25', TO]); eq(label(), 'Review');
+      SD.applyScan({ type: 'address', family: 'svm', address: TO, token: randAddr() }); assert.ok(/don.t hold the token/.test(txt('send-status')));
+      SD.applyScan({ address: 'bad' }); assert.ok(/not a valid Solana address/.test(toastsS.pop()));
+      // ══ P7 Swap, part 1: Solana in the existing Swap page (swap-flow-solana.js: picker, wallet, tokens, balances) ══
+      { const EVMW = { connected: true, address: '0xAbC0000000000000000000000000000000000001', pk: '0x' + '11'.repeat(32) };
+        global.SW = { network: { id: 'base', name: 'Base', chainId: 8453 }, walletConnected: EVMW.connected, walletAddress: EVMW.address, walletPK: EVMW.pk, fromToken: null, toToken: null };
+        global.swUpdateButton = () => {}; global._swUpdateConnectBtn = () => {}; global.swUpdateUI = () => {}; global._swFmtBal = (v, d) => String(parseFloat(Number(v).toFixed(Math.min(d, 8))));
+        let swOnAmt = 0; global.swOnAmountChange = () => { swOnAmt++; };
+        assert.ok(typeof global.getPickerChains === 'function', 'getPickerChains is loaded');
+        if (!SOL.swap) load('scripts/features/solana/sol-swap.js'); // (the engine is loaded before the Swap branch in the app)
+        load('scripts/features/swap/swap-flow-solana.js'); const SS = global.SwapSol; assert.ok(SS && SS.active && SS.onChainSet);
+        // follow-up: two Solana tokens with the same symbol but another mint are different tokens; EVM pairs keep the symbol comparison
+        { const A = { sym: 'USDC', sol: { mint: USDC_MINT, native: false } }, B = { sym: 'USDC', sol: { mint: 'So11111111111111111111111111111111111111112', native: false } }, N = { sym: 'SOL', sol: { native: true, mint: null } };
+          assert.ok(!SS.same(A, B), 'same symbol, other mint = other token'); assert.ok(SS.same(A, Object.assign({}, A)) && !SS.same(A, N) && !SS.same(N, null));
+          assert.ok(SS.same({ sym: 'ETH' }, { sym: 'ETH' }) && !SS.same({ sym: 'ETH' }, { sym: 'USDC' }), 'EVM pairs: symbol comparison unchanged');
+          const sw = f => fs.readFileSync(path.join(root, 'scripts/features/swap/swap-wallet-drawer', f), 'utf8');
+          for (const f of ['swap-update-button.js', 'swap-amount-fetch-and-rpc-fallback.js', 'swap-confirm-and-execute.js', 'swap-key-input-init-and-token-box.js']) assert.ok(/SwapSol \? SwapSol\.same\(/.test(sw(f)) && /\.sym === /.test(sw(f)), 'follow-up: ' + f + ' uses same() with the EVM comparison as fallback'); }
 
-      assert.deepStrictEqual(htmlSets3, [], 'sol-send never sets innerHTML with content');
-      rpcS.getTokenAccountsByOwner = orig.gta; /* SOL.home.refresh stays stubbed: sol-send schedules one delayed refresh that outlives this block */ SP.configure({ fetchJson: null, now: null });
-      delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._sndSsoOpen; delete global.openSendQrScanner; }
+        // EVM ids and the flag-off case never take the branch
+        assert.ok(!SS.isSol(8453) && !SS.isSol(null) && !SS.isSol(undefined) && SS.isSol(SOL.CHAIN_ID) && !SS.active());
+        backing.one_solana_enabled = '0'; global.SW.network = { chainId: SOL.CHAIN_ID }; assert.ok(!SS.active() && !SS.isSol(SOL.CHAIN_ID), 'flag off: no Solana branch'); delete backing.one_solana_enabled; global.SW.network = { id: 'base', name: 'Base', chainId: 8453 };
+
+        // the existing network picker lists Solana (not when the flag is off); the EVM row keeps its exact text
+        load('scripts/features/swap/swap-wallet-drawer/swap-chain-picker.js');
+        const rowsHtml = () => { ev('renderSwapChainList()'); return $$('sw-chain-list').children.map(c => c._html || ''); };
+        { const rows = rowsHtml(), base = rows.filter(r => r.includes('>Base<')), solr = rows.filter(r => r.includes('>Solana<')); // (the selftest registry may hold other stub families too)
+          eq([base.length, solr.length], [1, 1]); assert.ok(base[0].includes('Chain ID: 8453 · ETH'), 'EVM row unchanged');
+          assert.ok(solr[0].includes(SOL.CHAIN.sub) && !solr[0].includes('Chain ID:'), 'Solana row comes from the family descriptor');
+          // flag off at load: no family is registered, so getPickerChains() === getAllChains() and the list has no Solana row (covered by the P1 flag-off test above)
+          const keep = ChainFamilies.list; ChainFamilies.list = () => []; assert.ok(!rowsHtml().some(r => r.includes('>Solana<')) && rowsHtml().some(r => r.includes('>Base<')), 'no registered family: EVM rows only'); ChainFamilies.list = keep; }
+
+        // picking Solana parks the EVM wallet and uses a Solana wallet (an address, never a key); leaving restores the EVM wallet exactly
+        held = []; chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0);
+        global.SW.network = { id: 'solana', name: 'Solana', chainId: SOL.CHAIN_ID }; SS.onChainSet(); assert.ok(SS.active());
+        eq([global.SW.walletConnected, global.SW.walletAddress, global.SW.walletPK], [true, FROM, null]); await wait(120);
+        { const t = SS.tokens(); eq(t.map(x => x.sym), ['SOL', 'USDC', 'USDT', 'JUP', 'BONK']); eq(t.slice(0, 2).map(x => [x.isNative, x.decimals]), [[true, 9], [false, 6]]); eq(t[0].balance, 5); eq(t[2].decimals, null, 'decimals stay unknown until the chain says'); eq(t[0].color, '#9945ff,#9945ff');
+          global.SW.fromToken = t[0]; global.SW.toToken = t[1]; SS.updateBalances(); eq(txt('sw-from-bal'), '5 SOL'); eq(txt('sw-to-bal'), '0 USDC'); }
+
+        // held SPL tokens show up with their balance, by mint
+        held = [acct3(USDC, '2500000', 6)]; chain.mints[USDC] = mintAcct(TOK, 6); await SS.loadBalances(true); await wait(40);
+        eq([global.SW.toToken.sym, global.SW.toToken.balance, txt('sw-to-bal')], ['USDC', 2.5, '2.5 USDC']); eq(global.SW.fromToken.balance, 5);
+
+        // a pasted base58 mint is checked on chain; 0x text just filters; rows are picked by mint
+        { const M2 = randAddr(); chain.mints[M2] = mintAcct(TOK, 9); let pending = null; const shown = [];
+          const ctx = { all: () => SS.tokens(), render: l => shown.push(l.map(x => x.sym)), setPending: t => { pending = t; } };
+          SS.filter('0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe', ctx); eq(shown[shown.length - 1], [], '0x text finds nothing on Solana');
+          SS.filter('usd', ctx); eq(shown[shown.length - 1], ['USDC', 'USDT']);
+          SS.filter(M2, ctx); await wait(80);
+          assert.ok(pending && pending.sol.mint === M2 && pending.decimals === 9 && pending.sol.unknown, 'an unknown mint is read from the chain and marked unverified'); assert.ok(/Not on the verified list/.test(txt('sw-contract-name')));
+          assert.ok(SS.usePasted(pending, 'to')); eq([global.SW.toToken.sol.mint, SS.tokens().some(x => x.sol.mint === M2)], [M2, true]);
+          SS.filter(randAddr(), ctx); await wait(80); eq(pending, null); assert.ok(/not a token on Solana/.test(txt('sw-contract-status')), 'an address that is not a mint is refused');
+          // picking the token that is already in the other box swaps the two boxes
+          assert.ok(await SS.pick('native', 'to')); eq([global.SW.fromToken.sol.mint, global.SW.toToken.sym], [M2, 'SOL']);
+          assert.ok(await SS.pick(USDC, 'from')); eq([global.SW.fromToken.sym, global.SW.fromToken.decimals], ['USDC', 6]); assert.ok(!(await SS.pick('nope', 'from')));
+          // Max: SOL keeps the rent minimum and a fee reserve, an SPL token can go to the last unit
+          const amt = $$('sw-from-amount'); amt.blur = () => {};
+          global.SW.fromToken = SS.tokens()[0]; global.SW.toToken = SS.tokens()[1]; SS.setMax(); eq(amt.value, SOL.formatUnits(5000000000n - BigInt(SOL.RENT_EXEMPT_SYSTEM) - BigInt(3000000), 9)); eq(swOnAmt, 1);
+          global.SW.fromToken = SS.tokens()[1]; global.SW.toToken = SS.tokens()[0]; SS.setMax(); eq(amt.value, '2.5'); eq(SS.spendableNum(), 2.5); }
+
+        // a lock disconnects the Solana wallet, an unlock picks it up again; an EVM chain brings the EVM wallet back untouched
+        SOL.emit('store:locked'); eq([global.SW.walletConnected, global.SW.walletAddress, global.SW.walletPK], [false, '', null]);
+        SOL.emit('store:loaded', { unlocked: true }); eq([global.SW.walletConnected, global.SW.walletAddress], [true, FROM]);
+        global.SW.network = { id: 'base', name: 'Base', chainId: 8453 }; SS.onChainSet(); assert.ok(!SS.active());
+        eq([global.SW.walletConnected, global.SW.walletAddress, global.SW.walletPK], [EVMW.connected, EVMW.address, EVMW.pk], 'the EVM swap wallet is restored exactly');
+        for (const k of ['SW', 'swUpdateButton', '_swUpdateConnectBtn', 'swUpdateUI', '_swFmtBal', 'swOnAmountChange', 'renderSwapChainList', 'openSwapChainPicker', 'closeSwapChainPicker']) delete global[k]; }
+      // a lock closes an idle Solana Send
+      $$('send-overlay').classList.add('open'); SOL.emit('store:locked'); assert.ok(!$$('send-overlay').classList.contains('open'));
+      rpcS.getTokenAccountsByOwner = orig.gta; /* SOL.home.refresh stays stubbed: a delayed refresh outlives this block */ SP.configure({ fetchJson: null, now: null });
+      delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._sndSsoOpen; delete global.WDU; delete global.getAllChains; }
 
     // wiring
-    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8');
-      for (const re of [/sol-tx\.js/g, /sol-send\.js/g, /styles\/features\/solana\/sol-send\.css/g, /partials\/solana\/sol-send-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
-      assert.ok(idx.indexOf('sol-send-overlays.html') < idx.indexOf('sol-home-overlays.html'), 'the wallet picker sits above the send page');
-      assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-send.js'));
-      assert.ok(rd('scripts/features/wallet/app-main/token-chain-picker-and-send-selected-box-part2.js').includes('SOL.send.open()'), 'Home Send opens the Solana flow');
-      const qs = rd('scripts/features/scan/qr-scanner.js'); assert.ok(qs.includes('SOL.send.applyScan(res)') && qs.includes('_qrSolSend') && qs.includes("res.family === 'svm'"));
-      assert.ok(rd('scripts/features/wallet/app-main/tx-history-render.js').includes('1151111081099710') && rd('scripts/features/wallet/app-main/tx-history-store-and-status.js').includes('solscan.io'), 'history knows the Solana explorer');
-      const ss = rd('scripts/features/solana/sol-send.js'); assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(ss), 'the send screens never read a secret');
-      for (const m of ss.matchAll(/innerHTML\s*=\s*([^;]+);/g)) eq(m[1].trim(), "''", 'sol-send only clears with innerHTML');
-      for (const f of ['sol-tx.js', 'sol-send.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), A9 = 'scripts/features/wallet/app-main/';
+      eq((idx.match(/send-flow-solana\.js/g) || []).length, 1); assert.ok(idx.indexOf('send-token-sheet.js') < idx.indexOf('send-flow-solana.js'));
+      assert.ok(!idx.includes('sol-send.js') && !idx.includes('sol-send-overlays'), 'the separate Solana Send page is gone');
+      assert.ok(rd(A9 + 'token-chain-picker-and-send-selected-box-part2.js').includes('SendSol.openModal'), 'Send opens the existing screen');
+      const qs = rd('scripts/features/scan/qr-scanner.js'); assert.ok(qs.includes('SendSol.applyScan(res)') && qs.includes("res.family === 'svm'") && !qs.includes('_qrSolSend'));
+      assert.ok(rd(A9 + 'tx-history-render.js').includes('1151111081099710') && rd(A9 + 'tx-history-store-and-status.js').includes('solscan.io'), 'history knows the Solana explorer');
+      const ss = rd(A9 + 'send-flow-solana.js'); assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b/.test(ss), 'the Send branch never reads a secret');
+      for (const f of ['scripts/features/solana/sol-tx.js', A9 + 'send-flow-solana.js']) assert.ok(!/\b\d+n\b/.test(rd(f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+
+
+    // wiring (P7): Solana is one more row of the existing Swap page; every touched swap function takes one early branch
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), W = 'scripts/features/swap/swap-wallet-drawer/';
+      eq((idx.match(/swap-flow-solana\.js/g) || []).length, 1); assert.ok(idx.indexOf('swap-update-button.js') < idx.indexOf('swap-flow-solana.js') && idx.indexOf('chain-pickers.js') < idx.indexOf('swap-flow-solana.js'));
+      assert.ok(rd(W + 'swap-chain-picker.js').includes('getPickerChains()') && rd(W + 'swap-key-input-init-and-token-box.js').includes('getPickerChains()') && rd(W + 'swap-window-exports-and-init.js').includes('getPickerChains()'), 'picker, init and restore read the picker list');
+      const branch = { 'swap-get-tokens-and-set-chain.js': ['SwapSol.tokens()', 'SwapSol.onChainSet()'], 'swap-balances.js': ['SwapSol.updateBalances()', 'SwapSol.loadBalances(true)'], 'swap-amount-fetch-and-rpc-fallback.js': ['SwapSol.fetchQuote()', 'SwapSol.setMax()', 'SwapSol.loadBalances(true)'],
+        'swap-update-button.js': ['SwapSol.button('], 'swap-state-networks-and-chain-picker-part2.js': ['SwapSol.renderPanel(body)'], 'swap-token-select-and-settings.js': ['SwapSol.filter(', 'SwapSol.usePasted(', 'SwapSol.pick(key'],
+        'swap-window-exports-and-init.js': ['SwapSol.spendableNum()', 'SwapSol.onChainSet()'], 'swap-wallet-select-and-connect-button.js': ['SwapSol.active()'], 'swap-state-and-early-restore.js': ['SwapSol.active()'] };
+      for (const f of Object.keys(branch)) for (const needle of branch[f]) assert.ok(rd(W + f).includes(needle), f + ' has the Solana branch ' + needle);
+      assert.ok(rd(W + 'swap-flip-and-token-picker.js').includes("onclick=\"swSelectToken(\\'' + (t.sol ? '' : t.sym) + '\\''"), 'the EVM row keeps its click handler text');
+      const sf = rd('scripts/features/swap/swap-flow-solana.js'); assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(sf), 'the Swap branch never reads a secret and writes no HTML'); assert.ok(!/\b\d+n\b/.test(sf), 'BigInt(...) not literals (older WebViews)'); }
 
 
     // ══ P4 Swap: Jupiter engine (sol-swap.js, mocked Jupiter + chain, real transactions + real signatures) ══
@@ -1213,121 +1466,162 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         const M2 = randAddr(); chain.mints[M2] = mintAcct(T22, 6, ['transferHook']); await rejects(E.mintInfo(M2), 'mint'); chain.mints[M2] = mintAcct(T22, 6, ['nonTransferable']); await rejects(E.mintInfo(M2), 'mint');
         await rejects(E.mintInfo(randAddr()), 'mint', 'not an account'); await rejects(E.mintInfo('0xabc'), 'mint'); chain.mints[M2] = mintAcct(randAddr(), 6); await rejects(E.mintInfo(M2), 'mint', 'not a token program'); }
 
-      // ══ P4 Swap screens (sol-swap-ui.js, mini DOM, mocked Jupiter + chain) ══
+      // ══ P8 Swap, part 2: quote, review and execute on the EXISTING Swap page (swap-flow-solana-trade.js; mini DOM, mocked Jupiter + chain) ══
       { const htmlSets4 = [], reg = {}, SP = SOL.prices;
         class N4 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
           get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
           set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
           get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets4.push(String(v)); this.children = []; this._text = ''; }
+          get firstChild() { return this.children[0] || null; }
           appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
           remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
-          removeChild(c) { c.remove(); return c; }
+          removeChild(c) { c.remove(); return c; } blur() {}
           setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
           get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
-          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
-          all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
+          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; } }
         global.Image = class extends N4 { constructor() { super('img'); } };
-        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N4('div'), { id })), createElement: t => new N4(t), addEventListener() {}, readyState: 'complete' };
-        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), open = id => $$(id).classList.contains('open');
+        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N4('div'), { id })), createElement: t => new N4(t), createTextNode: t => Object.assign(new N4('#text'), { _text: String(t) }), addEventListener() {}, readyState: 'complete' };
+        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), modal = () => $$('sw-confirm-modal'), isOpen = () => modal().classList.contains('open');
         const toasts4 = []; global.showToast = m => { toasts4.push(String(m)); }; global.haptic = () => {};
         const hist = [], sso = []; global.saveTxToHistory = e => { hist.push(e); }; global._ssoOpen = o => { sso.push(o); };
-        load('scripts/features/solana/sol-swap-ui.js'); const SW = SOL.swap; assert.ok(SW.open && SW.review && SW.confirm && SW.fromHome);
-        SW.ui.quoteDelay = 0; SW.ui.refreshMs = 600000;
+
+        // the page functions this branch talks to (stand-ins that behave like the real ones for what is tested)
+        const EVM_NET = { id: 'base', name: 'Base', chainId: 8453 }, SOL_NET = { id: 'solana', name: 'Solana', chainId: SOL.CHAIN_ID };
+        const EVMA = '0xAbC0000000000000000000000000000000000001';
+        global.SW = { network: EVM_NET, walletConnected: true, walletAddress: EVMA, walletPK: '0x' + '11'.repeat(32), slippage: 0.5, fromToken: null, toToken: null, quotes: [], fromAmount: '' };
+        let btn = null, dbt = null; const pages = [], saves = [], rendered = [];
+        load('scripts/features/swap/swap-flow-solana-trade.js'); const SS = global.SwapSol; assert.ok(SS.review && SS.confirm && SS.fetchQuote && SS.button && SS.openToken && SS.fromHome && SS.onSlippage && SS.closeBlocked && SS.onSheetClosed);
+        SS.ui.refreshMs = 600000; // the 15 s price refresh never fires inside this test
+        global.swUpdateButton = () => { btn = null; SS.button({ dim: label => { btn = { label, active: false }; }, active: (label, icon, fn) => { btn = { label, active: true, fn }; } }); };
+        global.swHandleAction = () => SS.review();
+        global.swOnAmountChange = () => { SW.fromAmount = $$('sw-from-amount').value; global.swUpdateButton(); clearTimeout(dbt); dbt = setTimeout(() => { if (SS.active()) SS.fetchQuote(); }, 5); };
+        global._swSetToAmount = (v, u) => { $$('sw-to-amount').textContent = v; if (u !== undefined) $$('sw-to-usd').textContent = u; };
+        global.swFormatAmount = v => String(v); global.swRenderDexComparison = () => { rendered.push(SW.quotes.map(q => [q.dex, q.output, q.impact])); };
+        global._swResetAmount = () => { $$('sw-from-amount').value = ''; SW.fromAmount = ''; };
+        global.swUpdateUI = () => {}; global._swUpdateConnectBtn = () => {}; global._swFmtBal = (v, d) => String(parseFloat(Number(v).toFixed(Math.min(d, 8))));
+        global.switchPage = p => { pages.push(p); };
+        global.setSwapChain = (ch, save) => { SW.network = { id: ch.id || String(ch.chainId), name: ch.name, chainId: ch.chainId }; saves.push(save); SS.onChainSet(); };
+        global.swOpenConfirm = () => { modal().classList.add('open'); };
+        global.swCloseConfirm = () => { if (SS.active() && SS.closeBlocked()) return; modal().classList.remove('open'); if (SS.active()) SS.onSheetClosed(); }; // (what swap-confirm-and-execute.js does)
+
         let held = []; rpc.getTokenAccountsByOwner = async (o, p) => (p === TOK ? held : []);
         const acct4 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
-        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_swap_slip_v1;
+        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1;
         resetJ(); resetST(); chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0);
-        const QW = 40;
+        const QW = 60, orders = () => httpLog.filter(h => h.u.startsWith(V2 + '/order')), lastParams = () => new URL(orders()[orders().length - 1].u).searchParams, T = SS.trade();
+        const amt = $$('sw-from-amount'); const quoteIt = async () => { amt.value = '1'; swOnAmountChange(); await wait(QW); };
 
-        // Home hook: only on the Solana pill
-        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(SW.fromHome(), false); SOL.home.isActive = () => true; eq(SW.fromHome(), true); assert.ok(open('sol-swap-overlay')); await wait(QW); SW.close(); SOL.home.isActive = ia; }
-        backing.one_solana_enabled = '0'; eq(SW.open(), false); assert.ok(/switched off/.test(toasts4.pop())); delete backing.one_solana_enabled;
+        // EVM ids and the flag-off case never take a Solana branch; nothing is fetched for an EVM chain
+        eq(SS.active(), false); T.sending = true; eq(SS.closeBlocked(), false, 'EVM: the Confirm sheet is never held back'); T.sending = false;
+        httpLog.length = 0; await SS.fetchQuote(); eq(httpLog.length, 0, 'no quote request on an EVM chain');
+        backing.one_solana_enabled = '0'; SW.network = SOL_NET; T.sending = true; eq(SS.closeBlocked(), false, 'flag off: no Solana branch'); T.sending = false; eq(SS.fromHome(), false); eq(await SS.openToken('native'), false); SW.network = EVM_NET; delete backing.one_solana_enabled;
 
-        // open: balance, default pair SOL -> USDC, button states
-        eq(SW.open(), true); await wait(QW);
-        eq([txt('sol-sw-bal'), txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), txt('sol-sw-from-addr')], ['Balance 5 SOL', 'SOL', 'USDC', FROM]); assert.ok(/TxGroup/.test(txt('sol-sw-from-name')));
-        eq(txt('sol-sw-btn-label'), 'Enter an amount'); eq($$('sol-sw-btn').disabled, true); eq($$('sol-sw-slip').all('sol-tier').map(b => b.textContent), ['Auto', '0.5%', '1%', '3%']); assert.ok(/Jupiter picks/.test(txt('sol-sw-slip-hint')));
-        // amount -> debounced quote preview
-        httpLog.length = 0; SW.onAmount({ value: '1' }); eq(txt('sol-sw-btn-label'), 'Getting price…'); await wait(QW);
-        eq(txt('sol-sw-btn-label'), 'Review'); eq($$('sol-sw-btn').disabled, false); eq(txt('sol-sw-recv-amt'), '150'); assert.ok(/≈ \$150\.00/.test(txt('sol-sw-pay-usd')) && /≈ \$150\.00/.test(txt('sol-sw-recv-usd')));
-        { const d = txt('sol-swap-overlay') + txt('sol-sw-details'); assert.ok(/1 SOL ≈ 150 USDC/.test(d) && /0\.12%/.test(d) && /149\.25 USDC/.test(d) && /Jupiter · Raydium CLMM, Orca, Meteora b/.test(d), d); }
-        eq(httpLog.filter(h => h.u.startsWith(V2 + '/order')).length, 1, 'one preview request'); eq(new URL(httpLog[0].u).searchParams.get('taker'), null);
-        // slippage choice: remembered and sent
-        $$('sol-sw-slip').all('sol-tier')[2].onclick(); eq(backing.one_sol_swap_slip_v1, '100'); await wait(QW); eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('slippageBps'), '100');
-        $$('sol-sw-slip').all('sol-tier')[3].onclick(); assert.ok(/High slippage/.test(txt('sol-sw-slip-hint'))); $$('sol-sw-slip').all('sol-tier')[0].onclick(); await wait(QW);
-        // validation, Max, impact block, quote errors
-        SW.onAmount({ value: '10' }); eq(txt('sol-sw-btn-label'), 'Not enough SOL'); SW.onAmount({ value: '0.0000000001' }); eq(txt('sol-sw-btn-label'), 'Too many decimals'); assert.ok(/up to 9 decimals/.test(txt('sol-sw-status')));
-        SW.setPct(100); eq(SOL.parseUnits($$('sol-sw-amount').value, 9), 5000000000n - 890880n - 3000000n, 'Max keeps rent + 0.003 SOL'); await wait(QW);
-        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.3' }) }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Price impact too high'); eq($$('sol-sw-btn').disabled, true); assert.ok(/30\.0%/.test(txt('sol-sw-status')));
-        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.06' }) }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Review'); assert.ok(/price impact is high/.test(txt('sol-sw-notes')));
-        J.order = () => ({ status: 400, json: { error: 'no route' } }); SW.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-sw-btn-label'), 'Can’t swap'); assert.ok(/No route/.test(txt('sol-sw-status'))); resetJ();
-        J.order = () => ({ status: 503, json: null }); SW.onAmount({ value: '1' }); await wait(QW); assert.ok(/backup swap service/.test(txt('sol-sw-notes'))); resetJ();
-        SW.onAmount({ value: '1' }); await wait(QW);
+        // Home Swap button: only on the Solana pill, and the Swap chain is switched for this visit only (not saved)
+        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(SS.fromHome(), false); eq(pages.length, 0, 'EVM Home: the normal Swap page opens');
+          SOL.home.isActive = () => true; eq(SS.fromHome(), true); eq(pages, ['swap']); assert.ok(SS.active()); eq(saves[saves.length - 1], false, 'runtime only: the saved Swap network stays'); SOL.home.isActive = ia; }
+        await wait(120); { const tk = SS.tokens(); SW.fromToken = tk[0]; SW.toToken = tk[1]; } swUpdateButton(); eq([btn.label, btn.active], ['Enter Amount', false]);
 
-        // review -> confirm sheet built from the checked, simulated transaction
-        await SW.review(); assert.ok(open('sol-sw-confirm-overlay'));
-        eq([txt('sol-swcf-pay'), txt('sol-swcf-recv')], ['1 SOL', '150 USDC']); { const rows = txt('sol-swcf-rows'); assert.ok(/Minimum received149\.25 USDC/.test(rows) && /SlippageAuto \(0\.5%\)/.test(rows) && /Network fee≈ 0\.000008 SOL/.test(rows), rows); }
-        assert.ok(/opens 1 token account/.test(txt('sol-swcf-warn')) && /Checked before signing/.test(txt('sol-swcf-warn')));
-        // confirmed: overlay with Solscan, History entry, page closed
-        const signedBefore = httpLog.filter(h => h.u === V2 + '/execute').length; await SW.confirm();
-        eq(SW.isOpen(), false); eq(sso.length, 1); eq([sso[0].failed, sso[0].fromSym, sso[0].toSym, sso[0].fromAmt, sso[0].toAmt, sso[0].explorerBase, sso[0].chainName, sso[0].dex], [false, 'SOL', 'USDC', '1', '150.1', 'https://solscan.io/tx/', 'Solana', 'Jupiter'], 'actual amounts from /execute');
+        // amount -> quote becomes one row of the Live Router list and fills the receive box
+        httpLog.length = 0; amt.value = '1'; swOnAmountChange(); eq(btn.label, 'Finding route…'); await wait(QW);
+        eq([btn.label, btn.active], ['SWAP NOW', true]); eq(txt('sw-to-amount'), '150'); assert.ok(/≈ \$150\.00/.test(txt('sw-to-usd')));
+        eq(SW.quotes.length, 1); eq([SW.quotes[0].dex, SW.quotes[0].apiSource, SW.quotes[0].output, SW.quotes[0].impact], ['Jupiter', 'jupiter', 150, -0.12]); assert.ok(/^≈ 0\.0000\d+ SOL$/.test(SW.quotes[0].gasFee), SW.quotes[0].gasFee);
+        eq([$$('sw-dex-compare').style.display, txt('sw-badge-text'), $$('sw-quote-loading').style.display], ['block', 'LIVE · Jupiter', 'none']); assert.ok(rendered.length >= 1);
+        eq(orders().length, 1, 'one preview request'); eq(new URL(orders()[0].u).searchParams.get('taker'), null, 'a preview has no taker');
+        // slippage from the existing settings sheet replaces Auto and re-quotes
+        SW.slippage = 1; SS.onSlippage(); await wait(QW); eq(lastParams().get('slippageBps'), '100'); SW.slippage = 3; SS.onSlippage(); await wait(QW); eq(lastParams().get('slippageBps'), '300'); SW.slippage = 0.5; SS.onSlippage(); await wait(QW); eq(lastParams().get('slippageBps'), '50');
+        T.slipUser = false; // (a fresh page is on Auto again)
+        // validation, Max, price impact, quote errors
+        amt.value = '0.0000000001'; swOnAmountChange(); eq(btn.label, 'Too many decimals');
+        SS.setMax(); eq(SOL.parseUnits(amt.value, 9), 5000000000n - 890880n - 3000000n, 'Max keeps rent + 0.003 SOL'); await wait(QW); eq(btn.active, true);
+        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.3' }) }); await quoteIt(); eq([btn.label, btn.active], ['Price impact too high', false]); eq(SW.quotes[0].impact, -30);
+        J.order = q => ({ status: 200, json: order(q, { priceImpactPct: '0.06' }) }); await quoteIt(); eq([btn.label, btn.active], ['SWAP NOW', true]); assert.ok(/price impact is high/.test(txt('sw-sol-notes'))); eq($$('sw-sol-notes').style.display, 'flex');
+        J.order = () => ({ status: 400, json: { error: 'no route' } }); await quoteIt(); eq(btn.label, 'Can’t swap'); assert.ok(/No route/.test(txt('sw-error-box'))); eq([$$('sw-error-box').style.display, $$('sw-dex-compare').style.display], ['block', 'none']); resetJ();
+        J.order = () => ({ status: 503, json: null }); await quoteIt(); assert.ok(/backup swap service/.test(txt('sw-sol-notes'))); resetJ();
+
+        // review -> the existing Confirm swap sheet, built from the checked and simulated transaction
+        await quoteIt(); eq(btn.active, true); await SS.review(); assert.ok(isOpen(), 'the existing Confirm swap sheet opens');
+        eq([txt('sw-conf-from-amt'), txt('sw-conf-from-sym'), txt('sw-conf-to-amt'), txt('sw-conf-to-sym')], ['1', 'SOL', '150', 'USDC']); assert.ok(/≈ \$150\.00/.test(txt('sw-conf-from-usd')));
+        eq([txt('sw-conf-rate'), txt('sw-conf-slip'), txt('sw-conf-min'), txt('sw-conf-gas'), txt('sw-conf-impact')], ['1 SOL = 150 USDC', 'auto 0.5%', '149.25 USDC', '≈ 0.000008 SOL', '-0.120%']);
+        { const d = txt('sw-conf-dex-label'); assert.ok(/Best price · Jupiter · Raydium CLMM, Orca, Meteora b/.test(d), d); }
+        assert.ok(/opens 1 token account/.test(txt('sw-conf-sol-notes')) && /Checked before signing/.test(txt('sw-conf-sol-notes'))); eq([$$('sw-conf-sol-status').style.display, txt('sw-conf-execute-btn')], ['none', 'Confirm swap']);
+        // confirmed: the existing success overlay with Solscan, a History entry, the page is emptied
+        const execBefore = httpLog.filter(h => h.u === V2 + '/execute').length; await SS.confirm();
+        eq(sso.length, 1); eq([sso[0].failed, sso[0].fromSym, sso[0].toSym, sso[0].fromAmt, sso[0].toAmt, sso[0].explorerBase, sso[0].chainName, sso[0].dex], [false, 'SOL', 'USDC', '1', '150.1', 'https://solscan.io/tx/', 'Solana', 'Jupiter'], 'actual amounts from /execute');
         assert.ok(/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(sso[0].hash)); eq([hist[0].type, hist[0].chainId, hist[0].wallet, hist[0].fromToken, hist[0].toToken, hist[0].failed, hist[0].hash], ['swap', SOL.CHAIN_ID, FROM, 'SOL', 'USDC', false, sso[0].hash]);
-        eq(httpLog.filter(h => h.u === V2 + '/execute').length, signedBefore + 1);
+        eq(httpLog.filter(h => h.u === V2 + '/execute').length, execBefore + 1); assert.ok(!isOpen()); eq([amt.value, txt('sw-to-amount'), $$('sw-dex-compare').style.display], ['', '—', 'none']);
         // refused before landing: nothing swapped, the sheet says so, Close returns to the page
-        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); J.exec = () => ({ status: 400, json: { status: 'Failed', code: -2003 } });
-        await SW.confirm(); assert.ok(/quote expired/.test(txt('sol-swcf-status')) && /Nothing was swapped/.test(txt('sol-swcf-status'))); eq(txt('sol-swcf-btn-label'), 'Close'); await SW.confirm(); assert.ok(!open('sol-sw-confirm-overlay') && SW.isOpen()); resetJ();
+        await quoteIt(); await SS.review(); J.exec = () => ({ status: 400, json: { status: 'Failed', code: -2003 } });
+        await SS.confirm(); assert.ok(/quote expired/.test(txt('sw-conf-sol-status')) && /Nothing was swapped/.test(txt('sw-conf-sol-status'))); eq(txt('sw-conf-execute-btn'), 'Close'); assert.ok(isOpen()); await SS.confirm(); assert.ok(!isOpen()); resetJ();
         // on-chain failure
-        await wait(QW); await SW.review(); J.exec = () => ({ status: 200, json: { status: 'Failed', code: -1005 } }); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 3, err: { InstructionError: [3, { Custom: 6001 }] } }];
-        await SW.confirm(); eq(sso[1].failed, true); assert.ok(/slippage/.test(sso[1].failMsg)); eq(hist[1].failed, true); eq(SW.isOpen(), false); resetJ();
-        // unknown: Solscan link, a second tap / backdrop only closes, never a second swap
-        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); let ex = 0; J.exec = () => { ex++; return { status: 503, json: null }; };
-        await SW.confirm(); assert.ok(/Check Solscan/.test(txt('sol-swcf-status'))); assert.ok($$('sol-swcf-link').href.startsWith('https://solscan.io/tx/')); eq($$('sol-swcf-cancel').disabled, true); const ex1 = ex;
-        SW.closeConfirm(); eq(SW.isOpen(), false, 'backdrop closes the whole page'); eq(ex, ex1); resetJ();
-        // stale review is re-priced and shown again before anything is signed
-        { let t = 0; E.configure({ now: () => t }); SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); await SW.review(); t = 25000; let ex2 = 0; J.exec = () => { ex2++; return { status: 200, json: { status: 'Success' } }; };
-          await SW.confirm(); eq(ex2, 0); assert.ok(/price was updated/.test(txt('sol-swcf-status'))); eq(txt('sol-swcf-btn-label'), 'Confirm swap'); await SW.confirm(); eq(ex2, 1); E.configure({ now: null }); resetJ(); }
-        // a transaction that fails the check never reaches the confirm sheet
-        SW.open(); await wait(QW); SW.onAmount({ value: '1' }); await wait(QW); J.tx = () => swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 4000000000 })] });
-        await SW.review(); assert.ok(!open('sol-sw-confirm-overlay')); assert.ok(/safety check/.test(txt('sol-sw-status'))); resetJ(); await wait(QW);
-        // locked wallet at confirm: error, sheet stays
-        await SW.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SW.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sol-swcf-status'))); assert.ok(open('sol-sw-confirm-overlay')); SW.closeConfirm(); SW.closeConfirm();
-        // token sheets: pay = held tokens only, receive = catalog + paste a mint
-        held = [acct4(USDC, '2500000', 6)]; SW.close(); SW.open(); await wait(QW);
-        SW.openTokens('pay'); { const rows = $$('sol-sw-token-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/2\.5 USDC/.test(rows[1].textContent)); eq($$('sol-sw-mint-wrap').style.display, 'none'); await rows[1].onclick(); }
-        eq([txt('sol-sw-pay-sym'), txt('sol-sw-bal'), txt('sol-sw-recv-sym')], ['USDC', 'Balance 2.5 USDC', 'Select'], 'paying with the receive token clears the receive side'); eq(txt('sol-sw-btn-label'), 'Select a token');
-        SW.openTokens('recv'); { const rows = $$('sol-sw-token-list').all('sol-wp-row'); assert.ok(rows.length >= 5 && /SOL/.test(rows[0].textContent)); eq($$('sol-sw-mint-wrap').style.display, ''); await rows[0].onclick(); }
-        eq(txt('sol-sw-recv-sym'), 'SOL'); SW.setPct(100); eq($$('sol-sw-amount').value, '2.5', 'token Max = full balance'); await wait(QW); eq(txt('sol-sw-btn-label'), 'Review'); eq(new URL(httpLog[httpLog.length - 1].u).searchParams.get('outputMint'), WSOL, 'SOL is quoted as wSOL');
-        await SW.flip(); eq([txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), $$('sol-sw-amount').value], ['SOL', 'USDC', ''], 'flip swaps sides and clears the amount');
-        SW.openTokens('recv'); $$('sol-sw-mint').value = '0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe'; await SW.addMint(); assert.ok(/Ethereum-style/.test(txt('sol-sw-mint-hint')));
-        $$('sol-sw-mint').value = 'nope'; await SW.addMint(); assert.ok(/not a valid Solana token/.test(txt('sol-sw-mint-hint')));
-        { const M = randAddr(); chain.mints[M] = mintAcct(T22, 6, ['transferHook']); $$('sol-sw-mint').value = M; await SW.addMint(); assert.ok(/token-2022/.test(txt('sol-sw-mint-hint'))); assert.ok(open('sol-sw-token-overlay'), 'the sheet stays open on an error'); }
-        { const M = randAddr(); chain.mints[M] = mintAcct(TOK, 4); $$('sol-sw-mint').value = M; await SW.addMint(); assert.ok(!open('sol-sw-token-overlay')); eq(txt('sol-sw-recv-sym'), M.slice(0, 4) + '…' + M.slice(-4)); assert.ok(/verified list/.test(txt('sol-sw-notes')), 'unknown mint warning'); }
-        SW.closeTokens();
-        // wallet switch reloads; a lock closes an idle page
-        SOL.emit('store:selected', { address: S3.getGroup(g3.id).wallets[1].address }); await wait(QW); eq(txt('sol-sw-from-addr'), S3.getGroup(g3.id).wallets[1].address); eq($$('sol-sw-amount').value, '');
-        SOL.emit('store:locked'); eq(SW.isOpen(), false);
-        // open({ inputMint, outputMint, amount }) pre-fills
-        held = [acct4(USDC, '2500000', 6)]; S3.setSelected(g3.id, 0); SW.open({ inputMint: USDC, outputMint: WSOL, amount: '1.5' }); await wait(QW * 2); eq([txt('sol-sw-pay-sym'), txt('sol-sw-recv-sym'), $$('sol-sw-amount').value, txt('sol-sw-btn-label')], ['USDC', 'SOL', '1.5', 'Review']); SW.close();
-        SW.open({ inputMint: 'bad', amount: '1e9' }); await wait(QW); eq([txt('sol-sw-pay-sym'), $$('sol-sw-amount').value], ['SOL', '']); SW.close();
+        await wait(QW); await SS.review(); J.exec = () => ({ status: 200, json: { status: 'Failed', code: -1005 } }); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 3, err: { InstructionError: [3, { Custom: 6001 }] } }];
+        await SS.confirm(); eq(sso[1].failed, true); assert.ok(/slippage/.test(sso[1].failMsg)); eq(hist[1].failed, true); assert.ok(!isOpen()); resetJ();
+        // unknown: Solscan link in the sheet; closing never sends a second swap
+        await quoteIt(); await SS.review(); let ex = 0; J.exec = () => { ex++; return { status: 503, json: null }; };
+        await SS.confirm(); assert.ok(/Check Solscan/.test(txt('sw-conf-sol-status'))); assert.ok($$('sw-conf-sol-link').href.startsWith('https://solscan.io/tx/')); eq([$$('sw-conf-sol-link').style.display, txt('sw-conf-execute-btn')], ['block', 'Close']); const ex1 = ex;
+        swCloseConfirm(); assert.ok(!isOpen()); eq([ex, amt.value, T.unknown], [ex1, '', false]); resetJ();
+        // the sheet cannot be closed while the swap is being sent
+        await quoteIt(); await SS.review(); T.sending = true; swCloseConfirm(); assert.ok(isOpen(), 'held open while sending'); T.sending = false; swCloseConfirm(); assert.ok(!isOpen());
+        // a stale review is re-priced and shown again before anything is signed
+        { let t = 0; E.configure({ now: () => t }); await quoteIt(); await SS.review(); t = 25000; let ex2 = 0; J.exec = () => { ex2++; return { status: 200, json: { status: 'Success' } }; };
+          await SS.confirm(); eq(ex2, 0); assert.ok(/price was updated/.test(txt('sw-conf-sol-status'))); eq(txt('sw-conf-execute-btn'), 'Confirm swap'); await SS.confirm(); eq(ex2, 1); E.configure({ now: null }); resetJ(); }
+        // a transaction that fails the check never reaches the sheet
+        await quoteIt(); J.tx = () => swapTx({ extra: [W3.SystemProgram.transfer({ fromPubkey: pk(FROM), toPubkey: pk(randAddr()), lamports: 4000000000 })] });
+        await SS.review(); assert.ok(!isOpen()); assert.ok(/safety check/.test(txt('sw-error-box'))); resetJ(); await wait(QW);
+        // locked wallet at confirm: error, sheet stays; a changed wallet is refused
+        await SS.review(); { const kf = S3.keypairFor; S3.keypairFor = () => null; await SS.confirm(); S3.keypairFor = kf; } assert.ok(/locked/i.test(txt('sw-conf-sol-status'))); assert.ok(isOpen()); eq(txt('sw-conf-execute-btn'), 'Close'); swCloseConfirm(); await wait(QW);
+        await SS.review(); { const st = SS.state(), f0 = st.from; st.from = randAddr(); await SS.confirm(); st.from = f0; } assert.ok(/wallet changed/.test(txt('sw-conf-sol-status'))); swCloseConfirm(); await wait(QW);
+        // a lock empties the sheet and the review
+        await SS.review(); assert.ok(isOpen()); SOL.emit('store:locked'); assert.ok(!isOpen()); eq(T.ready, null); SOL.emit('store:loaded', { unlocked: true }); await wait(QW);
 
-        assert.deepStrictEqual(htmlSets4, [], 'the swap page never sets innerHTML');
-        SP.configure({ fetchJson: null, now: null }); delete global.document; delete global.Image; delete global.saveTxToHistory; delete global._ssoOpen; }
+        // other pairs: pay USDC / receive SOL (SOL is quoted as wSOL); receive tokens known by mint only (decimals from the chain, unverified warning)
+        held = [acct4(USDC, '2500000', 6)]; await SS.loadBalances(true); await wait(QW);
+        assert.ok(await SS.pick(USDC, 'from')); assert.ok(await SS.pick('native', 'to')); amt.value = '2.5'; httpLog.length = 0; swOnAmountChange(); await wait(QW);
+        { const u = lastParams(); eq([u.get('inputMint'), u.get('outputMint'), u.get('amount')], [USDC, WSOL, '2500000']); }
+        { const M = randAddr(), JM = SOL.tokens.DEFAULTS.filter(d => d.symbol === 'JUP')[0].mint; chain.mints[M] = mintAcct(TOK, 4); chain.mints[JM] = mintAcct(TOK, 6); let pending = null;
+          SS.filter(M, { all: () => SS.tokens(), render() {}, setPending: t => { pending = t; } }); await wait(80); assert.ok(pending && pending.sol.unknown); assert.ok(SS.usePasted(pending, 'to')); eq(SW.toToken.decimals, 4);
+          swOnAmountChange(); await wait(QW); assert.ok(/verified list/.test(txt('sw-sol-notes')), 'unverified token warning on the page');
+          SW.toToken = SS.tokens().filter(x => x.sol.mint === JM)[0]; eq(SW.toToken.decimals, null); swOnAmountChange(); await wait(QW); eq([SW.toToken.decimals, lastParams().get('outputMint'), btn.active], [6, JM, true]); }
 
-      // wiring + source rules
-      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), home = fs.readFileSync(path.join(root, '..', 'html-src/partials/page-home.html'), 'utf8');
-        for (const re of [/sol-swap\.js/g, /sol-swap-ui\.js/g, /styles\/features\/solana\/sol-swap\.css/g, /partials\/solana\/sol-swap-overlays\.html/g]) eq((idx.match(re) || []).length, 1, String(re));
-        assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-swap-ui.js') && idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-family.js'));
-        assert.ok(idx.indexOf('sol-swap-overlays.html') < idx.indexOf('sol-home-overlays.html'), 'the wallet picker sits above the swap page');
-        eq((home.match(/SOL\.swap\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks Solana first');
-        eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first (P5 replaced the P4 guard)');
-        { const tt = [], had = global.activeHomeChainId; global.showToast = m => tt.push(m); global.activeHomeChainId = 8453; eq(SOL.home.notYet('Bridge'), false); eq(tt.length, 0); assert.ok(SOL.family, 'family registered');
-          global.activeHomeChainId = SOL.CHAIN_ID; eq(SOL.home.notYet('Bridge'), true); assert.ok(/Bridge isn.t available for Solana yet/.test(tt[0])); global.activeHomeChainId = had; }
+        // leaving Solana clears the Solana side of the page; the Home token card opens the same page with the token in the Pay box
+        SW.network = EVM_NET; SS.onChainSet(); assert.ok(!SS.active()); eq([T.quote, T.ready, $$('sw-sol-notes').style.display], [null, null, 'none']);
+        { const ia = SOL.home.isActive; SOL.home.isActive = () => true; pages.length = 0; eq(await SS.openToken(USDC), true); eq(pages, ['swap']); assert.ok(SS.active()); eq([SW.fromToken.sym, SW.fromToken.balance], ['USDC', 2.5]); SOL.home.isActive = ia; }
+
+        assert.deepStrictEqual(htmlSets4, [], 'the Swap branch never sets innerHTML');
+        SS.reset(); clearTimeout(dbt); SW.network = EVM_NET; SS.onChainSet();
+        SP.configure({ fetchJson: null, now: null });
+        for (const k of ['SW', 'swUpdateButton', 'swHandleAction', 'swOnAmountChange', '_swSetToAmount', 'swFormatAmount', 'swRenderDexComparison', '_swResetAmount', 'swUpdateUI', '_swUpdateConnectBtn', '_swFmtBal', 'switchPage', 'setSwapChain', 'swOpenConfirm', 'swCloseConfirm', 'showToast', 'haptic', 'document', 'Image', 'saveTxToHistory', '_ssoOpen']) delete global[k]; }
+
+      // wiring + source rules (P8: Swap runs on the existing page; the separate Solana Swap screens are gone)
+      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), H = f => fs.readFileSync(path.join(root, '..', 'html-src', f), 'utf8'), idx = H('index.src.html'), home = H('partials/page-home.html'), W = 'scripts/features/swap/swap-wallet-drawer/';
+        for (const re of [/sol-swap\.js/g, /swap-flow-solana-trade\.js/g, /styles\/features\/swap\/swap-solana\.css/g]) eq((idx.match(re) || []).length, 1, String(re));
+        assert.ok(!idx.includes('sol-swap-ui') && !idx.includes('sol-swap-overlays'), 'the separate Solana Swap page is gone');
+        assert.ok(!fs.existsSync(path.join(root, 'scripts/features/solana/sol-swap-ui.js')) && !fs.existsSync(path.join(root, '..', 'html-src/partials/solana/sol-swap-overlays.html')));
+        assert.ok(idx.indexOf('sol-tx.js') < idx.indexOf('sol-swap.js') && idx.indexOf('sol-swap.js') < idx.indexOf('sol-family.js'));
+        assert.ok(idx.indexOf('swap-flow-solana.js') < idx.indexOf('swap-flow-solana-trade.js'), 'the trading half extends SwapSol');
+        eq((home.match(/SwapSol\.fromHome\(\)\)\)switchPage\('swap'\)/g) || []).length, 2, 'Home Swap (click + touch) asks the Solana branch first'); assert.ok(!home.includes('SOL.swap.fromHome'));
+        eq((home.match(/BridgeSol\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks the Bridge branch first (P10)');
+        assert.ok(SOL.family, 'family registered'); assert.ok(!('notYet' in SOL.home), 'P15: the PR #12 "not available for Solana yet" guard is gone');
         assert.ok(/opts\.explorerBase/.test(rd('scripts/features/swap/swap-success-overlay.js')), 'the success overlay honours explorerBase');
-        const part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-swap-overlays.html'), 'utf8'), ui = rd('scripts/features/solana/sol-swap-ui.js');
-        for (const m of ui.matchAll(/\$\('([a-z0-9-]+)'\)/g)) assert.ok(part.includes('id="' + m[1] + '"'), 'markup has #' + m[1]);
-        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(ui), 'the swap screens never read a secret or write HTML');
+        // every existing swap function takes one early branch; Expert mode never skips the sheet on Solana; a held-open sheet while sending
+        const ce = rd(W + 'swap-confirm-and-execute.js');
+        for (const n of ['SwapSol.review()', 'SwapSol.confirm()', 'SwapSol.closeBlocked()', 'SwapSol.onSheetClosed()']) assert.ok(ce.includes(n), 'swap-confirm-and-execute.js has ' + n);
+        assert.ok(ce.indexOf('SwapSol.review()') < ce.indexOf('if (SW.expertMode)'), 'Solana goes through the sheet before Expert mode can skip it');
+        assert.ok(rd('scripts/features/swap/swap-confirm-sheet.js').includes('SwapSol.closeBlocked()'), 'the sheet animation wrapper honours the held-open rule');
+        eq((rd(W + 'swap-token-select-and-settings.js').match(/SwapSol\.onSlippage\(\)/g) || []).length, 2, 'both slippage inputs tell the Solana branch');
+        assert.ok(rd('scripts/features/solana/sol-home.js').includes('SwapSol.openToken'), 'a Solana Home card opens the Swap page');
+        { const h = rd('scripts/features/solana/sol-home.js'); assert.ok(/card\._lpAt && Date\.now\(\) - card\._lpAt < 900/.test(h) && !/card\._lp\b/.test(h), 'a long press blocks only the click that follows it, never a later tap'); }
+        // the router row: on Solana a tap on the single Jupiter row never runs the EVM route picker
+        { const src = rd('scripts/features/swap/swap-wallet-drawer/swap-dex-comparison-and-info.js'), a = src.indexOf('function swSelectDex(idx)'), fn = src.slice(a, src.indexOf('\n}', a) + 2);
+          const run = active => { const sw = { quotes: [{ dex: 'Jupiter', output: 1, txData: null }], _manualDexName: 'untouched' }; let threw = false;
+            try { new Function('SW', 'window', 'SwapSol', fn + '\nswSelectDex(0);')(sw, { SwapSol: { active: () => active } }, { active: () => active }); } catch (e) { threw = true; }
+            return [sw._manualDexName, threw]; };
+          eq(run(true), ['untouched', false], 'Solana: nothing happens'); eq(run(false)[0], null, 'EVM: the row is picked as before'); }
+        // markup: every id the trade file writes to exists in the page or the sheet partial
+        const tr = rd('scripts/features/swap/swap-flow-solana-trade.js'), parts = H('partials/page-swap.html') + H('partials/sw-confirm-modal.html');
+        for (const m of tr.matchAll(/\$\('([a-z0-9-]+)'\)/g)) assert.ok(parts.includes('id="' + m[1] + '"'), 'markup has #' + m[1]);
+        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML/.test(tr), 'the swap branch never reads a secret or writes HTML'); assert.ok(!/\b\d+n\b/.test(tr), 'BigInt(...) not literals (older WebViews)');
         const eng = rd('scripts/features/solana/sol-swap.js'); eq((eng.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n').match(/keypairFor\(/g) || []).length, 1, 'one key access, inside execute()'); assert.ok(/var kp = SOL\.store\.keypairFor\(req\.taker\)/.test(eng)); assert.ok(!/innerHTML|document\.|revealSecret|revealPhrase/.test(eng));
-        for (const f of ['sol-swap.js', 'sol-swap-ui.js']) assert.ok(!/\b\d+n\b/.test(rd('scripts/features/solana/' + f)), f + ' uses BigInt(...) not literals (older WebViews)'); }
+        assert.ok(!/\b\d+n\b/.test(eng), 'sol-swap.js uses BigInt(...) not literals (older WebViews)'); }
 
       rpc.getMultipleAccounts = savedP4.gma; rpc.simulate = savedP4.sim; rpc.getAccountInfo = savedP4.gai; rpc.getTokenAccountsByOwner = savedP4.gta; E.configure({ http: null, sleep: null, now: null, minGapMs: 1100, execPollMs: 2500, execAttempts: 8 }); E._reset(); }
 
@@ -1487,114 +1781,7 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         eq((code.match(/keypairFor\(/g) || []).length, 1, 'one place reads a secret'); assert.ok(!/innerHTML|document\.|revealSecret|revealPhrase|secretKey|parseSecret/.test(code)); assert.ok(!/\b\d+n\b/.test(src), 'BigInt(...) only, no n literals');
         assert.ok(!/[Aa]pi[_-]?[Kk]ey\s*[:=]\s*['"][A-Za-z0-9-]{16,}/.test(src), 'no key in the source'); }
 
-      // ══ P5 Bridge screens (sol-bridge-ui.js, mini DOM, mocked LI.FI + chain) ══
-      { const htmlSets = [], reg = {}, SP = SOL.prices;
-        class N5 { constructor(tag) { this.tag = tag; this.className = ''; this.children = []; this.parentNode = null; this.dataset = {}; this.style = {}; this._text = ''; this.id = ''; this.value = ''; this.disabled = false; this.attrs = {}; }
-          get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
-          set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
-          get innerHTML() { return ''; } set innerHTML(v) { if (String(v) !== '') htmlSets.push(String(v)); this.children = []; this._text = ''; }
-          appendChild(c) { if (c.parentNode) c.remove(); c.parentNode = this; this.children.push(c); return c; }
-          remove() { if (this.parentNode) { const a = this.parentNode.children; a.splice(a.indexOf(this), 1); this.parentNode = null; } }
-          removeChild(c) { c.remove(); return c; }
-          setAttribute(k, v) { this.attrs[k] = v; } removeAttribute(k) { delete this.attrs[k]; delete this[k]; }
-          get href() { return this.attrs.href; } set href(v) { this.attrs.href = v; }
-          get classList() { const s = this; const set = () => new Set(s.className.split(/\s+/).filter(Boolean)); return { add(c) { const x = set(); x.add(c); s.className = [...x].join(' '); }, remove(c) { const x = set(); x.delete(c); s.className = [...x].join(' '); }, contains(c) { return set().has(c); } }; }
-          all(cls) { const out = []; const w = n => n.children.forEach(c => { if (c.className.split(/\s+/).includes(cls)) out.push(c); w(c); }); w(this); return out; } }
-        global.Image = class extends N5 { constructor() { super('img'); } };
-        global.document = { getElementById: id => reg[id] || (reg[id] = Object.assign(new N5('div'), { id })), createElement: t => new N5(t), addEventListener() {}, readyState: 'complete' };
-        const $$ = id => document.getElementById(id), txt = id => $$(id).textContent, wait = ms => new Promise(r => setTimeout(r, ms)), isOpen = id => $$(id).classList.contains('open');
-        const toasts = []; global.showToast = m => { toasts.push(String(m)); }; global.haptic = () => {};
-        const hist = []; global.saveTxToHistory = e => { hist.push(e); }; global.loadTxHistory = () => hist; global.saveTxHistory = () => {};
-        const KEYS = ['0x' + '11'.repeat(32), '0x' + '22'.repeat(32)], EVM = KEYS.map(k => ethers.computeAddress(k));
-        global.loadWalletGroups = () => [{ id: 'evm-g', name: 'Main <b>', keys: KEYS.slice(), labels: ['Hot', ''] }];
-        const getGroup0 = S3.getGroup; S3.getGroup = id => { const g = getGroup0.call(S3, id); return g && id === g3.id ? Object.assign({}, g, { linkedGroupId: 'evm-g' }) : g; };
-        load('scripts/features/solana/sol-bridge-ui.js'); assert.ok(B.open && B.review && B.confirm && B.fromHome);
-        B.ui.quoteDelay = 0; B.ui.refreshMs = 600000; B.ui.pollMs = 0; B.ui.pollMax = 5;
-        const acct5 = (mint, amount, decimals) => ({ account: { owner: TOK, data: { parsed: { info: { mint, state: 'initialized', tokenAmount: { amount, decimals } } } } } });
-        rpc.getTokenAccountsByOwner = async (o, p) => (p === TOK ? [acct5(USDC, '20000000', 6)] : []);
-        SP.configure({ now: null, fetchJson: async url => (url.startsWith('https://lite-api.jup.ag/') ? { [WSOL]: { usdPrice: 150, priceChange24h: 1 }, [USDC]: { usdPrice: 1, priceChange24h: 0 } } : []) }); SP._reset(); delete backing.one_sol_prices_v1; delete backing.one_sol_bridge_slip_v1; delete backing.one_sol_bridge_dest_v1;
-        let refreshed = 0; const refresh0 = SOL.home.refresh; SOL.home.refresh = () => { refreshed++; };
-        resetL(); resetST(); chain.lamports[FROM] = 5000000000n; S3.setSelected(g3.id, 0); chain.sent = []; chain.statuses = [];
-        const QW = 40;
-
-        // Home hook: only on the Solana pill
-        { const ia = SOL.home.isActive; SOL.home.isActive = () => false; eq(B.fromHome(), false); SOL.home.isActive = () => true; eq(B.fromHome(), true); assert.ok(isOpen('sol-bridge-overlay')); await wait(QW); B.close(); SOL.home.isActive = ia; }
-        backing.one_solana_enabled = '0'; eq(B.open(), false); assert.ok(/switched off/.test(toasts.pop())); delete backing.one_solana_enabled;
-
-        // open: balance, defaults (Base, USDC), your own wallet pre-filled, button states
-        eq(B.open(), true); await wait(QW);
-        eq([txt('sol-br-bal'), txt('sol-br-pay-sym'), txt('sol-br-net-name'), txt('sol-br-recv-sym'), txt('sol-br-from-addr')], ['Balance 5 SOL', 'SOL', 'Base', 'USDC', FROM]); assert.ok(/TxGroup/.test(txt('sol-br-from-name')));
-        eq($$('sol-br-dest').value, EVM[0], 'the wallet that lines up with the Solana wallet is pre-filled'); assert.ok(/Your wallet: Hot/.test(txt('sol-br-dest-hint'))); eq(txt('sol-br-dest-label'), 'Receiving address on Base');
-        eq(txt('sol-br-btn-label'), 'Enter an amount'); eq($$('sol-br-btn').disabled, true); eq($$('sol-br-slip').all('sol-tier').map(b => b.textContent), ['Auto', '0.5%', '1%', '3%']);
-        // amount -> debounced route preview
-        log5.length = 0; B.onAmount({ value: '1' }); eq(txt('sol-br-btn-label'), 'Finding a route…'); await wait(QW);
-        eq(txt('sol-br-btn-label'), 'Review'); eq($$('sol-br-btn').disabled, false); eq(txt('sol-br-recv-amt'), '149'); assert.ok(/≈ \$150\.00/.test(txt('sol-br-pay-usd')) && /≈ \$149\.00/.test(txt('sol-br-recv-usd')));
-        { const d = txt('sol-br-details'); assert.ok(/1 SOL ≈ 149 USDC/.test(d) && /0\.7%/.test(d) && /148 USDC/.test(d) && /≈ 2 min/.test(d) && /≈ \$0\.75/.test(d) && /Mayan bSwift · Mayan Swift, Jupiter/.test(d), d); }
-        eq(log5.filter(u => u.includes('/quote?')).length, 1, 'one preview request'); eq(new URL(log5[0]).searchParams.get('toAddress'), EVM[0]);
-        // the destination decides the preview
-        B.onDest({ value: FROM }); eq(txt('sol-br-btn-label'), 'Invalid address'); assert.ok(/That is a Solana address/.test(txt('sol-br-dest-hint')));
-        { const flip = EVM[0].replace(/[a-f]/i, c => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())); B.onDest({ value: flip }); eq(txt('sol-br-btn-label'), 'Invalid address', 'a wrong mixed-case checksum'); }
-        B.onDest({ value: '' }); eq(txt('sol-br-btn-label'), 'Enter receiving address'); assert.ok(/A Solana address does not work here/.test(txt('sol-br-dest-hint')));
-        B.onDest({ value: EVM[1].toLowerCase() }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review'); assert.ok(/Not one of your wallets/.test(txt('sol-br-dest-hint')) === false, 'it is one of your wallets'); eq(new URL(log5[log5.length - 1]).searchParams.get('toAddress'), EVM[1], 'sent in checksum form');
-        { B.openWallets(); const rows = $$('sol-br-wallet-list').all('sol-wp-row'); eq(rows.length, 2); assert.ok(/Hot/.test(rows[0].textContent) && rows[0].textContent.includes(EVM[0]) && /Wallet 2/.test(rows[1].textContent)); rows[0].onclick(); eq($$('sol-br-dest').value, EVM[0]);
-          assert.ok(!txt('sol-bridge-overlay').includes(KEYS[0].slice(2)) && !txt('sol-br-wallet-list').includes(KEYS[1].slice(2)), 'no private key reaches the page'); await wait(QW); }
-        // networks: the kind of token follows, the choice is remembered
-        B.openChains(); eq($$('sol-br-chain-list').all('sol-wp-row').length, 7); $$('sol-br-chain-list').all('sol-wp-row')[0].onclick(); await wait(QW);
-        eq([txt('sol-br-net-name'), txt('sol-br-recv-sym')], ['Ethereum', 'USDC']); eq(JSON.parse(backing.one_sol_bridge_dest_v1), { chainId: 1, token: EVM_USDC }); eq(new URL(log5[log5.length - 1]).searchParams.get('toChain'), '1');
-        B.openTokens('recv'); eq($$('sol-br-token-list').all('sol-wp-row').map(r => r.children[1].children[0].textContent), ['ETH', 'USDC', 'USDT']); $$('sol-br-token-list').all('sol-wp-row')[0].onclick(); await wait(QW);
-        eq(txt('sol-br-recv-sym'), 'ETH'); eq(JSON.parse(backing.one_sol_bridge_dest_v1).token, 'native'); B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[5].onclick(); eq(txt('sol-br-recv-sym'), 'BNB', 'native follows the network'); await wait(QW);
-        B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[1].onclick(); await wait(QW); eq([txt('sol-br-net-name'), txt('sol-br-recv-sym')], ['Base', 'ETH']);
-        // a pasted receive token is looked up, marked unverified, and warned about
-        B.openTokens('recv'); { const A2 = '0x' + '12'.repeat(20); $$('sol-br-taddr').value = 'zzz'; await B.addToken(); assert.ok(/not a valid token address/.test(txt('sol-br-taddr-hint'))); $$('sol-br-taddr').value = A2; await B.addToken(); await wait(QW);
-          eq(txt('sol-br-recv-sym'), 'WEIRDb'); assert.ok(/isn.t on the default list/.test(txt('sol-br-notes'))); eq(new URL(log5[log5.length - 1]).searchParams.get('toToken'), ethers.getAddress(A2)); }
-        B.openTokens('recv'); $$('sol-br-token-list').all('sol-wp-row')[1].onclick(); await wait(QW); B.openChains(); $$('sol-br-chain-list').all('sol-wp-row')[1].onclick(); B.openTokens('recv'); $$('sol-br-token-list').all('sol-wp-row').filter(r => /USDC/.test(r.textContent))[0].onclick(); await wait(QW);
-        // pay token list: SOL + held USDC; the amount resets
-        B.openTokens('pay'); eq($$('sol-br-token-list').all('sol-wp-row').length, 2); $$('sol-br-token-list').all('sol-wp-row')[1].onclick(); eq([txt('sol-br-pay-sym'), txt('sol-br-btn-label')], ['USDC', 'Enter an amount']);
-        B.onAmount({ value: '25' }); eq(txt('sol-br-btn-label'), 'Not enough USDC'); B.onAmount({ value: '1.1234567' }); eq(txt('sol-br-btn-label'), 'Too many decimals'); B.openTokens('pay'); $$('sol-br-token-list').all('sol-wp-row')[0].onclick();
-        // slippage: remembered and sent; Max keeps rent + 0.02 SOL
-        $$('sol-br-slip').all('sol-tier')[2].onclick(); eq(backing.one_sol_bridge_slip_v1, '100'); B.onAmount({ value: '1' }); await wait(QW); eq(new URL(log5[log5.length - 1]).searchParams.get('slippage'), '0.01');
-        $$('sol-br-slip').all('sol-tier')[3].onclick(); assert.ok(/High slippage/.test(txt('sol-br-slip-hint'))); $$('sol-br-slip').all('sol-tier')[0].onclick(); await wait(QW);
-        B.setPct(100); eq(SOL.parseUnits($$('sol-br-amount').value, 9), 5000000000n - 890880n - 20000000n, 'Max keeps rent + 0.02 SOL'); await wait(QW);
-        // value-loss warnings and block, route errors
-        L.quote = q => ({ status: 200, json: lifi(q, { estimate: Object.assign(lifi(q).estimate, { toAmountUSD: '120.00' }) }) }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review'); assert.ok(/much less value/.test(txt('sol-br-notes')));
-        L.quote = q => ({ status: 200, json: lifi(q, { estimate: Object.assign(lifi(q).estimate, { toAmountUSD: '90.00' }) }) }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Too much value lost'); eq($$('sol-br-btn').disabled, true);
-        L.quote = () => ({ status: 404, json: { message: 'No available quotes' } }); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Can’t bridge'); assert.ok(/No bridge route/.test(txt('sol-br-status')));
-        resetL(); B.onAmount({ value: '1' }); await wait(QW); eq(txt('sol-br-btn-label'), 'Review');
-
-        // review fails closed: an unsafe transaction shows a message and no confirm sheet
-        L.tx = () => bTx({ pid: randAddr() }); await B.review(); assert.ok(/No route passed the safety check/.test(txt('sol-br-status'))); assert.ok(!isOpen('sol-br-confirm-overlay')); resetL(); await wait(QW);
-        // review -> confirm sheet shows the real transaction's numbers
-        await B.review(); assert.ok(isOpen('sol-br-confirm-overlay'));
-        eq([txt('sol-brcf-pay'), txt('sol-brcf-recv'), txt('sol-brcf-dest')], ['1 SOL', '149 USDC', EVM[0]]); assert.ok(/You receive on Base/.test(txt('sol-brcf-recv-label')));
-        { const r = txt('sol-brcf-rows'); assert.ok(/FromSolana/.test(r) && /ToBase/.test(r) && /Minimum received148 USDC/.test(r) && /Solana fee \+ deposits≈ 0\.002247 SOL/.test(r) && /Slippage\s*Auto \(0\.5%\)|SlippageAuto \(0\.5%\)/.test(r), r); assert.ok(/can.t be recovered/.test(txt('sol-brcf-warn')) && /Checked before signing/.test(txt('sol-brcf-warn'))); }
-        // confirm: signs + sends, history entry (pending), progress until it arrives
-        chain.sent = []; chain.statuses = [{ confirmationStatus: 'confirmed', slot: 5, err: null }]; let st5 = 0; const HASH = '0x' + 'cd'.repeat(32);
-        L.status = () => ({ status: 200, json: ++st5 < 3 ? { status: 'PENDING' } : { status: 'DONE', substatus: 'COMPLETED', receiving: { txHash: HASH, amount: '148500000' } } });
-        await B.confirm(); await wait(QW);
-        eq(chain.sent.length, 1); { const sent = W3.VersionedTransaction.deserialize(Buffer.from(chain.sent[0].b64, 'base64')); assert.ok(edOk(sent.message.serialize(), sent.signatures[0], FROM)); eq(hist[0].hash, SOL.b58.encode(sent.signatures[0])); }
-        eq([hist.length, hist[0].type, hist[0].pair, hist[0].fromAmt, hist[0].toAmt, hist[0].toChain, hist[0].toChainId, hist[0].fromChainId, hist[0].provider], [1, 'bridge', 'SOL → USDC', '1', '149', 'Base', 8453, SOL.CHAIN_ID, 'lifi']);
-        eq([hist[0].pendingRecv, hist[0].recvHash], [false, HASH], 'the arrival updated the history entry'); eq(txt('sol-brcf-title'), 'Bridge started'); assert.ok(/Arrived on Base/.test(txt('sol-brcf-status')));
-        assert.ok($$('sol-brcf-link').href === SOL.CHAIN.explorerTx + hist[0].hash && $$('sol-brcf-link2').href === 'https://basescan.org/tx/' + HASH); eq($$('sol-brcf-cancel').style.display, 'none'); assert.ok(refreshed >= 1);
-        await B.confirm(); assert.ok(!isOpen('sol-bridge-overlay'), 'Done closes everything'); eq(B.isOpen(), false);
-
-        // a transfer that fails on chain, one that is not sent, a stale route
-        eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); await B.review(); chain.statuses = [{ confirmationStatus: 'confirmed', slot: 6, err: { InstructionError: [5, { Custom: 6001 }] } }];
-        await B.confirm(); await wait(QW); eq(hist.length, 2); eq([hist[1].pendingRecv, hist[1].failed], [false, true]); assert.ok(/failed on Solana/.test(txt('sol-brcf-status')) && /Nothing was bridged/.test(txt('sol-brcf-status'))); await B.confirm(); eq(B.isOpen(), false);
-        eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); await B.review(); chain.statuses = []; chain.sent = []; { const sr = rpc.sendRaw; rpc.sendRaw = async () => { throw new Error('rpc down'); }; await B.confirm(); rpc.sendRaw = sr; }
-        eq(hist.length, 2, 'nothing was recorded for a transfer that was never sent'); assert.ok(txt('sol-brcf-status').length > 0); eq(txt('sol-brcf-btn-label'), 'Close'); B.closeConfirm(); await B.confirm(); B.close();
-        { eq(B.open(), true); await wait(QW); B.onAmount({ value: '1' }); await wait(QW); let tt = 1000; B.configure({ now: () => tt }); await B.review(); tt += 20001; chain.sent = []; const r0 = txt('sol-brcf-pay'); await B.confirm(); await wait(QW);
-          assert.ok(/route was updated/.test(txt('sol-brcf-status'))); eq(chain.sent.length, 0, 'a stale route is refreshed, never sent'); eq(r0, '1 SOL'); B.configure({ now: null }); B.close(); }
-
-        // lock / wallet switch; wiring in the real files
-        eq(B.open(), true); await wait(QW); SOL.emit('store:locked'); eq(B.isOpen(), false);
-        { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = rd('index.html'), home = rd('index.html'), uiSrc = rd('scripts/features/solana/sol-bridge-ui.js'), part = fs.readFileSync(path.join(root, '..', 'html-src/partials/solana/sol-bridge-overlays.html'), 'utf8');
-          for (const re of [/sol-bridge\.js/g, /sol-bridge-ui\.js/g, /styles\/features\/solana\/sol-bridge\.css/g]) assert.ok((idx.match(re) || []).length >= 1, 'index references ' + re);
-          assert.ok(idx.indexOf('sol-swap-ui.js') < idx.indexOf('sol-bridge.js') && idx.indexOf('sol-bridge.js') < idx.indexOf('sol-bridge-ui.js'), 'engine before screens, after swap');
-          eq((home.match(/SOL\.bridge\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks Solana first');
-          for (const m of new Set(uiSrc.match(/\$\('(sol-br[a-z0-9-]*)'\)/g) || [])) { const id = m.slice(3, -2); assert.ok(part.includes('id="' + id + '"'), 'markup has #' + id); }
-          assert.ok(!/innerHTML|keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|\.secret\b/.test(uiSrc.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n')), 'the screens never read a secret or write HTML'); assert.ok(!/\b\d+n\b/.test(uiSrc), 'BigInt(...) only');
-          eq(htmlSets.length, 0, 'nothing from the network was ever written as HTML'); }
-        S3.getGroup = getGroup0; SOL.home.refresh = refresh0; B.ui.quoteDelay = 800; B.ui.refreshMs = 30000; B.ui.pollMs = 8000; B.ui.pollMax = 120; }
+      // (the old Solana-only Bridge screens are gone: the existing Bridge page is tested in the P9 / P10 blocks below)
 
       rpc.getMultipleAccounts = saved5.gma; rpc.simulate = saved5.sim; rpc.getTokenAccountsByOwner = saved5.gta; B.configure({ http: null, sleep: null, now: null, minGapMs: 700 }); B._reset(); }
 
@@ -1604,12 +1791,212 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
       assert.ok(!/innerHTML|document\./.test(txSrc), 'sol-tx never touches the DOM'); }
     OneCrypto.setSecret('one:master:test-A'); }
 
+  // ══ P9 Bridge, part 1: Solana as the SOURCE chain on the existing Bridge page (bridge-flow-solana.js; stubs for the page) ══
+  {
+    const mk = () => { const o = { style: {}, children: [], className: '', value: '', _text: '', dataset: {}, disabled: false,
+      get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }, set textContent(v) { this._text = String(v); this.children = []; },
+      appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, remove() {}, dispatchEvent() {} }; return o; };
+    const reg = {}; global.document = { getElementById: id => reg[id] || (reg[id] = mk()), createElement: () => mk(), addEventListener() {}, readyState: 'complete' };
+    const EVMA = '0xAbC0000000000000000000000000000000000001', EVMK = '0x' + '11'.repeat(32), toasts = []; let calls = [];
+    global.showToast = m => { toasts.push(String(m)); }; global.haptic = () => {};
+    global.br = { fromChain: { id: 8453, name: 'Base', emoji: '🔵' }, toChain: { id: 1, name: 'Ethereum' }, pickerTarget: 'from', senderAddr: EVMA, senderKey: EVMK, recipientAddr: '', allTokens: { from: [], to: [] }, routes: [], slippageAuto: true, slippage: 0.5 };
+    for (const n of ['brUpdateSenderRow', 'brUpdateTokenBtn', 'brSetChainBtnIcon', 'brResetRoutes', 'brUpdateExecBtn', 'brCloseChainPicker', 'brUpdateRecipientDisplay', 'brUpdateSliderUI', 'brFetchRoutes', 'brOnAmountChange', 'brCloseTokenPicker'])
+      global[n] = (...a) => { calls.push(n); };
+    global._formatCurrencyDisplay = v => '$' + Number(v).toFixed(2); global.loadWalletGroups = () => [];
+    if (!SOL.bridge) load('scripts/features/solana/sol-bridge.js');
+    delete global.BridgeSol; load('scripts/features/bridge/bridge-flow-solana.js'); load('scripts/features/bridge/bridge-flow-solana-dest.js'); const BS = global.BridgeSol; assert.ok(BS && BS.active && BS.onPick && BS.list && BS.execute && BS.review);
+
+    // EVM ids and the flag-off case never take a Solana branch
+    assert.ok(!BS.isSol(8453) && !BS.isSol(null) && !BS.isSol(undefined) && BS.isSol(SOL.CHAIN_ID) && !BS.active(), 'EVM From chain: no Solana branch');
+    backing.one_solana_enabled = '0'; global.br.fromChain = { id: SOL.CHAIN_ID, name: 'Solana' }; assert.ok(!BS.active() && !BS.isSol(SOL.CHAIN_ID), 'flag off: no Solana branch');
+    eq(BS.list('from', [{ id: 1 }]), [{ id: 1 }], 'flag off: the From list is the EVM list'); delete backing.one_solana_enabled; global.br.fromChain = { id: 8453, name: 'Base', emoji: '🔵' };
+
+    // the From picker lists Solana once (after the popular chains); the To picker and the EVM rows are unchanged
+    { const base = [{ id: 8453, name: 'Base' }, { id: 1, name: 'Ethereum' }, { id: 324, name: 'zkSync' }, { id: 100, name: 'Gnosis' }];
+      const from = BS.list('from', base), to = BS.list('to', base);
+      eq(from.filter(c => c.id === SOL.CHAIN_ID).length, 1); eq(from.map(c => c.id), [8453, 1, 324, SOL.CHAIN_ID, 100]); eq(to.map(c => c.id), [8453, 1, 324, SOL.CHAIN_ID, 100], 'P10: the To picker lists Solana too'); eq(base.length, 4, 'the live list is not mutated');
+      const row = from[3]; eq([row.name, row.nativeSym, row.family], ['Solana', 'SOL', 'svm']); }
+
+    // picking an EVM chain in From while on EVM falls through (false) and touches nothing; Solana in To is refused for now
+    global.br.pickerTarget = 'from'; calls = []; eq(BS.onPick({ id: 137, name: 'Polygon' }), false); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK]); eq(calls, []);
+    global.br.pickerTarget = 'to'; eq(BS.onPick({ id: 10 }), false, 'an EVM pick in To falls through'); eq(BS.flipBlocked.length, 0);
+    global.br.pickerTarget = 'from';
+
+    // picking Solana parks the EVM sender; leaving restores it exactly; a Solana sender never carries a key
+    const isLoaded0 = SOL.store.isLoaded; SOL.store.isLoaded = () => false;
+    { calls = []; reg['br-from-amount'] = Object.assign(mk(), { value: '' });
+      eq(BS.onPick(BS.chainRow()), true); assert.ok(BS.active(), 'From is Solana now'); eq([global.br.fromChain.id, global.br.fromChain.nativeSym, global.br.fromToken.symbol, global.br.fromToken.decimals], [SOL.CHAIN_ID, 'SOL', 'SOL', 9]);
+      eq([global.br.senderKey, global.br.senderAddr], ['', ''], 'no wallet while the store is locked, and never a key'); assert.ok(calls.includes('brResetRoutes') && calls.includes('brCloseChainPicker'));
+      eq(BS.keyOf(global.br.fromToken), 'native'); eq(global.br.fromToken.address, '11111111111111111111111111111111', 'LI.FI native SOL address');
+      // flip is held back on Solana, not on EVM
+      eq(BS.flipBlocked(), false, 'flip is handled by BridgeSol.flip (P10)');
+      // an EVM pick in From puts the EVM sender back exactly, then lets the EVM code run
+      eq(BS.onPick({ id: 8453, name: 'Base' }), false); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is restored exactly'); global.br.fromChain = { id: 8453, name: 'Base' }; assert.ok(!BS.active()); }
+    SOL.store.isLoaded = isLoaded0;
+
+    // network text is cleaned before it reaches an existing (innerHTML) renderer
+    eq(BS.safe('<img src=x onerror="a">Ev\'il&Tok', 24).includes('<'), false); assert.ok(!/["'`&<>\\]/.test(BS.safe('a"b\'c`d&e<f>g\\h', 24)));
+
+    // wiring: every touched bridge function takes one early branch, the EVM code below it is untouched
+    { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), BR = 'scripts/features/bridge/';
+      eq((idx.match(/bridge-flow-solana\.js/g) || []).length, 1); assert.ok(idx.indexOf('bridge-chain-token-pickers-and-history-part3.js') < idx.indexOf('bridge-flow-solana.js') && idx.indexOf('sol-bridge.js') < idx.indexOf('bridge-flow-solana.js'), 'engine and bridge page load first');
+      eq(fs.readFileSync(path.join(root, '..', 'html-src/partials/swap-bridge-modals.html'), 'utf8').includes('styles/features/bridge/bridge-solana.css'), true); assert.ok(fs.existsSync(path.join(root, 'styles/features/bridge/bridge-solana.css')));
+      assert.ok(fs.readFileSync(path.join(root, '..', 'html-src/partials/swap-bridge-modals/br-confirm-modal.html'), 'utf8').includes('id="brc-sol-notes"'));
+      const branch = { 'pickers/bridge-chain-picker.js': ['BridgeSol.list(br.pickerTarget', 'BridgeSol.onPick(chain)'], 'execute/bridge-wallet-panel-and-execute-part2.js': ['_brPickList()', 'BridgeSol.renderPanel(body)'],
+        'pickers/bridge-token-picker.js': ['BridgeSol.tokenList()', 'BridgeSol.renderTokens(tokens)', 'BridgeSol.filter(raw)'], 'providers/bridge-quote-fetch-and-token-button-part2.js': ['BridgeSol.refreshBalance()', 'BridgeSol.setPct(100)', 'BridgeSol.setPct(pct)'],
+        'routes/bridge-balance-routes-and-explorers-part1.js': ['BridgeSol.paintBalance()', 'BridgeSol.onAmount()', 'BridgeSol.hint()'], 'routes/bridge-flip-and-fetch-routes.js': ['BridgeSol.flip()', 'BridgeSol.fetchRoutes()'],
+        'execute/bridge-confirm-modal.js': ['BridgeSol.review()', 'BridgeSol.decorateConfirm()'], 'execute/bridge-wallet-panel-and-execute-part1.js': ['BridgeSol.execute()'],
+        'history/bridge-history-clear-and-pending-status.js': ['BridgeSol.checkHistory(tx)', 'BridgeSol.isSol(tx.fromChainId)'], 'history/bridge-pending-badge-check.js': ['BridgeSol.checkHistory(tx)'] };
+      for (const f of Object.keys(branch)) for (const needle of branch[f]) assert.ok(rd(BR + f).includes(needle), f + ' has the Solana branch ' + needle);
+      // the Confirm modal opens only for a transaction that was built, checked and simulated for exactly the current inputs
+      assert.ok(/confirmReady\(\)\) \{ window\.BridgeSol\.review\(\); return; \}/.test(rd(BR + 'execute/bridge-confirm-modal.js')));
+      const src = rd(BR + 'bridge-flow-solana.js'), code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+      assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML|outerHTML|insertAdjacentHTML/.test(code), 'the Bridge branch never reads a secret and writes no HTML');
+      assert.ok(!/\b\d+n\b/.test(src), 'BigInt(...) not literals (older WebViews)'); assert.ok(/sameInputs\(rd\)/.test(code) && /ENG\.age\(rd\) > ENG\.MAX_AGE_MS\(\)/.test(code), 'execute re-checks age and inputs before signing');
+      assert.ok(/solscan\.io\/tx\//.test(src) && /ENG\.status\(sig/.test(src), 'Solscan link + engine status polling');
+      const hist = rd(BR + 'history/bridge-history-clear-and-pending-status.js'); assert.ok(hist.indexOf('BridgeSol.isSol(tx.fromChainId)') < hist.indexOf("prov === 'rubic'"), 'a Solana signature is checked by the engine before any EVM provider'); }
+    // ══ P10 Bridge, part 2: Solana as the DESTINATION on the same page (bridge-flow-solana-dest.js) ══
+    {
+      const A58 = n => SOL.b58.encode(new Uint8Array(32).fill(n)), W0 = A58(7), W1 = A58(8), OTHER = A58(9), SYS = '11111111111111111111111111111111', KEY2 = '0x' + '22'.repeat(32);
+      const errs = [], rendered = []; let picks = [], pages = [];
+      global._nxdm_brShowError = m => { errs.push(String(m)); };
+      global.brRenderTokenList = (t, side) => { rendered.push({ t, side }); };
+      global.brLoadTokens = (side, id) => { calls.push('brLoadTokens:' + side + ':' + id); };
+      global.brCloseWalletPanel = () => { calls.push('brCloseWalletPanel'); };
+      global.PRESET_CHAINS = [{ id: 8453, name: 'Base', emoji: '🔵', nativeSym: 'ETH', color: '#0052ff' }, { id: 1, name: 'Ethereum', emoji: '🔷', nativeSym: 'ETH' }];
+      global.switchPage = p => { pages.push(p); };
+      global.brSelectChain = chain => { picks.push(global.br.pickerTarget + ':' + chain.id); if (!BS.onPick(chain)) { if (global.br.pickerTarget === 'from') global.br.fromChain = chain; else global.br.toChain = chain; } };
+      const st0 = { il: SOL.store.isLoaded, sel: SOL.store.getSelected, fl: SOL.store.findByLinked, lw: global.loadWalletGroups };
+      SOL.store.isLoaded = () => true; SOL.store.getSelected = () => ({ address: OTHER }); SOL.store.findByLinked = id => (id === 'evm-g' ? { wallets: [{ address: W0 }, { address: W1 }] } : null);
+      global.loadWalletGroups = () => [{ id: 'evm-g', keys: [EVMK, KEY2] }];
+      const EVM_BASE = { id: 8453, name: 'Base', emoji: '🔵', nativeSym: 'ETH', color: '#0052ff' };
+      const reset = (over) => { Object.assign(global.br, { fromChain: Object.assign({}, EVM_BASE), toChain: { id: 1, name: 'Ethereum', emoji: '🔷', nativeSym: 'ETH' }, pickerTarget: 'to', senderAddr: EVMA, senderKey: EVMK, recipientAddr: '', routes: [], selectedRoute: null,
+        allTokens: { from: [], to: [] }, fromToken: { symbol: 'ETH', address: '0x' + '0'.repeat(40), decimals: 18 }, toToken: { symbol: 'ETH', address: '0x' + '0'.repeat(40), decimals: 18 } }, over || {}); reg['br-recipient'] = Object.assign(mk(), { value: '' }); reg['br-from-amount'] = Object.assign(mk(), { value: '' });
+        calls = []; errs.length = 0; toasts.length = 0; picks = []; pages = []; rendered.length = 0; };
+      const solTo = () => ({ id: SOL.CHAIN_ID, name: 'Solana', emoji: '◎', nativeSym: 'SOL', family: 'svm' });
+      reset();
+
+      // the To picker lists Solana (once) while From is EVM; Solana never sits on both sides; the flag removes it everywhere
+      { const base = [{ id: 8453, name: 'Base' }, { id: 1, name: 'Ethereum' }, { id: 100, name: 'Gnosis' }];
+        eq(BS.list('to', base).filter(c => c.id === SOL.CHAIN_ID).length, 1); eq(BS.list('to', base).map(c => c.id), [8453, 1, SOL.CHAIN_ID, 100]);
+        global.br.toChain = solTo(); eq(BS.list('from', base), base, 'To is Solana: no Solana row in From'); global.br.toChain = { id: 1, name: 'Ethereum' };
+        global.br.fromChain = solTo(); eq(BS.list('to', base), base, 'From is Solana: no Solana row in To'); reset();
+        backing.one_solana_enabled = '0'; eq(BS.list('to', base), base, 'flag off: the To list is the EVM list'); global.br.toChain = solTo(); assert.ok(!BS.destActive(), 'flag off: no destination branch'); delete backing.one_solana_enabled; reset(); }
+
+      // picking Solana in To: the same page keeps its EVM sender, the receive token becomes SOL, the lists follow
+      assert.ok(!BS.destActive() && !BS.active(), 'EVM -> EVM: neither Solana branch');
+      global.br.pickerTarget = 'to'; eq(BS.onPick(solTo()), true); assert.ok(BS.destActive() && !BS.active(), 'To is Solana, From stays EVM');
+      eq([global.br.toChain.id, global.br.toChain.nativeSym, global.br.toToken.symbol, global.br.toToken.decimals, global.br.toToken.address], [SOL.CHAIN_ID, 'SOL', 'SOL', 9, SYS]);
+      eq(global.br.allTokens.to.map(t => t.symbol), ['SOL', 'USDC']); eq(global.br.allTokens.to[1].address, SOL.tokens.DEFAULTS[0].mint); assert.ok(calls.includes('brLoadTokens:to:' + SOL.CHAIN_ID) && calls.includes('brResetRoutes') && calls.includes('brCloseChainPicker'));
+      eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is untouched');
+      // Solana can't be picked on the other side now
+      global.br.pickerTarget = 'from'; toasts.length = 0; eq(BS.onPick(BS.chainRow()), true); assert.ok(/both sides/.test(toasts[0]) && !BS.active(), 'From stays EVM');
+      // an EVM pick in To leaves the Solana state: the Solana address is dropped, the Solana token list too
+      global.br.pickerTarget = 'to'; reg['br-recipient'].value = W0; global.br.recipientAddr = W0; eq(BS.onPick({ id: 10, name: 'Optimism' }), false); eq([global.br.recipientAddr, reg['br-recipient'].value, global.br.allTokens.to], ['', '', []], 'a Solana address never stays as an EVM recipient');
+      // ...and a 0x address typed before Solana was picked is dropped on entering Solana
+      reset(); reg['br-recipient'].value = EVMA; global.br.recipientAddr = EVMA; BS.onPick(solTo()); eq([global.br.recipientAddr, reg['br-recipient'].value], ['', ''], 'an Ethereum-style address never stays as a Solana recipient');
+
+      // the receiving address: default = the linked Solana wallet (same position), typed one is validated, never the EVM sender
+      reset(); global.br.toChain = solTo();
+      eq(BS.destRecipient(), { ok: true, addr: W0 }, 'default: the Solana wallet linked to the sender'); global.br.senderKey = KEY2; eq(BS.destRecipient().addr, W1, 'same position as the sender key'); global.br.senderKey = EVMK;
+      global.br.recipientAddr = OTHER; eq(BS.destRecipient(), { ok: true, addr: OTHER }, 'a typed Solana address is used');
+      reg['br-recipient'].value = A58(11); eq(BS.destRecipient().addr, A58(11), 'the box wins over the saved value'); reg['br-recipient'].value = ''; global.br.recipientAddr = '';
+      for (const bad of [EVMA, EVMA.toLowerCase(), '0x' + '1'.repeat(40), 'hello', 'O0Il', SYS, W0.slice(1), W0 + 'x', ' ']) { global.br.recipientAddr = bad; const r = BS.destRecipient(); if (bad.trim()) assert.ok(!r.ok && r.msg, 'refused: ' + bad); }
+      global.br.recipientAddr = EVMA; assert.ok(/Ethereum-style/.test(BS.destRecipient().msg)); global.br.recipientAddr = 'hello'; assert.ok(/Solana address/.test(BS.destRecipient().msg));
+      global.br.recipientAddr = ''; SOL.store.isLoaded = () => false; { const r = BS.destRecipient(); assert.ok(!r.ok && /Enter the Solana address/.test(r.msg), 'locked store, nothing typed: no address, and never the EVM sender'); eq(BS.destRecipient().addr, undefined); } SOL.store.isLoaded = () => true;
+      // hint text
+      assert.ok(/^Default: your linked Solana wallet /.test(BS.hint()) && BS.hint().includes(W0.slice(0, 4)) && !BS.hint().includes(W0)); SOL.store.isLoaded = () => false; eq(BS.hint(), 'Enter the Solana address that receives'); SOL.store.isLoaded = () => true;
+      global.br.toChain = { id: 1, name: 'Ethereum' }; eq(BS.hint(), null, 'EVM -> EVM: the normal hint');
+
+      // a route must echo exactly the chosen address / network / token / sender, else it is dropped
+      { global.br.toChain = solTo(); global.br.toToken = { symbol: 'SOL', address: SYS, decimals: 9 };
+        const good = () => ({ fromChainId: 8453, toChainId: SOL.CHAIN_ID, fromAddress: EVMA, toAddress: W0, toToken: { address: SYS }, steps: [{ action: { toAddress: W0, toChainId: SOL.CHAIN_ID, toToken: { address: SYS } } }] });
+        eq(BS.destCheckRoute(good()), { ok: true, addr: W0 });
+        const m = f => { const r = good(); f(r); return BS.destCheckRoute(r); };
+        assert.ok(!m(r => { r.toAddress = EVMA; }).ok, 'the sender address as receiver'); assert.ok(!m(r => { r.toAddress = OTHER; }).ok); assert.ok(!m(r => { r.steps[0].action.toAddress = OTHER; }).ok, 'last step echo');
+        assert.ok(!m(r => { delete r.toAddress; r.steps = [{ action: {} }]; }).ok, 'no echo at all'); assert.ok(m(r => { delete r.toAddress; }).ok, 'the last step alone may echo it');
+        assert.ok(!m(r => { r.toChainId = 1; }).ok && !m(r => { r.steps[0].action.toChainId = 1; }).ok, 'wrong network'); assert.ok(!m(r => { r.toToken.address = A58(3); }).ok && !m(r => { r.steps[0].action.toToken.address = A58(3); }).ok, 'wrong token');
+        assert.ok(!m(r => { r.fromChainId = 1; }).ok && !m(r => { r.fromAddress = '0x' + '9'.repeat(40); }).ok, 'wrong source'); assert.ok(!BS.destCheckRoute(null).ok && !BS.destCheckRoute('x').ok);
+        global.br.recipientAddr = OTHER; assert.ok(!BS.destCheckRoute(good()).ok, 'the chosen address changed after the quote'); global.br.recipientAddr = '';
+        // the step LI.FI builds for the transaction
+        assert.ok(BS.destStepOk({ action: { toAddress: W0, toChainId: SOL.CHAIN_ID } }) && BS.destStepOk({ action: {} })); assert.ok(!BS.destStepOk({ action: { toAddress: OTHER } }) && !BS.destStepOk({ action: { toAddress: EVMA } }) && !BS.destStepOk({ action: { toChainId: 1 } }) && !BS.destStepOk(null));
+        // execute gate: sets the receiver the existing code reads, refuses a route that does not match, never signs without it
+        global.br.routes = [good()]; global.br.selectedRoute = 0; errs.length = 0; eq(BS.destPrepareExec(), true); eq(global.br.recipientAddr, W0, 'the existing step request reads a Solana address, never the sender');
+        global.br.recipientAddr = ''; global.br.routes[0].toAddress = EVMA; eq(BS.destPrepareExec(), false); assert.ok(/Nothing was sent/.test(errs.pop())); global.br.routes = [good()]; global.br.toToken = { symbol: 'X', address: SYS, decimals: null }; eq(BS.destPrepareExec(), false); assert.ok(/receive/.test(errs.pop())); global.br.toToken = { symbol: 'SOL', address: SYS, decimals: 9 };
+        global.br.recipientAddr = 'nonsense'; eq(BS.destPrepareExec(), false); assert.ok(/Solana address/.test(errs.pop())); global.br.recipientAddr = '';
+        // confirm gate + full address on the Confirm modal
+        eq(BS.destGate(), true); global.br.routes[0].toAddress = OTHER; eq(BS.destGate(), false); assert.ok(/different receiving address/.test(errs.pop())); global.br.routes[0].toAddress = W0;
+        reg['brc-sol-notes'] = mk(); reg['brc-recipient'] = mk(); BS.decorateDestConfirm(); eq(reg['brc-recipient'].textContent, W0, 'the full receiving address'); { const t = reg['brc-sol-notes'].textContent; assert.ok(/You receive on Solana/.test(t) && !/not your linked/.test(t) && !/Anyone can create a token/.test(t), t); }
+        global.br.recipientAddr = OTHER; global.br.toToken = { symbol: 'WIF', address: A58(5), decimals: 6 }; BS.decorateDestConfirm(); { const t = reg['brc-sol-notes'].textContent; assert.ok(/not your linked Solana wallet/.test(t) && /Anyone can create a token/.test(t), t); eq(reg['brc-recipient'].textContent, OTHER); }
+        global.br.recipientAddr = ''; global.br.routes = []; global.br.selectedRoute = null; }
+
+      // LI.FI's Solana token list is reduced to usable tokens with clean text
+      { const USDC = SOL.tokens.DEFAULTS[0].mint, long = 'x'.repeat(100);
+        const out = BS.cleanDest([{ address: SYS, symbol: 'SOL', name: 'Solana', decimals: 9, priceUSD: '150.5', logoURI: 'https://logos.example/sol.png' }, { address: USDC, symbol: 'USDC', decimals: 6, priceUSD: '1', logoURI: 'https://logos.example/usdc.png' },
+          { address: A58(21), symbol: '<img src=x onerror=a>EV"IL', name: "n'a<m>e" + long, decimals: 6, priceUSD: 'abc', logoURI: 'javascript:alert(1)' }, { address: A58(22), symbol: 'ZERO', decimals: 0 }, { address: '0x' + '1'.repeat(40), symbol: 'EVM', decimals: 18 },
+          { address: 'notbase58!!', symbol: 'BAD', decimals: 6 }, { address: A58(23), symbol: '', decimals: 6 }, { address: A58(24), symbol: 'BIG', decimals: 40 }, { address: A58(21), symbol: 'DUP', decimals: 6 }, null, 5, { symbol: 'NOADDR', decimals: 6 }, { address: A58(25), symbol: 'FRAC', decimals: 6.5 }]);
+        eq(out.map(t => t.symbol).slice(0, 2), ['SOL', 'USDC']); eq(out.length, 3, 'only the usable tokens stay'); eq(out[0].priceUSD, 150.5, 'the default entries take the LI.FI price'); eq(out[0].logoURI, SOL.CHAIN.logoURI, 'our own SOL logo is kept'); eq(out[1].logoURI, 'https://logos.example/usdc.png'); assert.ok(BS.cleanDest([{ address: USDC, symbol: 'USDC', decimals: 6, logoURI: 'http://insecure/x.png' }])[1].logoURI === '', 'a non-https logo is dropped');
+        assert.ok(!/["'`&<>\\]/.test(out[2].symbol + out[2].name) && out[2].name.length <= 32 && out[2].priceUSD === 0 && out[2].logoURI === '', JSON.stringify(out[2]));
+        eq(BS.cleanDest(null).map(t => t.symbol), ['SOL', 'USDC'], 'no list: the defaults'); eq(BS.destDefaults().map(t => [t.symbol, t.decimals]), [['SOL', 9], ['USDC', 6]]); }
+
+      // token search while To = Solana: filter, exact mint, a pasted mint is checked on chain
+      { const l = reg['br-token-list'] = mk(); global.br.toChain = solTo(); global.br.allTokens.to = BS.destDefaults(); const USDC = SOL.tokens.DEFAULTS[0].mint;
+        BS.destFilter(''); eq([rendered[0].side, rendered[0].t.length], ['to', 2]); BS.destFilter('usd'); eq(rendered[1].t.map(t => t.symbol), ['USDC']); BS.destFilter('nothing-here'); eq(rendered[2].t, []); BS.destFilter(USDC); eq(rendered[3].t[0].address, USDC);
+        const mi0 = SOL.swap.mintInfo; const M = A58(31); SOL.swap.mintInfo = async q => { assert.ok(q === M); return { decimals: 6, program: 'tok', warnings: [] }; };
+        BS.destFilter(M); assert.ok(/Checking the token/.test(l.textContent)); await new Promise(r => setTimeout(r, 20)); eq(rendered.length, 5); eq([rendered[4].t[0].address, rendered[4].t[0].decimals, rendered[4].t[0].priceUSD, rendered[4].t[0].name], [M, 6, 0, 'Unverified token']);
+        SOL.swap.mintInfo = async () => ({ decimals: 0, program: 'tok', warnings: [] }); BS.destFilter(A58(32)); await new Promise(r => setTimeout(r, 20)); eq(rendered.length, 5, 'a token with no decimals is refused'); assert.ok(/not a usable token/.test(l.textContent));
+        SOL.swap.mintInfo = async () => { throw new Error('no'); }; BS.destFilter(A58(33)); await new Promise(r => setTimeout(r, 20)); assert.ok(/not a usable token/.test(l.textContent)); SOL.swap.mintInfo = mi0; }
+
+      // recipient wallet drawer: the Solana wallets; picking one fills the existing recipient row
+      { reset(); global.br.toChain = solTo(); let opts = null; const rd0 = SOL.ui.renderDrawer; SOL.ui.renderDrawer = (body, o) => { opts = o; };
+        eq(BS.renderRecipientPanel(mk()), true); eq(opts.selected, W0); opts.onPick(W1); eq([global.br.recipientAddr, reg['br-recipient'].value, reg['br-recipient-clear'].style.display], [W1, W1, 'flex']); assert.ok(calls.includes('brCloseWalletPanel') && calls.includes('brResetRoutes'));
+        global.br.toChain = { id: 1, name: 'Ethereum' }; eq(BS.renderRecipientPanel(mk()), false, 'EVM -> EVM: the EVM drawer'); SOL.ui.renderDrawer = rd0; }
+
+      // Flip: both networks are picked again, in the right order; amount and recipient are cleared
+      { SOL.store.isLoaded = () => false;       // (no live balance request from the sandbox)
+        reset(); global.br.toChain = solTo(); reg['br-from-amount'].value = '5'; reg['br-recipient'].value = W1; global.br.recipientAddr = W1;
+        eq(BS.flip(), true); eq(picks, ['to:8453', 'from:' + SOL.CHAIN_ID], 'EVM -> Solana becomes Solana -> EVM, leaving Solana on the To side first'); assert.ok(BS.active() && !BS.destActive()); eq(global.br.toChain.id, 8453); eq([reg['br-from-amount'].value, global.br.recipientAddr, reg['br-recipient'].value], ['', '', '']);
+        picks = []; eq(BS.flip(), true); eq(picks, ['from:8453', 'to:' + SOL.CHAIN_ID], 'Solana -> EVM becomes EVM -> Solana'); assert.ok(!BS.active() && BS.destActive()); eq(global.br.fromChain.id, 8453); eq([global.br.senderAddr, global.br.senderKey], [EVMA, EVMK], 'the EVM sender is back');
+        reset(); picks = []; eq(BS.flip(), false); eq(picks, [], 'EVM <-> EVM: the normal flip runs'); SOL.store.isLoaded = () => true; }
+
+      // Home Bridge button on the Solana pill: same page, Solana in From (runtime only); never on the EVM pill
+      { SOL.store.isLoaded = () => false; const ia = SOL.home.isActive; reset(); SOL.home.isActive = () => false; eq(BS.fromHome(), false); eq(pages, []);
+        SOL.home.isActive = () => true; eq(BS.fromHome(), true); eq(pages, ['bridge']); assert.ok(BS.active() && global.br.toChain.id !== SOL.CHAIN_ID);
+        reset(); global.br.toChain = solTo(); picks = []; eq(BS.fromHome(), true); eq(picks, ['to:8453', 'from:' + SOL.CHAIN_ID], 'Solana was the To network: it moves back to an EVM network first');
+        backing.one_solana_enabled = '0'; reset(); eq(BS.fromHome(), false, 'flag off'); delete backing.one_solana_enabled; SOL.home.isActive = ia; SOL.store.isLoaded = () => true; }
+
+      // wiring in the real files: one early branch each, the EVM code below it unchanged
+      { const rd = f => fs.readFileSync(path.join(root, f), 'utf8'), idx = fs.readFileSync(path.join(root, '..', 'html-src/index.src.html'), 'utf8'), BR = 'scripts/features/bridge/', home = fs.readFileSync(path.join(root, '..', 'html-src/partials/page-home.html'), 'utf8');
+        eq((idx.match(/bridge-flow-solana-dest\.js/g) || []).length, 1); assert.ok(idx.indexOf('bridge-flow-solana.js') < idx.indexOf('bridge-flow-solana-dest.js'), 'dest extends the P9 object');
+        for (const gone of ['scripts/features/solana/sol-bridge-ui.js', 'styles/features/solana/sol-bridge.css', 'styles/features/solana/sol-swap.css']) assert.ok(!fs.existsSync(path.join(root, gone)), gone + ' is deleted');
+        assert.ok(!fs.existsSync(path.join(root, '..', 'html-src/partials/solana/sol-bridge-overlays.html')) && !/sol-bridge-ui|sol-bridge-overlays|sol-bridge\.css|sol-swap\.css/.test(idx), 'no reference to the deleted Solana Bridge screens');
+        eq((home.match(/BridgeSol\.fromHome\(\)\)\)switchPage\('bridge'\)/g) || []).length, 2, 'Home Bridge (click + touch) asks the Bridge branch first'); assert.ok(!/SOL\.bridge\.fromHome/.test(home));
+        const flip = rd(BR + 'routes/bridge-flip-and-fetch-routes.js'), fr = flip.slice(flip.indexOf('window.brFetchRoutes')), ex = rd(BR + 'execute/bridge-wallet-panel-and-execute-part1.js'), cm = rd(BR + 'execute/bridge-confirm-modal.js'), tp = rd(BR + 'pickers/bridge-token-picker.js');
+        assert.ok(flip.indexOf('BridgeSol.flip()') > 0 && flip.indexOf('BridgeSol.flip()') < flip.indexOf('[br.fromChain, br.toChain] = [br.toChain, br.fromChain]'), 'the Solana flip runs before the EVM swap of the two sides');
+        assert.ok(fr.indexOf('window.BridgeSol.active()') < fr.indexOf('destActive'), 'source branch first'); assert.ok(/destRecipient\(\)/.test(fr) && /_brProvRoutes\[k\] = \[\]/.test(fr), 'receiver checked, stale provider answers dropped');
+        assert.ok(fr.indexOf('body.toAddress   = br.recipientAddr || br.senderAddr;') < fr.indexOf('if (_solDest) body.toAddress = _solDestAddr;'), 'the Solana address overrides the EVM default');
+        assert.ok(/\.\.\.\(_solDest \? \[\] : \[\s*_makeApiFetch\(_brFetchRubic[\s\S]{0,200}_brFetchRango[\s\S]{0,200}_brFetchSocket/.test(fr), 'Rubic / Rango / Socket are not asked for a Solana destination');
+        assert.ok(/_solDest\) return rts\.filter\(rt => window\.BridgeSol\.destCheckRoute\(rt\)\.ok\)/.test(fr), 'routes that do not echo the chosen receiver are dropped');
+        assert.ok(ex.indexOf("br.recipientAddr = _execRecipVal") < ex.indexOf('BridgeSol.destPrepareExec()') && ex.indexOf('BridgeSol.destPrepareExec()') < ex.indexOf("Invalid recipient address. Please enter a valid 0x address."), 'the Solana check replaces the 0x check, after the box is read');
+        assert.ok(ex.indexOf('BridgeSol.destStepOk(r2json)') > ex.indexOf('const r2json = await r2.json();') && ex.indexOf('BridgeSol.destStepOk(r2json)') < ex.indexOf('_txReq = r2json.transactionRequest;'), 'the built step is checked before its transaction is used');
+        assert.ok(cm.indexOf('BridgeSol.destGate()') > 0 && cm.indexOf('BridgeSol.destGate()') < cm.indexOf("const route    = br.routes[br.selectedRoute];") && /decorateDestConfirm\(\)/.test(cm), 'Confirm modal: gate first, full address at the end');
+        assert.ok(/BridgeSol\.cleanDest\(toks\)/.test(tp) && /BridgeSol\.destFilter\(raw\)/.test(tp) && /BridgeSol\.isSol\(_chainIdP\)/.test(tp), 'token picker: cleaned list, Solana search, no EVM price borrowed by symbol');
+        assert.ok(/BridgeSol\.renderRecipientPanel\(body\)/.test(rd(BR + 'execute/bridge-wallet-panel-and-execute-part2.js')) && /BridgeSol\.hint\(\)/.test(rd(BR + 'routes/bridge-balance-routes-and-explorers-part1.js')));
+        const src = rd(BR + 'bridge-flow-solana-dest.js'), code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+        assert.ok(!/keypairFor|revealSecret|revealPhrase|secretKey|parseSecret|derive\.|\.secret\b|innerHTML|outerHTML|insertAdjacentHTML/.test(code), 'the destination branch never reads a secret and writes no HTML'); assert.ok(!/\b\d+n\b/.test(src)); }
+      Object.assign(SOL.store, { isLoaded: st0.il, getSelected: st0.sel, findByLinked: st0.fl }); global.loadWalletGroups = st0.lw;
+      for (const k of ['_nxdm_brShowError', 'brRenderTokenList', 'brLoadTokens', 'brCloseWalletPanel', 'PRESET_CHAINS', 'switchPage', 'brSelectChain']) delete global[k];
+    }
+    for (const k of ['br', 'brUpdateSenderRow', 'brUpdateTokenBtn', 'brSetChainBtnIcon', 'brResetRoutes', 'brUpdateExecBtn', 'brCloseChainPicker', 'brUpdateRecipientDisplay', 'brUpdateSliderUI', 'brFetchRoutes', 'brOnAmountChange', 'brCloseTokenPicker', 'BridgeSol', 'showToast', 'haptic', '_formatCurrencyDisplay', 'loadWalletGroups', 'document']) delete global[k];
+  }
+
   // ══ P8 polish: History family chip, light mode, accessibility ══
   {
     const SOLID = 1151111081099710;
     const runHistory = (txs, setup) => {
       const els = {}; const el = id => els[id] || (els[id] = { innerHTML: '', textContent: '', style: {} });
-      const ctx = { console, Date, Math, String, Number, parseFloat, isFinite, window: {}, document: { getElementById: el }, loadTxHistory: () => txs, updateTxMenuBadge: () => {} };
+      const ctx = { console, Date, Math, String, Number, Set, Map, parseFloat, isFinite, window: {}, document: { getElementById: el }, loadTxHistory: () => txs, updateTxMenuBadge: () => {},
+        isFamilyChain: id => Number(id) === SOLID, getChainInfo: id => (Number(id) === SOLID ? { name: 'Solana', explorerTx: 'https://solscan.io/tx/' } : null) };
       ctx.window = ctx; vm.createContext(ctx);
       vm.runInContext(fs.readFileSync(path.join(root, 'scripts/features/wallet/app-main/tx-history-render.js'), 'utf8'), ctx);
       if (setup) setup(ctx); ctx.renderTxHistory(); return { ctx, chips: el('txh-chips').innerHTML, body: el('txh-body').innerHTML };
@@ -1620,9 +2007,10 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     const br = { id: 'c', type: 'bridge', hash: SIG2, fromChainId: SOLID, toChainId: 1, fromChain: 'Solana', toChain: 'Ethereum', timestamp: now };
     let r = runHistory(evm); assert.ok(!/Solana/.test(r.chips), 'no Solana chip for an EVM-only History'); assert.ok(/All <b>1<\/b>/.test(r.chips));
     r = runHistory(evm.concat([sol, br])); assert.ok(/Solana <b>2<\/b>/.test(r.chips), 'the Solana chip counts sends and bridges from Solana');
-    r = runHistory(evm.concat([sol, br]), c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes('https://solscan.io/tx/' + SIG) && !r.body.includes(EVMH), 'the Solana filter keeps only Solana entries and links Solscan');
+    r = runHistory(evm.concat([sol, br]), c => { c.window._txhFilter = 'chain:' + SOLID; }); assert.ok(r.body.includes('https://solscan.io/tx/' + SIG) && !r.body.includes(EVMH), 'the Solana filter keeps only Solana entries and links Solscan');
     r = runHistory(evm.concat([sol]), c => { c.window._txhQuery = 'solana'; }); assert.ok(r.body.includes(SIG) && !r.body.includes(EVMH), 'searching "solana" finds Solana entries');
-    r = runHistory(evm, c => { c.window._txhFilter = 'solana'; }); assert.ok(r.body.includes(EVMH) && r.ctx.window._txhFilter === 'all', 'a stuck Solana filter falls back to All when no Solana entry is left');
+    r = runHistory(evm, c => { c.window._txhFilter = 'chain:' + SOLID; }); assert.ok(r.body.includes(EVMH) && r.ctx.window._txhFilter === 'all', 'a stuck Solana filter falls back to All when no Solana entry is left');
+    r = runHistory(evm.concat([sol]), c => { c.isFamilyChain = () => false; c.getChainInfo = () => null; }); assert.ok(!/chain:/.test(r.chips), 'flag off: no network chip');
 
     { const ex = fs.readFileSync(path.join(root, 'scripts/features/bridge/routes/bridge-balance-routes-and-explorers-part3.js'), 'utf8'); assert.ok(/1151111081099710:\s*'https:\/\/solscan\.io\/tx\/'/.test(ex), 'BR_EXPLORERS links Solana signatures to Solscan, not the Etherscan fallback'); }
 
@@ -1646,11 +2034,328 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
     assert.ok(!/<span class=\\?"material-icons-round\\?">/.test(fs.readFileSync(path.join(root, 'scripts/features/solana/sol-wallets-ui.js'), 'utf8')), 'sol-wallets-ui icons are aria-hidden');
   }
 
+  // ══ P11: History, Custom RPC, explorers, token manager ══
+  {
+    const SOLID = SOL.CHAIN_ID, A = 'scripts/features/wallet/app-main/';
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const fam = global.ChainFamilies.byChainId(SOLID);
+    eq(fam.rpc.defaults(), SOL.rpc.DEFAULT_ENDPOINTS); assert.ok(fam.rpc.valid('https://my.rpc.example/x'));
+    for (const bad of ['http://my.rpc.example', 'https://user:pw@h.example', 'ftp://x', 'nope', '']) assert.ok(!fam.rpc.valid(bad), 'RPC url refused: ' + bad);
+
+    // the existing Custom RPC drawer's lookup: Solana has built-in endpoints; EVM rows are the very same objects
+    { const evmRow = { chainId: 8453, name: 'Base', rpcs: ['https://base.example'] };
+      const ctx = { window: null, getAllChains: () => [evmRow], getChainInfo: id => (id === SOLID ? { chainId: SOLID, name: 'Solana', rpcs: [] } : null), localStorage: global.localStorage, document: { readyState: 'complete', addEventListener() {} }, setTimeout: () => 0, ChainFamilies: global.ChainFamilies, JSON, Object };
+      ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd('scripts/shared/custom-rpc/custom-rpc-store.js'), ctx);
+      assert.ok(ctx._rpcChain(8453) === evmRow); eq(ctx._rpcFamily(8453), null);
+      eq(ctx._rpcChain(SOLID).rpcs, SOL.rpc.DEFAULT_ENDPOINTS); eq(ctx.getDefaultRpcForChain(SOLID), SOL.rpc.DEFAULT_ENDPOINTS[0]);
+      // what the drawer saves is what the Solana client uses first
+      const keep = backing.one_custom_rpcs_v1; backing.one_custom_rpcs_v1 = JSON.stringify({ [SOLID]: { rpcs: ['https://mine.example'], defaultRpc: 'https://mine.example' } });
+      eq(SOL.rpc.endpoints()[0], 'https://mine.example'); if (keep === undefined) delete backing.one_custom_rpcs_v1; else backing.one_custom_rpcs_v1 = keep; }
+    { const dr = rd('scripts/shared/custom-rpc/custom-rpc-drawer.js'); assert.ok(dr.includes('getPickerChains()') && dr.includes('fam.rpc.valid(url)') && dr.indexOf('fam.rpc.changed(); return;') < dr.indexOf('_globalProviderCache'), 'Solana skips the EVM cache clearing'); }
+    assert.ok(/isFamilyChain\(chainId\)\) \{\s*return getChainInfo\(chainId\)\.explorerTx/.test(rd('scripts/shared/rpc-manager/rpc-manager.js')), 'getTHExplorer never sends Solana to Etherscan');
+
+    // ── the existing token manager with Solana picked ──
+    { const mk = () => { const n = { children: [], style: {}, className: '', value: '', _text: '', classList: { add(c) { n.className += ' ' + c; }, contains: c => n.className.split(' ').includes(c), remove() {} },
+          appendChild(c) { n.children.push(c); return c; },
+          get textContent() { return n._text + n.children.map(c => c.textContent).join(' '); }, set textContent(v) { n._text = String(v); n.children = []; } }; return n; };
+      const els = {}; const $ = id => els[id] || (els[id] = mk());
+      const toasts = [], cleared = [], rendered = []; let groups = [], searches = 0;
+      const NEW = new solanaWeb3.PublicKey(rnd(32)).toBase58();
+      const realDoc = global.document, orig = { info: SOL.rpc.getAccountInfo, price: SOL.prices.get };
+      global.document = { getElementById: $, createElement: mk };
+      SOL.rpc.getAccountInfo = async a => a === NEW ? { owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 5 } } } } : null;
+      SOL.prices.get = async () => ({ map: {} });
+      const wasHome = SOL.home; SOL.home = { isActive: () => false };
+      const hadWallets = SOL.store.hasWallets; SOL.store.hasWallets = () => true;
+      vm.runInThisContext('var _tmSelectedChainId = null; var tmSearchTimer = null;');
+      Object.assign(global, { loadWalletGroups: () => groups, showToast: m => toasts.push(m), haptic: () => {}, clearTmSearch: () => { cleared.push(1); $('tm-search').value = ''; },
+        _tmUpdateChainSelector: () => {}, renderTmActiveList: () => { rendered.push(1); }, onTmSearch: () => { searches++; } });
+      load('scripts/shared/chain-pickers.js'); load('scripts/features/solana/sol-tokens.js'); load('scripts/features/solana/sol-prices.js');
+      load(A + 'token-manager-solana.js'); const Tm = global.TmSol; assert.ok(Tm);
+      SOL.prices.get = async () => ({ map: {} });
+      // All Networks / an EVM chain: the EVM code handles the text
+      eq(Tm.onSearch('usdc'), false); eq(Tm.active(), false); { const l = mk(); eq(Tm.renderActive(l, mk()), false); eq(l.children, []); }
+      global._tmSelectedChainId = 8453; vm.runInThisContext('_tmSelectedChainId = 8453'); eq(Tm.onSearch(NEW), false, 'EVM chain picked'); eq(Tm.picked(1), false);
+      // All Networks + a mint address: ask for the network, like a 0x address does
+      vm.runInThisContext('_tmSelectedChainId = null'); eq(Tm.onSearch(NEW), true); assert.ok(/select a blockchain chain/.test($('tm-contract-status').textContent));
+      // All Networks lists the Solana tokens after the EVM rows
+      { const l = mk(), badge = mk(); Tm.appendAll(l, badge, 3); eq(l.children.length, 5); eq(badge.textContent, '8 TOKENS'); assert.ok(l.textContent.includes('SOL · Solana') && l.textContent.includes('USDC · Solana')); }
+      // MANAGE: only from the Solana Home pill or with Solana wallets only
+      groups = [{ id: 'g' }]; eq(Tm.openFromHome(), false, 'EVM Home keeps the normal manager');
+      SOL.home.isActive = () => true; eq(Tm.openFromHome(), true); eq(vm.runInThisContext('_tmSelectedChainId'), SOLID); assert.ok($('tm-overlay').className.includes('open'));
+      SOL.home.isActive = () => false; groups = []; vm.runInThisContext('_tmSelectedChainId = null'); eq(Tm.openFromHome(), true, 'Solana-only user'); eq(vm.runInThisContext('_tmSelectedChainId'), SOLID);
+      eq(Tm.picked(null), true); eq(searches, 1);
+      // Solana picked: list, search box messages, add by mint
+      { const l = mk(), badge = mk(); eq(Tm.renderActive(l, badge), true); eq(badge.textContent, '5 TOKENS'); eq(l.children.length, 5); assert.ok(l.children.every(c => c.children.length === 2), 'SOL and defaults have no delete button'); }
+      const say = q => { $('tm-search').value = q; eq(Tm.onSearch(q), true); return $('tm-contract-status').textContent; };
+      assert.ok(/EVM address/.test(say('0x' + 'a'.repeat(40)))); assert.ok(/Paste the token mint/.test(say('bonk'))); assert.ok(/Already in your list/.test(say(USDC_MINT))); eq(say(''), '');
+      const wait = () => new Promise(r => setTimeout(r, 480));
+      say(new solanaWeb3.PublicKey(rnd(32)).toBase58()); await wait(); assert.ok(/not a token mint/.test($('tm-contract-status').textContent)); eq($('tm-contract-preview').style.display, 'none');
+      say(NEW); await wait(); eq($('tm-contract-preview').style.display, 'block'); eq(SOL.tokens.userMints(), [], 'a preview saves nothing');
+      { const card = $('tm-contract-preview-card'); assert.ok(card.textContent.includes('Unverified token') && card.textContent.includes('5 decimals'));
+        const add = card.children[card.children.length - 1]; add.onclick(); await new Promise(r => setTimeout(r, 30)); eq(SOL.tokens.userMints().map(m => m.mint), [NEW]); assert.ok(/added/.test(toasts[toasts.length - 1])); }
+      { const l = mk(); Tm.renderActive(l, mk()); eq(l.children.length, 6); const last = l.children[5]; eq(last.children.length, 3, 'a user token can be removed'); last.children[2].onclick(); eq(SOL.tokens.userMints(), []); }
+      // a late answer for an old input is dropped
+      $('tm-contract-preview').style.display = 'none'; say(NEW); $('tm-search').value = 'x'; await wait(); eq($('tm-contract-preview').style.display, 'none');
+      Object.assign(SOL.rpc, { getAccountInfo: orig.info }); SOL.prices.get = orig.price; SOL.home = wasHome; SOL.store.hasWallets = hadWallets; global.document = realDoc;
+      for (const k of ['TmSol', 'loadWalletGroups', 'showToast', 'haptic', 'clearTmSearch', '_tmUpdateChainSelector', 'renderTmActiveList', 'onTmSearch']) delete global[k];
+    }
+    // wiring: one early branch each in the EVM files
+    { const tm = rd(A + 'token-manager.js'), list = rd(A + 'token-removal-and-manager-list.js'), srch = rd(A + 'add-token-by-contract-and-platform-lookup-part1.js');
+      assert.ok(tm.includes('TmSol.openFromHome()') && tm.includes('getPickerChains()') && tm.includes('TmSol.picked(_prevChainId)') && !tm.includes('getAllChains()'));
+      assert.ok(list.includes('TmSol.renderActive(list, badge)') && list.includes('TmSol.appendAll(list, badge, allTokens.length)'));
+      assert.ok(srch.indexOf('TmSol.onSearch(q)') > 0 && srch.indexOf('TmSol.onSearch(q)') < srch.indexOf('Contract address mode'));
+      assert.ok(rd(A + 'rpc-alchemy-integrators-and-chain-picker-part3.js').includes('SOL.home.renderDrawer(list)') && rd(A + 'rpc-alchemy-integrators-and-chain-picker-part2.js').split('SOL.home.paintPill()').length === 3);
+      assert.ok(!/innerHTML/.test(rd(A + 'token-manager-solana.js')), 'token names are written with textContent only'); }
+  }
+
+  // ══ P12: in-app browser chain list ══
+  {
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const evmList = [
+      { id: 'all', chainId: null, name: 'All Networks', builtIn: true, rpcs: [] },
+      { id: 'base', chainId: 8453, name: 'Base', nativeSym: 'ETH', emoji: '🔵', color: '#0052ff', logoURI: 'https://example.invalid/base.png', builtIn: true, rpcs: [] },
+      { id: 'eth', chainId: 1, name: 'Ethereum', nativeSym: 'ETH', builtIn: true, rpcs: [] },
+      { id: 'custom-1', chainId: 31337, name: 'My Chain', nativeSym: 'ETH', rpcs: ['http://x'] }];
+    global.getAllChains = () => evmList.slice();
+    load('scripts/features/wallet/app-main/browser-wallet-drawer.js');
+    const list = JSON.parse(getBrowserChainListJson());
+    const row = id => list.find(c => c.chainId === id);
+    // EVM rows keep their exact shape (hex id, no family key); "All Networks" has no id and is not offered
+    eq([row(8453).hex, row(8453).name, row(8453).logoURI, 'family' in row(8453)], ['0x2105', 'Base', 'https://example.invalid/base.png', false]);
+    eq([row(1).hex, row(31337).hex, 'family' in row(31337)], ['0x1', '0x7a69', false]); assert.ok(!list.some(c => c.chainId === null));
+    // Solana is one more row: it carries the family and NO hex id, so the browser can never mistake it for an EVM chain id
+    { const sol = row(SOL.CHAIN_ID); eq([sol.family, sol.hex, sol.name], ['svm', '', 'Solana']); assert.ok(typeof sol.emoji === 'string' && typeof sol.color === 'string');
+      eq(list.filter(c => c.chainId === SOL.CHAIN_ID).length, 1, 'listed once');
+      assert.ok(list.findIndex(c => c.chainId === SOL.CHAIN_ID) > list.findIndex(c => c.chainId === 1) && list.findIndex(c => c.chainId === SOL.CHAIN_ID) < list.findIndex(c => c.chainId === 31337), 'same place as in the other pickers'); }
+    for (const c of list) if (!c.family) assert.ok(/^0x[0-9a-f]+$/.test(c.hex), 'every EVM row has a hex id: ' + c.name);
+    // flag off: no family is registered, so the list is the EVM list and has no family row
+    { const savedCF = window.ChainFamilies, savedFam = SOL.family;
+      delete window.ChainFamilies; backing.one_solana_enabled = '0'; load('scripts/shared/chain-families.js'); load('scripts/features/solana/sol-family.js');
+      const off = JSON.parse(getBrowserChainListJson()); eq(off.map(c => c.chainId), [8453, 1, 31337], 'flag off: EVM rows only'); assert.ok(off.every(c => !('family' in c)));
+      delete backing.one_solana_enabled; window.ChainFamilies = savedCF; SOL.family = savedFam; }
+    // no picker helper loaded (early boot): falls back to the EVM list
+    { const gp = global.getPickerChains; delete global.getPickerChains; delete window.getPickerChains; eq(JSON.parse(getBrowserChainListJson()).map(c => c.chainId), [8453, 1, 31337]); global.getPickerChains = gp; window.getPickerChains = gp; }
+    delete global.getAllChains;
+    const bw = rd('scripts/features/wallet/app-main/browser-wallet-drawer.js');
+    assert.ok(bw.includes('getPickerChains()') && !/function getBrowserChainListJson[\s\S]{0,300}getAllChains\(\)\s*:\s*\[\]\)\s*\n\s*\.filter/.test(bw), 'the browser chain list reads the picker list');
+  }
+
+  // ══ P14: Transfer Hub (Balance Check, Phrase to Key, Key to Address; every other tool stays EVM-only) ══
+  {
+    const T = 'scripts/features/transfer/transfer-hub/';
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const SOLID = SOL.CHAIN_ID;
+    if (!SOL.tokens) load('scripts/features/solana/sol-tokens.js');
+    const mk = () => { const a = {}; const n = { value: '', placeholder: '', textContent: '', innerHTML: '', style: {}, className: '', children: [], attrs: a,
+      setAttribute(k, v) { a[k] = String(v); }, getAttribute(k) { return k in a ? a[k] : null; }, hasAttribute(k) { return k in a; }, removeAttribute(k) { delete a[k]; },
+      appendChild(c) { n.children.push(c); return c; }, classList: { add() {}, remove() {}, contains: () => false } }; return n; };
+    const els = {}; const $e = id => els[id] || (els[id] = mk());
+    const realDoc = global.document; global.document = { getElementById: $e, createElement: mk, createDocumentFragment: mk, querySelector: () => null };
+    load(T + 'transfer-hub-solana.js'); const Th = global.ThSol; assert.ok(Th);
+    const kpA = solanaWeb3.Keypair.generate(), kpB = solanaWeb3.Keypair.generate();
+    const b58Key = SOL.b58.encode(kpA.secretKey), jsonKey = JSON.stringify(Array.from(kpB.secretKey));
+    const addrA = kpA.publicKey.toBase58(), addrB = kpB.publicKey.toBase58();
+    const ADDR = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk';
+
+    // ── the network row, only for the tool that can use it ──
+    { const r = Th.rows(); eq(r.length, 1); eq([r[0].chainId, r[0].name, r[0].symbol, r[0].isFamily, r[0].family], [SOLID, 'Solana', 'SOL', true, 'svm']);
+      eq(r[0].rpcs, SOL.rpc.endpoints()); eq(r[0].explorer.includes('solscan'), true); assert.ok(!/\/tx\/?$/.test(r[0].explorer)); }
+    { const rm = rd('scripts/shared/rpc-manager/rpc-manager.js');
+      eq(rm.split('ThSol.rows()').length, 2, 'exactly one picker lists the Solana row');
+      assert.ok(/_thCPSection === 'balanceCheck' && window\.ThSol\) all = all\.concat\(window\.ThSol\.rows\(\)\)/.test(rm));
+      assert.ok(!/ThSol/.test(rm.slice(rm.indexOf('window.getAllTHChains = function'), rm.indexOf('window.getTHExplorer = '))), 'getAllTHChains() (every other tool) never lists Solana'); }
+    // flag off: no row, no Solana branch
+    { const savedCF = window.ChainFamilies, savedFam = SOL.family;
+      delete window.ChainFamilies; backing.one_solana_enabled = '0'; load('scripts/shared/chain-families.js'); load('scripts/features/solana/sol-family.js');
+      eq(Th.rows(), []); $e('rpcUrlBalanceCheck').attrs['data-chainid'] = String(SOLID); eq(Th.isBalanceCheck(), false, 'flag off: the EVM path runs');
+      delete backing.one_solana_enabled; window.ChainFamilies = savedCF; SOL.family = savedFam; }
+    // which network is picked: the id the picker writes into the hidden RPC input
+    { const el = $e('rpcUrlBalanceCheck'); el.attrs['data-chainid'] = String(SOLID); eq(Th.isBalanceCheck(), true);
+      for (const id of ['8453', '1', '', 'abc']) { el.attrs['data-chainid'] = id; eq(Th.isBalanceCheck(), false, 'EVM id ' + id + ' keeps the EVM path'); }
+      delete el.attrs['data-chainid']; eq(Th.isBalanceCheck(), false); }
+
+    // ── input parsing ──
+    { const p = Th.parse('first ' + ADDR + ', ' + addrA + '\n' + b58Key + ' label ' + jsonKey + ' ' + ADDR + ' 0x' + 'a'.repeat(40) + ' 0x' + 'b'.repeat(64) + ' junk');
+      eq(p.items.map(x => x.address), [ADDR, addrA, addrB], 'order kept, duplicates dropped, labels and 0x text ignored'); eq([p.addrs, p.keys], [2, 1], 'addresses / keys counted (a key whose address was already listed is a duplicate)');
+      eq(Th.found(addrA + ' ' + b58Key), { n: 1, keys: 0, addrs: 1 }); eq(Th.found(b58Key + ' ' + jsonKey), { n: 2, keys: 2, addrs: 0 });
+      eq(Th.found(addrA + ' ' + ADDR), { n: 2, keys: 0, addrs: 2 }); eq(Th.found(''), { n: 0, keys: 0, addrs: 0 });
+      // a 32-byte base58 text is an ADDRESS (never read as a seed); only 64-byte secrets are keys
+      eq(Th.parse(SOL.b58.encode(kpA.secretKey.slice(0, 32))).items.length, 1); eq(Th.parse(SOL.b58.encode(kpA.secretKey.slice(0, 32))).keys, 0);
+      eq(Th.keyAddresses(addrA + ' ' + b58Key + ' ' + jsonKey + ' ' + ADDR), [{ address: addrA }, { address: addrB }], 'Key -> Address: keys only');
+      // a secret key is not kept anywhere
+      const big = Array.from({ length: 5 }, () => addrA).join(' '); eq(Th.parse(big).items.length, 1);
+      const many = Array.from({ length: Th.MAX_INPUTS + 50 }, () => new solanaWeb3.PublicKey(rnd(32)).toBase58()).join('\n'); eq(Th.parse(many).items.length, Th.MAX_INPUTS, 'input cap'); }
+
+    // ── Balance Check run (mocked RPC) ──
+    { const MINT = new solanaWeb3.PublicKey(rnd(32)).toBase58(), orig = { gb: SOL.rpc.getBalance, ai: SOL.rpc.getAccountInfo, fa: SOL.tokens.fetchAccounts };
+      const logs = [], out = { list: null, shown: 0 }; let stop = false;
+      const ctx = { log: (t, m) => logs.push(t + ': ' + m), stopped: () => stop, fmt: x => String(x), setResults: l => { out.list = l; }, show: () => { out.shown++; } };
+      $e('inputBalanceCheck').value = ADDR + '\n' + addrA + ' ' + b58Key + ' ' + addrB; $e('tokenAddressBalanceCheck').value = '';
+      $e('totalBalanceSum'); $e('totalAddressesBalance');
+      // native: SOL, one failing address is reported and does not stop the run
+      SOL.rpc.getBalance = async a => { if (a === addrB) throw new Error('boom <img src=x onerror=alert(1)>'); return a === ADDR ? 2500000000n : 1n; };
+      await Th.bcRun(ctx);
+      eq(out.list.map(r => [r.address, r.balance, r.symbol, r.raw]), [[ADDR, '2.5', 'SOL', 2500000000n], [addrA, '0.000000001', 'SOL', 1n]]); eq(out.shown, 1);
+      eq($e('totalBalanceSum').textContent, '2.500000001'); eq($e('totalAddressesBalance').textContent, '3');
+      assert.ok(logs.some(l => /^error: .*Failed - boom/.test(l)) && !logs.some(l => /[<>]/.test(l)), 'network text is cleaned before the innerHTML log');
+      // token: the mint is verified on chain first; a wrong address stops the run before any wallet is asked
+      out.list = null; $e('tokenAddressBalanceCheck').value = 'not-a-mint'; logs.length = 0; await Th.bcRun(ctx); eq(out.list, null); assert.ok(logs.some(l => /needs a Solana token mint/.test(l)));
+      $e('tokenAddressBalanceCheck').value = '0x' + 'a'.repeat(40); logs.length = 0; await Th.bcRun(ctx); eq(out.list, null, 'an EVM token address is refused, not silently treated as native');
+      let asked = 0; SOL.rpc.getBalance = async () => { asked++; return 0n; };
+      $e('tokenAddressBalanceCheck').value = MINT; SOL.rpc.getAccountInfo = async () => ({ owner: SOL.PROGRAMS.system, data: { parsed: { type: 'mint', info: { decimals: 6 } } } });
+      logs.length = 0; await Th.bcRun(ctx); eq(out.list, null); assert.ok(logs.some(l => /not a token mint/.test(l))); eq(asked, 0);
+      SOL.rpc.getAccountInfo = async () => ({ owner: SOL.PROGRAMS.token, data: { parsed: { type: 'mint', info: { decimals: 6 } } } });
+      SOL.tokens.fetchAccounts = async a => (a === ADDR ? { byMint: { [MINT]: { mint: MINT, decimals: 6, amountRaw: 1234567n } }, partial: false }
+        : a === addrA ? { byMint: {}, partial: false } : { byMint: {}, partial: true });
+      logs.length = 0; await Th.bcRun(ctx);
+      eq(out.list.map(r => [r.address, r.balance, r.raw]), [[ADDR, '1.234567', 1234567n], [addrA, '0', 0n]], 'held / not held; "partly unavailable" is a failure, never a made-up 0');
+      assert.ok(logs.some(l => /Failed - token accounts partly unavailable/.test(l)));
+      eq($e('totalBalanceSum').textContent, '1.234567 ' + SOL.tokens.shortMint(MINT)); eq(asked, 0, 'token mode never asks the SOL balance');
+      // Stop
+      stop = true; out.list = null; logs.length = 0; await Th.bcRun(ctx); assert.ok(logs.some(l => /Stopped/.test(l))); eq(out.list.length, 0);
+      stop = false; $e('inputBalanceCheck').value = 'nothing useful here'; logs.length = 0; out.list = null; await Th.bcRun(ctx); eq(out.list, null); assert.ok(logs.some(l => /No valid Solana/.test(l)));
+      Object.assign(SOL.rpc, { getBalance: orig.gb, getAccountInfo: orig.ai }); SOL.tokens.fetchAccounts = orig.fa; }
+
+    // ── Phrase to Key: the existing "Derivation path" box ──
+    { eq(Th.phrasePath("m/44'/60'/0'/0/0"), null); eq(Th.phrasePath(''), null); eq(Th.phrasePath("m/44'/0'/0'/0/0"), null); eq(Th.phrasePath(undefined), null);
+      eq(Th.phrasePath("m/44'/501'/0'/0'"), { scheme: 'bip44change' }); eq(Th.phrasePath("m/44'/501'/7'/0'"), { scheme: 'bip44change' }); eq(Th.phrasePath(" m/44'/501'/0' "), { scheme: 'bip44' });
+      for (const bad of ["m/44'/501'", "m/44'/501'/0'/1'", "m/44'/501'/0/0", "m/44'/501'/0'/0'/0'", "m/44'/501'/x'"]) assert.ok(Th.phrasePath(bad).error, 'refused: ' + bad);
+      const sd = Th.seed(PHRASE); const d0 = Th.derive(sd, 0, 'bip44change');
+      eq([d0.address, d0.path], [ADDR, "m/44'/501'/0'/0'"], 'the well-known Phantom address of the public test phrase'); eq(SOL.b58.decode(d0.secret).length, 64);
+      eq(SOL.parseSecret(d0.secret).publicKey.toBase58(), ADDR, 'the shown key imports back to the same address');
+      eq(Th.derive(sd, 3, 'bip44').path, "m/44'/501'/3'"); eq(Th.derive(sd, 3, 'bip44').address, SOL.derive.fromPhrase(PHRASE, 3, 'bip44').publicKey.toBase58());
+      assert.throws(() => Th.seed('abandon abandon'), /Invalid recovery phrase/); }
+    // the real generateKeysFromPhrase on a mini DOM: an EVM path is unchanged, a Solana path shows Solana wallets
+    { const ctx = { window: null, document: { getElementById: $e, createElement: mk, createDocumentFragment: mk, querySelector: () => null, addEventListener() {} }, ethers: global.ethers, ThSol: Th, setTimeout, Date, console, Math, parseInt, Number, String, Array,
+        logMessagePhraseToKey: (t, m) => ctx._logs.push(t + ': ' + m), safeShowElement: () => {}, updatePhraseCount: () => {}, _logs: [] };
+      ctx.window = ctx; vm.createContext(ctx); vm.runInContext(rd(T + 'phrase-to-keys-and-copy-helpers.js'), ctx);
+      const run = async (pathText, n) => { $e('mnemonicInput').value = PHRASE; $e('derivationPath').value = pathText; $e('numAddresses').value = String(n); $e('startIndex').value = '0';
+        ctx._logs.length = 0; const c = $e('generatedKeysContainer'); c.children = []; await vm.runInContext('generateKeysFromPhrase()', ctx);
+        return { rows: c.children.flatMap(x => (x.attrs && x.attrs['data-addr'] ? [x] : x.children)).filter(x => x.attrs && x.attrs['data-addr']), logs: ctx._logs.slice(), all: Array.from(ctx.generatedAddresses || []) }; };
+      const evm = await run("m/44'/60'/0'/0/0", 2);
+      eq(evm.rows.length, 2); eq(evm.rows.map(r => r.attrs['data-addr']), [0, 1].map(i => ethers.HDNodeWallet.fromPhrase(PHRASE, undefined, "m/44'/60'/0'/0/" + i).address), 'EVM: same addresses as before');
+      eq(evm.rows[0].attrs['data-key'], ethers.HDNodeWallet.fromPhrase(PHRASE, undefined, "m/44'/60'/0'/0/0").privateKey); assert.ok(/^0x[0-9a-f]{64}$/.test(evm.rows[1].attrs['data-key']));
+      const sol = await run("m/44'/501'/0'/0'", 3);
+      eq(sol.rows.length, 3); eq(sol.rows[0].attrs['data-addr'], ADDR); eq(sol.all, [0, 1, 2].map(i => SOL.derive.fromPhrase(PHRASE, i, 'bip44change').publicKey.toBase58()));
+      for (const r of sol.rows) { assert.ok(SOL.isAddress(r.attrs['data-addr'])); eq(SOL.parseSecret(r.attrs['data-key']).publicKey.toBase58(), r.attrs['data-addr']); assert.ok(!/0x/.test(r.attrs['data-key'])); }
+      assert.ok(sol.rows[0].innerHTML.includes("m/44'/501'/0'/0'") && sol.rows[2].innerHTML.includes("m/44'/501'/2'/0'"), 'row titles show the Solana path per wallet');
+      const legacy = await run("m/44'/501'/0'", 1); eq(legacy.rows[0].attrs['data-addr'], SOL.derive.fromPhrase(PHRASE, 0, 'bip44').publicKey.toBase58());
+      const bad = await run("m/44'/501'/0'/1'", 1); eq(bad.rows.length, 0); assert.ok(bad.logs.some(l => /Solana path must be/.test(l)), 'a half-right Solana path is refused, not derived as EVM');
+      const back = await run("m/44'/60'/0'/0/0", 1); eq(back.rows[0].attrs['data-addr'], evm.rows[0].attrs['data-addr'], 'EVM again after Solana'); }
+
+    // ── wiring: one early branch each, the EVM text below it stays ──
+    { const bc = rd(T + 'multikey-balance-check.js'), p2k = rd(T + 'phrase-to-keys-and-copy-helpers.js'), k2a = rd(T + 'key-to-address-conversion.js'), A = 'scripts/features/transfer/';
+      assert.ok(bc.indexOf('window.ThSol.isBalanceCheck()') > 0 && bc.indexOf('window.ThSol.isBalanceCheck()') < bc.indexOf("const rpcUrl = document.getElementById('rpcUrlBalanceCheck')"), 'Solana branch comes before the EVM RPC checks');
+      assert.ok(bc.includes('const wallet = new ethers.Wallet(item);') && bc.includes('ethers.formatEther(totalBalance)') && bc.includes('ethers.isAddress(tokenAddress)'), 'EVM Balance Check text is intact');
+      assert.ok(p2k.includes('window.ThSol.phrasePath(derivationPath)') && p2k.includes("ethers.HDNodeWallet.fromMnemonic(mnemonicObj, modifiedPath)") && p2k.includes('rootNode.derivePath(modifiedPath.slice(2))'));
+      assert.ok(k2a.includes('window.ThSol.keyAddresses(input)') && k2a.includes('new ethers.Wallet(key)'));
+      assert.ok(rd(A + 'balance-check-ui-sync.js').includes('window.ThSol.isBalanceCheck()') && rd(A + 'key-address-tools-ui-sync.js').includes("id === 'derivationPath'"));
+      const idx = fs.readFileSync(path.join(root, '..', 'html-src', 'index.src.html'), 'utf8'); assert.ok(idx.indexOf('transfer-hub/key-to-address-conversion.js') < idx.indexOf('transfer-hub/transfer-hub-solana.js') && idx.indexOf('sol-tokens.js') < idx.indexOf('transfer-hub-solana.js'));
+      // every other Transfer Hub tool is EVM-only: none of their files may mention the Solana adapter or the picker list
+      const allowed = new Set(['transfer-hub-solana.js', 'multikey-balance-check.js', 'phrase-to-keys-and-copy-helpers.js', 'key-to-address-conversion.js']);
+      for (const f of fs.readdirSync(path.join(root, 'scripts/features/transfer/transfer-hub')).filter(n => n.endsWith('.js') && !allowed.has(n))) {
+        const t = rd(T + f); assert.ok(!/ThSol|getPickerChains\(|isFamilyChain\(/.test(t), 'EVM-only tool file mentions Solana: ' + f); }
+      for (const f of fs.readdirSync(path.join(root, 'scripts/features/transfer')).filter(n => n.endsWith('.js') && !['balance-check-ui-sync.js', 'key-address-tools-ui-sync.js'].includes(n))) assert.ok(!/ThSol/.test(rd(A + f)), f);
+      // the adapter itself: read-only, no signing, no secret in storage / logs, textContent only for network text
+      const th = rd(T + 'transfer-hub-solana.js').replace(/\/\/.*$/gm, '');
+      assert.ok(!/sendRaw|signTransaction|keypairFor|localStorage|sessionStorage|console\.|innerHTML/.test(th), 'ThSol never signs, stores or logs');
+    }
+    global.document = realDoc; delete global.ThSol;
+  }
+
   // ══ no Solana script may log secret material ══
   for (const f of fs.readdirSync(path.join(root, 'scripts/features/solana')).filter(n => n.endsWith('.js'))) {
     const text = fs.readFileSync(path.join(root, 'scripts/features/solana', f), 'utf8');
     for (const line of text.split('\n').filter(l => /console\.(log|info|debug|warn|error)/.test(l))) assert.ok(!/secret|phrase|mnemonic|keypair|seed|private/i.test(line), f + ' logs sensitive data: ' + line.trim());
   }
 
+  // ══ P15: no separate Solana screens left, no dead Solana CSS, light mode + labels for the few added elements ══
+  {
+    const H = f => fs.readFileSync(path.join(root, '..', 'html-src', f), 'utf8'), rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const idx = H('index.src.html');
+    for (const gone of ['sol-send.js', 'sol-swap-ui.js', 'sol-bridge-ui.js', 'sol-send-overlays', 'sol-swap-overlays', 'sol-bridge-overlays', 'sol-home-overlays', 'sol-swap.css', 'sol-bridge.css']) assert.ok(!idx.includes(gone), 'P15: ' + gone + ' is gone');
+    eq(fs.readdirSync(path.join(root, '..', 'html-src/partials/solana')).join(','), 'sol-wallet-overlays.html', 'P15: only the shared confirm sheet partial is left');
+    const pw = H('partials/solana/sol-wallet-overlays.html');
+    eq((pw.match(/ id="/g) || []).length, 5, 'P15: the partial is the confirm sheet only'); assert.ok(/role="dialog"[^>]*aria-modal="true"[^>]*aria-label=/.test(pw));
+    // every sol-* class in the Solana CSS is used by a script or partial (no dead rules)
+    const srcs = [];
+    const walk = (d, re) => { for (const n of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, n.name); if (n.isDirectory()) walk(p, re); else if (re.test(n.name)) srcs.push(fs.readFileSync(p, 'utf8')); } };
+    walk(path.join(root, 'scripts'), /\.js$/); walk(path.join(root, '..', 'html-src'), /\.html$/);
+    const all = srcs.join('\n');
+    for (const f of fs.readdirSync(path.join(root, 'styles/features/solana'))) {
+      for (const c of new Set((rd('styles/features/solana/' + f).match(/\.sol-[a-zA-Z0-9_-]+/g) || []).map(x => x.slice(1)))) assert.ok(new RegExp('(^|[^a-zA-Z0-9_-])' + c + '($|[^a-zA-Z0-9_-])').test(all), 'P15: unused CSS class ' + c + ' in ' + f);
+    }
+    // no "not available for Solana yet" text or guard anywhere
+    assert.ok(!/available for Solana yet|SOL\.home\.notYet/.test(all), 'P15: no "not available for Solana yet" left');
+    // light mode: the purple tint has a light-mode rule; the Solana rows use the class, not an inline colour
+    const lm = rd('styles/base/light-mode-theme-overrides.css');
+    for (const c of ['sol-tint', 'sol-chip', 'sol-cf-link', 'sol-send-note .material-icons-round', 'sol-sheet-ov']) assert.ok(lm.includes('body.light-mode .' + c), 'P15: light mode rule for ' + c);
+    assert.ok(!/color:#c4a1ff/.test(rd('scripts/features/solana/sol-wallets-ui.js')), 'P15: no inline purple text colour (light mode cannot override it)');
+    // accessibility of the few added elements
+    assert.ok(/id="receive-net-select"[^>]*aria-label="Network"/.test(H('partials/receive-and-address-list.html')), 'P15: Receive network select has a label');
+    for (const [f, id] of [['partials/page-swap.html', 'sw-sol-notes'], ['partials/sw-confirm-modal.html', 'sw-conf-sol-notes'], ['partials/send-flow/send-confirm.html', 'csheet-sol-notes'], ['partials/send-flow/send-overlay.html', 'send-sol-notes'], ['partials/swap-bridge-modals/br-confirm-modal.html', 'brc-sol-notes']]) {
+      assert.ok(new RegExp('id="' + id + '"[^>]*aria-live="polite"').test(H(f)), 'P15: ' + id + ' is announced');
+    }
+    assert.ok(/id="sw-conf-sol-status"[^>]*role="status"/.test(H('partials/sw-confirm-modal.html')));
+    // EVM screens keep the pre-PR-12 text: the Create note markup is the old one, the Solana wording is set only with the family on
+    const OLD = 'Each wallet gets its own recovery phrase. Keys stay on this device.';
+    assert.ok(H('partials/wallet-group-import-create/wg-create-overlay.html').includes('<div>' + OLD + '</div>'), 'P15: Create note markup unchanged from 0327107');
+    { const node = { textContent: OLD }, realDoc = global.document, fam = SOL.family;
+      global.document = Object.assign({}, realDoc, { querySelector: sel => sel === '#wg-create-overlay .wgc-note > div' ? node : null });
+      SOL.family = null; SOL.ui.createNote(); eq(node.textContent, OLD, 'P15: flag off -> old Create note');
+      SOL.family = fam; SOL.ui.createNote(); assert.ok(/EVM \+ Solana address/.test(node.textContent), 'P15: family on -> Create note mentions Solana');
+      SOL.ui.createNote(); assert.ok(/EVM \+ Solana address/.test(node.textContent)); global.document = realDoc; }
+  }
+
+  // ══ follow-up: unknown Solana outcome is written to History as Pending and resolved from the chain; bridge icon tile ══
+  {
+    const rd = f => fs.readFileSync(path.join(root, f), 'utf8');
+    const SIG = '5'.repeat(88), SIG2 = '4'.repeat(88);
+    let store = [], rpcAnswer = null, rendered = 0, timers = [];
+    const win = { SOL: { rpc: { call: async (m, a) => { if (rpcAnswer instanceof Error) throw rpcAnswer; return rpcAnswer(m, a); } } },
+      loadTxHistory: () => JSON.parse(JSON.stringify(store)), saveTxHistory: t => { store = JSON.parse(JSON.stringify(t)); }, renderTxHistory: () => { rendered++; }, updateTxMenuBadge: () => {} };
+    vm.runInNewContext(rd('scripts/features/solana/sol-history.js'), { window: win, setTimeout: (f, ms) => { timers.push(ms); }, Date, Number, String, Array, Object, RegExp, Promise }, { filename: 'sol-history.js' });
+    const H = win.SOL.history; assert.ok(H && H.check && H.checkSoon);
+    const old = Date.now() - 11 * 60 * 1000;
+    store = [
+      { id: 'a', type: 'send', hash: SIG, solPending: true, timestamp: Date.now() },
+      { id: 'b', type: 'swap', hash: SIG2, solPending: true, timestamp: old },
+      { id: 'c', type: 'bridge', hash: SIG, pendingRecv: true, timestamp: old },        // a bridge entry is never touched here
+      { id: 'd', type: 'send', hash: '0x' + 'a'.repeat(64), solPending: true, timestamp: old }, // not a Solana signature: ignored
+    ];
+    rpcAnswer = async (m, a) => { eq(m, 'getSignatureStatuses'); eq(JSON.stringify(a[1]), JSON.stringify({ searchTransactionHistory: true })); eq(JSON.stringify(a[0]), JSON.stringify([SIG, SIG2])); return { value: [{ confirmationStatus: 'finalized', err: null, slot: 77 }, null] }; };
+    eq(await H.check(), 2, 'both pending entries resolved');
+    eq(store[0].solPending, false); eq(store[0].failed, false); eq(store[0].block, 77);
+    eq(store[1].solPending, false); eq(store[1].failed, true); assert.ok(store[1].solNotLanded, 'never landed after 10 minutes = failed');
+    eq(store[2].pendingRecv, true, 'bridge entry untouched'); eq(store[3].solPending, true, 'non-Solana hash ignored'); assert.ok(rendered >= 1);
+    // an on-chain error marks it failed; "not found yet" within 10 minutes stays pending; an RPC error changes nothing
+    store = [{ id: 'e', type: 'send', hash: SIG, solPending: true, timestamp: Date.now() }, { id: 'f', type: 'swap', hash: SIG2, solPending: true, timestamp: Date.now() }];
+    rpcAnswer = async () => ({ value: [{ confirmationStatus: 'confirmed', err: { InstructionError: [0, 'x'] } }, null] });
+    eq(await H.check(), 1); eq(store[0].failed, true); eq(store[0].solPending, false); eq(store[1].solPending, true, 'still pending while it may land');
+    rpcAnswer = new Error('rpc down'); eq(await H.check(), 0); eq(store[1].solPending, true);
+    rpcAnswer = async () => ({ value: [{ confirmationStatus: 'processed', err: null }] }); eq(await H.check(), 0, 'processed only: keep waiting'); eq(store[1].solPending, true);
+    H.checkSoon(5000); eq(timers, [5000]);
+    // wiring: the unknown outcome of Send and Swap is recorded as pending (only with a real signature), History shows it as Pending and checks on open
+    const sd = rd('scripts/features/wallet/app-main/send-flow-solana.js'), st = rd('scripts/features/swap/swap-flow-solana-trade.js');
+    assert.ok(/recordHistory\(snap, res, false, true\)/.test(sd) && /solPending: !!pending/.test(sd), 'send: unknown -> pending entry');
+    assert.ok(/record\(snap, res, false, true\)/.test(st) && /solPending: !!pending/.test(st), 'swap: unknown -> pending entry');
+    assert.ok(/tx\.solPending === true\) \? 'pending'/.test(rd('scripts/features/wallet/app-main/tx-history-render.js')), 'History renders solPending as Pending');
+    assert.ok(/SOL\.history\.check\(\)/.test(rd('scripts/features/wallet/app-main/tx-history-store-and-status.js')), 'History open resolves pending Solana entries');
+    const idx = fs.readFileSync(path.join(root, '..', 'html-src', 'index.src.html'), 'utf8');
+    assert.ok(idx.indexOf('sol-rpc.js') < idx.indexOf('sol-history.js') && idx.indexOf('tx-history-store-and-status.js') !== -1, 'sol-history.js is loaded after the RPC engine');
+    // bridge success card: Solana token without a logo gets a tinted letter tile; EVM tokens and logo tokens get ''
+    delete global.BridgeSol; global.br = { toChain: { family: 'svm' } }; global.window = global.window || global;
+    load('scripts/features/bridge/bridge-flow-solana.js'); const BSi = global.BridgeSol; assert.ok(BSi && BSi.iconHtml);
+    const solTok = { symbol: 'BONK', address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', logoURI: '', sol: { native: false } };
+    const tile = BSi.iconHtml(solTok, 36); assert.ok(/^<div style="width:36px;height:36px/.test(tile) && />B<\/div>$/.test(tile), 'letter tile');
+    eq(BSi.iconHtml({ symbol: 'ETH', address: '0x0000000000000000000000000000000000000000', logoURI: '' }, 36), '', 'EVM token: not handled here');
+    eq(BSi.iconHtml(Object.assign({}, solTok, { logoURI: 'https://x/y.png' }), 36), '', 'token with a logo: existing helper');
+    const evilTok = { symbol: '<img src=x onerror=alert(1)>', address: 'x', sol: {} }; assert.ok(!/<img|onerror/.test(BSi.iconHtml(evilTok, 36)), 'markup in a symbol never reaches the tile');
+    assert.ok(/_bsoSol && _bsoSol\(br\.fromToken, 36\)\) \|\| _tiHtml\(br\.fromToken, 36\)/.test(rd('scripts/features/bridge/execute/bridge-success-overlay.js')), 'success card tries the Solana tile first, EVM helper after');
+    delete global.br;
+  }
+
   console.log('sol-selftest: all checks passed');
+  process.exit(0);   // timers the Send / Home code armed during the tests (delayed refreshes) must not run after the mini DOM is gone
 })().catch(e => { console.error(e && e.stack || e); process.exit(1); });

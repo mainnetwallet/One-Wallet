@@ -166,13 +166,24 @@
       return null;
     }
 
+    // Started on Solana: the engine's own status call (a Solana signature goes to the bridge status endpoint only)
+    async function _chkSol(tx) {
+      var r = await window.BridgeSol.checkHistory(tx);
+      if (!r) return null;
+      if (r.state === 'done' || r.state === 'partial') return { status: 'SUCCESS', recv: r.recvHash };
+      if (r.state === 'refunded' || r.state === 'failed') return { status: 'FAILED', recv: null };
+      return null;
+    }
+
     var changed = false;
     await Promise.all(pending.map(async function(tx) {
       try {
         var prov = (tx.provider || '').toLowerCase();
         var result = null;
 
-        if (prov === 'rubic') {
+        if (window.BridgeSol && window.BridgeSol.isSol(tx.fromChainId)) {
+          result = await _chkSol(tx);
+        } else if (prov === 'rubic') {
           result = await _chkRubic(tx);
         } else if (prov === 'rango') {
           result = await _chkRango(tx);

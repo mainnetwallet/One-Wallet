@@ -64,7 +64,6 @@
       showToast('Please add a wallet first!', 'account_balance_wallet');
       haptic(); return;
     }
-    if (window.SOL && SOL.home && SOL.home.isActive()) { SOL.home.openManage(); return; }
     openTokenManager();
   };
   window.homeScanBtnClick = function() {

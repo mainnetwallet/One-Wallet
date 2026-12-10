@@ -117,6 +117,7 @@ async function selectSendKey(index) {
 }
 
 function closeSendModal() {
+  if (window.SendSol && SendSol.on()) SendSol.close();
   document.getElementById('send-overlay')?.classList.remove('open');
   closeSendToWgPicker();
   if (typeof closeSendTokenSheet === 'function') closeSendTokenSheet();

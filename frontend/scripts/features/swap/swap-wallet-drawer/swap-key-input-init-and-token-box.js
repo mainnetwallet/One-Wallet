@@ -44,7 +44,7 @@ function swInit() {
   if (!SW._chainInitialized) {
     SW._chainInitialized = true;
     // Restore saved swap chain — independent from home chain
-    const chains = (typeof getAllChains === 'function' ? getAllChains() : []).filter(c => c.chainId !== null);
+    const chains = (typeof getPickerChains === 'function' ? getPickerChains() : (typeof getAllChains === 'function' ? getAllChains() : [])).filter(c => c.chainId !== null);
     const targetChainId = _swSavedChainId || 8453;
     const targetChain = chains.find(c => String(c.chainId) === String(targetChainId)) || chains.find(c => c.chainId === 8453) || chains[0];
     if (targetChain) setSwapChain(targetChain, false);
@@ -72,8 +72,8 @@ function swUpdateUI() {
           SW.toToken = _n || _allToks.find(function(t){ return t.sym!==SW.fromToken.sym; }) || null;
         }
       }
-      if (SW.toToken && SW.toToken.sym === SW.fromToken.sym) {
-        const _altTo = _allToks.find(function(t){ return t.sym !== SW.fromToken.sym; });
+      if (SW.toToken && (window.SwapSol ? SwapSol.same(SW.toToken, SW.fromToken) : SW.toToken.sym === SW.fromToken.sym)) {
+        const _altTo = _allToks.find(function(t){ return !(window.SwapSol ? SwapSol.same(t, SW.fromToken) : t.sym === SW.fromToken.sym); });
         SW.toToken = _altTo || null;
       }
     }

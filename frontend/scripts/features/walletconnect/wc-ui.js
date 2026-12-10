@@ -44,6 +44,10 @@ function _wcChainChip(cid) {
     '</span>' + _wcEsc(name) + '</span>';
 }
 
+// Solana methods an app may ask for that One Wallet does not handle, as plain words (the method name stays in brackets)
+var WC_SOL_FEATURE_NAMES = { solana_signIn: 'Sign in with Solana', solana_getAccounts: 'account list' };
+function _wcSolFeatureName(m) { m = String(m); return WC_SOL_FEATURE_NAMES[m] ? WC_SOL_FEATURE_NAMES[m] + ' (' + m + ')' : m; }
+
 // A Solana network as a chip (only mainnet is offered)
 function _wcSolChip() {
   return '<span class="wc-chip"><span class="wc-chip-ico"><span>◎</span></span>Solana</span>';
@@ -197,7 +201,7 @@ function _wcRenderConnect() {
     if (solMissing.length) warn += note('This app needs a Solana network that One Wallet does not offer. One Wallet supports Solana mainnet only.');
   } else if (plan.blocked === 'unsupported') {
     if (info.unsupportedNamespaces.length) warn += note('This app needs a blockchain that One Wallet does not support (' + info.unsupportedNamespaces.join(', ') + ').');
-    if (solUnsup.length) warn += note('This app needs Solana features that One Wallet does not support (' + solUnsup.join(', ') + ').');
+    if (solUnsup.length) warn += note('This app needs Solana features that One Wallet does not support (' + solUnsup.map(_wcSolFeatureName).join(', ') + ').');
   } else if (plan.blocked === 'evmwallet') {
     warn += note('This app needs an EVM wallet. Add one in One Wallet, then scan again.');
   } else if (plan.blocked === 'solwallet' || (plan.blocked === 'nowallet' && showSol && !st.solAddress)) {
@@ -425,6 +429,24 @@ function _wcRenderSessions() {
       '<span class="wc-k">Network</span><span class="wc-net-r">' + _wcChainChip('eip155:' + active) +
       (multi ? '<span class="material-icons-round wc-chev">' + (open ? 'expand_less' : 'expand_more') + '</span>' : '') + '</span></div>' : '';
     var solNet = solA ? '<div class="wc-net"><span class="wc-k">Network</span><span class="wc-net-r">' + _wcSolChip() + '</span></div>' : '';
+    // Solana account of this app: tap to give the app another Solana wallet of this app (only when there is a choice)
+    var solRow = '', solPick = '';
+    if (solA) {
+      var solList = (typeof _wcSolWallets === 'function') ? _wcSolWallets() : [];
+      var curW = solList.filter(function (w) { return w.address === solA; })[0];
+      var sOpen = st.solPick === s.topic, canPick = solList.length > 1 && !!curW;
+      solRow = '<div class="wc-net' + (canPick ? ' wc-tap' : '') + '"' + (canPick ? ' onclick="WCUI.toggleSol(\'' + topic + '\')"' : '') + '>' +
+        '<span class="wc-k">Solana wallet</span><span class="wc-net-r"><span class="wc-v">' +
+        _wcEsc(curW ? (curW.group + ' · ' + curW.label) : 'Not in One Wallet') + '</span>' +
+        (canPick ? '<span class="material-icons-round wc-chev">' + (sOpen ? 'expand_less' : 'expand_more') + '</span>' : '') + '</span></div>';
+      if (sOpen && canPick) {
+        solPick = '<div class="wc-picker">' + solList.map(function (w, i) {
+          return '<div class="wc-pick' + (w.address === solA ? ' sel' : '') + '" onclick="WCUI.chooseSol(\'' + topic + '\',' + i + ')">' +
+            '<div class="wc-grow"><div class="wc-v">' + _wcEsc(w.group + ' · ' + w.label) + '</div><div class="wc-mono">' + _wcEsc(_wcShort(w.address)) + '</div></div>' +
+            (w.address === solA ? '<span class="material-icons-round">check</span>' : '') + '</div>';
+        }).join('') + '</div>';
+      }
+    }
     var picker = open ? '<div class="wc-picker">' + chains.map(function (id) {
       var nm = (typeof _getChainName === 'function') ? _getChainName(id) : ('Chain ' + id);
       return '<div class="wc-pick' + (id === active ? ' sel' : '') + '" onclick="WCUI.chooseChain(\'' + topic + '\',' + id + ')">' +
@@ -432,7 +454,7 @@ function _wcRenderSessions() {
     }).join('') + '</div>' : '';
     return '<div class="wc-card col"><div class="wc-srow">' + _wcDappIcon(p, 'sm') + '<div class="wc-grow"><div class="wc-v">' + _wcEsc(p.name || 'App') + '</div>' +
       '<div class="wc-mono">' + _wcEsc(_wcHost(p.url)) + ' · ' + _wcEsc(addr) + '</div></div>' +
-      '<button class="wc-mini" onclick="WCUI.disconnect(\'' + topic + '\')">Disconnect</button></div>' + net + solNet + picker + '</div>';
+      '<button class="wc-mini" onclick="WCUI.disconnect(\'' + topic + '\')">Disconnect</button></div>' + net + picker + solNet + solRow + solPick + '</div>';
   }).join('');
   _wcRender('<div class="wc-h left" style="margin:2px 0 12px">Connected apps</div>' +
     (items || '<div class="wc-empty"><span class="material-icons-round">link_off</span><div>No connected apps</div><div class="wc-sub">Scan a WalletConnect QR code from any app or website to connect.</div></div>') +
@@ -448,6 +470,20 @@ WCUI.chooseChain = async function (topic, chainId) {
     await wcSwitchSessionChain(topic, chainId);
     var st = WCUI.state; if (st && WCUI.screen === 'sessions') { st.pick = null; _wcRenderSessions(); }
     _wcToast('Network: ' + ((typeof _getChainName === 'function') ? _getChainName(chainId) : chainId), 'swap_horiz');
+  } catch (e) { _wcToast(String((e && e.message) || e).slice(0, 80), 'error'); }
+};
+WCUI.toggleSol = function (topic) {
+  var st = WCUI.state; if (!st || WCUI.screen !== 'sessions') return;
+  st.solPick = (st.solPick === topic ? null : topic); _wcRenderSessions();
+};
+// i = index in _wcSolWallets() (the list the picker drew); the engine checks the wallet again
+WCUI.chooseSol = async function (topic, i) {
+  var w = _wcSolWallets()[i];
+  try {
+    if (!w) throw new Error('That Solana wallet is not available');
+    await wcSwitchSolAccount(topic, w.address);
+    var st = WCUI.state; if (st && WCUI.screen === 'sessions') { st.solPick = null; _wcRenderSessions(); }
+    _wcToast('Solana wallet: ' + w.label, 'swap_horiz');
   } catch (e) { _wcToast(String((e && e.message) || e).slice(0, 80), 'error'); }
 };
 WCUI.disconnect = async function (topic) { await wcDisconnect(topic); _wcRenderSessions(); };

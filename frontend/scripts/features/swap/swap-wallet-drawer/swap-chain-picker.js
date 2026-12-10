@@ -21,7 +21,7 @@ function renderSwapChainList() {
   if (clearEl) clearEl.style.display = q ? 'block' : 'none';
 
   // All chains except "All Networks" (chainId !== null)
-  let chains = (typeof getAllChains === 'function' ? getAllChains() : []).filter(c => c.chainId !== null);
+  let chains = (typeof getPickerChains === 'function' ? getPickerChains() : (typeof getAllChains === 'function' ? getAllChains() : [])).filter(c => c.chainId !== null);
   if (q) {
     chains = chains.filter(c =>
       c.name.toLowerCase().includes(q) ||
@@ -49,7 +49,7 @@ function renderSwapChainList() {
       <div class="hcp-chain-emoji" style="${chain.color ? `border:1.5px solid ${chain.color}44;` : ''}display:flex;align-items:center;justify-content:center;">${logoHtml}</div>
       <div class="hcp-chain-info">
         <div class="hcp-chain-name">${chain.name}</div>
-        <div class="hcp-chain-sub">Chain ID: ${chain.chainId}${chain.nativeSym ? ' · ' + chain.nativeSym : ''}</div>
+        <div class="hcp-chain-sub">${(chain.family && chain.sub) ? chain.sub : 'Chain ID: ' + chain.chainId}${chain.nativeSym ? ' · ' + chain.nativeSym : ''}</div>
       </div>
       ${isSelected ? '<span class="material-icons-round" style="font-size:18px;color:var(--accent-primary);flex-shrink:0;">check_circle</span>' : '<span style="width:18px;flex-shrink:0;"></span>'}
     `;

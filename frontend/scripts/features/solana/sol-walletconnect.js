@@ -30,10 +30,19 @@
   }
   function _fail(code, message) { return { ok: false, code: code, message: message }; }
 
+  // Methods that apps send but One Wallet does not handle on purpose: a clear answer for the app (shown to its user) and for the person
+  var REFUSED = {
+    solana_signIn: 'Sign-in with Solana (solana_signIn) is not supported by One Wallet. Use "sign message" in the app, or connect another wallet.',
+    solana_getAccounts: 'solana_getAccounts is not supported by One Wallet. The account was given when the app connected.'
+  };
+  function unsupportedMessage(method) {
+    return REFUSED[method] || ('Method not supported: ' + String(method).slice(0, 40));
+  }
+
   // Request parameters -> { ok:true, kind:'message', bytes } | { ok:true, kind:'tx', raws:[b64], batch, send } | { ok:false, code, message }
   // account = the session's account: a request that names another public key is refused.
   function parseRequest(method, raw, account) {
-    if (METHODS.indexOf(method) < 0) return _fail(CODE.unsupported, 'Method not supported: ' + String(method).slice(0, 40));
+    if (METHODS.indexOf(method) < 0) return _fail(CODE.unsupported, unsupportedMessage(method));
     var p = _params(raw);
     if (!p) return _fail(CODE.invalid, 'The app sent no request details.');
     if (method === 'solana_signMessage') {
@@ -110,7 +119,11 @@
     var method = ctx.method;
     try {
       if (typeof SOL.enabled === 'function' && !SOL.enabled()) { _respondError(ctx, CODE.unsupported, 'Solana is switched off in One Wallet.'); return; }
-      if (METHODS.indexOf(method) < 0) { _respondError(ctx, CODE.unsupported, 'Method not supported: ' + String(method).slice(0, 40)); return; }
+      if (METHODS.indexOf(method) < 0) {
+        _respondError(ctx, CODE.unsupported, unsupportedMessage(method));
+        if (method === 'solana_signIn') _toast('This app asked to sign in with Solana. One Wallet does not support that.', 'info');
+        return;
+      }
       if (ctx.chainRef !== SOL.CHAIN.caip2) { _respondError(ctx, CODE.chain, 'This Solana network is not supported by One Wallet.'); return; }
       if (!SOL.store.isUnlocked()) { _respondError(ctx, CODE.unauthorized, 'Unlock One Wallet first, then try again.'); return; }
       var acct = sessionAccount(session);
@@ -182,7 +195,7 @@
 
   SOL.wc = {
     METHODS: METHODS, CODE: CODE,
-    onRequest: onRequest, parseRequest: parseRequest, sessionAccount: sessionAccount,
+    onRequest: onRequest, parseRequest: parseRequest, sessionAccount: sessionAccount, unsupportedMessage: unsupportedMessage,
     withVerify: withVerify, ownSignature: ownSignature, historyEntry: historyEntry
   };
 })();

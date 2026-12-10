@@ -1,5 +1,7 @@
 // ── Wallet Group Detail UI ──
 async function openWgDetailUI(groupId) {
+  // Solana-only group (key import): same overlay, Solana rows only
+  try { if (window.SOL && SOL.ui && SOL.ui.isSolOnlyGroup && SOL.ui.isSolOnlyGroup(groupId)) { SOL.ui.openSolOnlyDetail(groupId); return; } } catch (_) {}
   const groups = loadWalletGroups();
   const g = groups.find(g => g.id === groupId);
   if (!g) return;
@@ -68,7 +70,7 @@ async function openWgDetailUI(groupId) {
         <div class="wgd-name" style="font-size:9px;font-weight:700;color:var(--text-secondary);font-family:var(--font-mono);letter-spacing:0.8px;min-width:0;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">WALLET #${i+1}</div>
         <div style="flex:1;"></div>
         <div class="wgd-rename" role="button" aria-label="Rename wallet" style="display:flex;align-items:center;justify-content:center;width:22px;height:20px;border-radius:6px;background:rgba(99,102,241,0.09);border:1px solid rgba(99,102,241,0.2);cursor:pointer;flex-shrink:0;"><span class="material-icons-round" style="font-size:11px;color:rgba(99,102,241,0.85);">edit</span></div>
-        ${addr ? `<div onclick="event.stopPropagation();(function(){var _cid=(typeof sendSelectedChainId!=='undefined'?sendSelectedChainId:8453);var _exp=window.getTHExplorer?window.getTHExplorer(_cid):'https://etherscan.io';window.open(_exp+'/address/${addr}','_blank');})()" style="display:flex;align-items:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(99,102,241,0.09);border:1px solid rgba(99,102,241,0.2);cursor:pointer;"><span class="material-icons-round" style="font-size:9px;color:rgba(99,102,241,0.7);">open_in_new</span><span style="font-size:8px;font-family:var(--font-mono);color:rgba(99,102,241,0.6);font-weight:700;letter-spacing:0.5px;">SCAN</span></div>` : ''}
+        ${addr ? `<div onclick="event.stopPropagation();(function(){var _cid=(typeof sendSelectedChainId!=='undefined'&&!(window.isFamilyChain&&isFamilyChain(sendSelectedChainId))?sendSelectedChainId:8453);var _exp=window.getTHExplorer?window.getTHExplorer(_cid):'https://etherscan.io';window.open(_exp+'/address/${addr}','_blank');})()" style="display:flex;align-items:center;gap:3px;padding:2px 6px;border-radius:6px;background:rgba(99,102,241,0.09);border:1px solid rgba(99,102,241,0.2);cursor:pointer;"><span class="material-icons-round" style="font-size:9px;color:rgba(99,102,241,0.7);">open_in_new</span><span style="font-size:8px;font-family:var(--font-mono);color:rgba(99,102,241,0.6);font-weight:700;letter-spacing:0.5px;">SCAN</span></div>` : ''}
       </div>
       <div style="height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.06),transparent);"></div>
       <div style="display:flex;align-items:center;gap:6px;padding:3px 8px;background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.15);border-radius:7px;">
@@ -118,11 +120,13 @@ async function openWgDetailUI(groupId) {
     });
     list.appendChild(row);
   });
+  // Linked Solana wallets of this group: more rows in the same list
+  try { if (window.SOL && SOL.ui && SOL.ui.appendLinkedRows) SOL.ui.appendLinkedRows(list, groupId, overlay, wallets.length); } catch (_) {}
 }
 
 function closeWgDetailUI() {
   const overlay = document.getElementById('wgd-overlay');
-  if (overlay) { overlay.style.display = 'none'; overlay.classList.remove('open'); overlay._wallets = null; overlay._mnemonics = null; }
+  if (overlay) { overlay.style.display = 'none'; overlay.classList.remove('open'); overlay._wallets = null; overlay._mnemonics = null; overlay.dataset.solGroupId = ''; }
   const phraseBtn = document.getElementById('wgd-copy-phrase-btn');
   if (phraseBtn) phraseBtn.style.display = 'none';
   // ── Return to Wallet Groups Manager ──
@@ -132,18 +136,27 @@ function closeWgDetailUI() {
 function wgdCopyAllAddresses() {
   const overlay = document.getElementById('wgd-overlay');
   if (!overlay || !overlay._wallets) return;
-  const text = overlay._wallets.map(w => w.addr).filter(Boolean).join('\n');
+  const sid = overlay.dataset.solGroupId;
+  const solAddrs = (sid && window.SOL && SOL.ui && SOL.ui.addressList) ? SOL.ui.addressList(sid) : [];
+  const text = overlay._wallets.map(w => w.addr).filter(Boolean).concat(solAddrs).join('\n');
   navigator.clipboard?.writeText(text).catch(() => {});
-  showToast && showToast('All addresses copied (' + overlay._wallets.length + ')', 'content_copy');
+  showToast && showToast('All addresses copied (' + (overlay._wallets.length + solAddrs.length) + ')', 'content_copy');
   haptic && haptic();
 }
 
 function wgdCopyAllKeys() {
   const overlay = document.getElementById('wgd-overlay');
   if (!overlay || !overlay._wallets) return;
-  const text = overlay._wallets.map(w => w.pk).join('\n');
+  const sid = overlay.dataset.solGroupId;
+  // Solana secret keys (base58) join the list only while the app is unlocked; the clipboard is the only place they go
+  let solKeys = '';
+  if (sid && window.SOL && SOL.ui && SOL.ui.secretsText) {
+    solKeys = SOL.ui.secretsText(sid);
+    if (solKeys === null) { showToast && showToast('Unlock the app to export Solana keys', 'error'); return; }
+  }
+  const text = overlay._wallets.map(w => w.pk).concat(solKeys ? solKeys.split('\n') : []).join('\n');
   navigator.clipboard?.writeText(text).catch(() => {});
-  showToast && showToast('All private keys copied (' + overlay._wallets.length + ')', 'vpn_key');
+  showToast && showToast('All private keys copied (' + (overlay._wallets.length + (solKeys ? solKeys.split('\n').length : 0)) + ')', 'vpn_key');
   haptic && haptic();
 }
 
@@ -151,6 +164,17 @@ function wgdCopyAllPhrases() {
   const overlay = document.getElementById('wgd-overlay');
   if (!overlay || !overlay._mnemonics) return;
   const phrases = overlay._mnemonics.filter(m => m && m.trim().length > 0);
+  // Solana-only groups keep their phrases in the Solana store (copied only while unlocked)
+  if (!phrases.length && overlay.dataset.solGroupId && window.SOL && SOL.ui && SOL.ui.phrasesText && !overlay.dataset.groupId) {
+    const solText = SOL.ui.phrasesText(overlay.dataset.solGroupId);
+    if (solText === null) { showToast && showToast('Unlock the app to export', 'error'); return; }
+    if (solText) {
+      navigator.clipboard?.writeText(solText).catch(() => {});
+      showToast && showToast('All phrases copied (' + solText.split('\n').length + ')', 'menu_book');
+      haptic && haptic();
+      return;
+    }
+  }
   if (!phrases.length) { showToast && showToast('No phrases stored in this group', 'error'); return; }
   navigator.clipboard?.writeText(phrases.join('\n')).catch(() => {});
   showToast && showToast('All phrases copied (' + phrases.length + ')', 'menu_book');

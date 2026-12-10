@@ -1,5 +1,6 @@
   // ── Flip chains ──
   window.brFlipChains = function () {
+    if (window.BridgeSol && window.BridgeSol.flip && window.BridgeSol.flip()) return;   // Solana on one side: both networks are picked again
     [br.fromChain, br.toChain] = [br.toChain, br.fromChain];
     [br.fromToken, br.toToken] = [br.toToken, br.fromToken];
     [br.allTokens.from, br.allTokens.to] = [br.allTokens.to, br.allTokens.from];
@@ -29,6 +30,7 @@
 
   // ── Fetch Routes ──
   window.brFetchRoutes = async function () {
+    if (window.BridgeSol && window.BridgeSol.active()) return window.BridgeSol.fetchRoutes();
     const amount = parseFloat($e('br-from-amount').value);
     if (!amount || amount <= 0) { _nxdm_brShowError('Enter an amount'); return; }
 
@@ -36,6 +38,17 @@
     if (!br.senderAddr) {
       _nxdm_brShowError('Please connect a wallet to fetch bridge routes.');
       return;
+    }
+
+    // ── Solana as the destination: the receiving address is a Solana address (never the EVM sender); LI.FI only ──
+    const _solDest = !!(window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive());
+    let _solDestAddr = null;
+    if (_solDest) {
+      const _dr = window.BridgeSol.destRecipient();
+      if (!_dr.ok) { _nxdm_brShowError(_dr.msg); return; }
+      _solDestAddr = _dr.addr;
+      ['rubic', 'rango', 'socket'].forEach(k => { _brProvRoutes[k] = []; });   // answers of an earlier EVM request must not be merged in
+      if (typeof brUpdateRecipientDisplay === 'function') brUpdateRecipientDisplay(false);
     }
 
     // ── Stale-fetch guard: PTR (or any reset) increments _routeSession to cancel in-flight calls ──
@@ -63,7 +76,7 @@
       let routes = [];
 
       // ── Fetch from ALL providers simultaneously (unlimited routes) ──
-      if (provLabelEl) provLabelEl.textContent = 'LiFi · RUBIC · RANGO · SOCKET · FETCHING ALL…';
+      if (provLabelEl) provLabelEl.textContent = _solDest ? 'LiFi · SOLANA' : 'LiFi · RUBIC · RANGO · SOCKET · FETCHING ALL…';
 
       // Run all 3 providers in parallel — failures are silently ignored
       // LiFi fetch helper (returns normalized route array)
@@ -87,6 +100,7 @@
         } else if (br.recipientAddr) {
           body.toAddress   = br.recipientAddr;
         }
+        if (_solDest) body.toAddress = _solDestAddr;   // Solana destination: base58 address, never the EVM sender
         const resp = await _brFetch(`${LIFI_API}/advanced/routes`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json', 'x-lifi-api-key': 'b3e55edd-de70-4578-b761-cd2aac0fbae0.685a5adf-2580-486e-a8ff-1df4992b3f2e' },
@@ -124,6 +138,8 @@
           if (gas.length) rt.estimate.gasCosts = gas;
           return rt;
         });
+        // Solana destination: only routes that echo exactly the chosen address, network and token are kept
+        if (_solDest) return rts.filter(rt => window.BridgeSol.destCheckRoute(rt).ok);
         return rts;
       }
 
@@ -168,16 +184,18 @@
       // Cross-chain bridge: all 4 providers
       const _apiFetches = [
         _makeApiFetch(_fetchLifi(), 'lifi'),
-        _makeApiFetch(_brFetchRubic(fromAmt).catch(() => []), 'rubic'),
-        _makeApiFetch(_brFetchRango(fromAmt).catch(() => []), 'rango'),
-        _makeApiFetch(_brFetchSocket(fromAmt).catch(() => []), 'socket'),
+        ...(_solDest ? [] : [
+          _makeApiFetch(_brFetchRubic(fromAmt).catch(() => []), 'rubic'),
+          _makeApiFetch(_brFetchRango(fromAmt).catch(() => []), 'rango'),
+          _makeApiFetch(_brFetchSocket(fromAmt).catch(() => []), 'socket'),
+        ]),
       ];
 
       // Wait for all to finish before checking failure / hiding spinner
       await Promise.allSettled(_apiFetches);
 
       // Update provider label
-      if (provLabelEl) provLabelEl.textContent = 'LiFi · RUBIC · RANGO · SOCKET';
+      if (provLabelEl) provLabelEl.textContent = _solDest ? 'LiFi · SOLANA' : 'LiFi · RUBIC · RANGO · SOCKET';
 
       if (!_anySuccess) throw new Error(
         `No routes found for ${br.fromChain.name} → ${br.toChain.name}.\n\n` +

@@ -16,11 +16,13 @@
             }
             
             const keys = parseKeysFromAnyFormat(input);
-            badge.textContent = `${keys.length} key${keys.length !== 1 ? 's' : ''}`;
-            badge.style.background = keys.length > 0 ? '#2a4a2a' : '#2a2a2a';
-            badge.style.color = keys.length > 0 ? '#4ade80' : '#4a9eff';
+            const _solKeys = (window.ThSol && typeof window.ThSol.keyAddresses === 'function') ? window.ThSol.keyAddresses(input) : [];
+            const _total = keys.length + _solKeys.length;
+            badge.textContent = `${_total} key${_total !== 1 ? 's' : ''}`;
+            badge.style.background = _total > 0 ? '#2a4a2a' : '#2a2a2a';
+            badge.style.color = _total > 0 ? '#4ade80' : '#4a9eff';
             
-            if (keys.length > 0) {
+            if (_total > 0) {
                 setTimeout(convertKeysToAddresses, 500);
             }
         }
@@ -30,7 +32,9 @@
             if (!input) return;
             
             const keys = parseKeysFromAnyFormat(input);
-            if (keys.length === 0) return;
+            // Solana secret keys (64-byte base58 or [..] JSON) show their base58 address; the key itself is not kept
+            const _solKeys = (window.ThSol && typeof window.ThSol.keyAddresses === 'function') ? window.ThSol.keyAddresses(input) : [];
+            if (keys.length === 0 && _solKeys.length === 0) return;
             
             convertedAddresses = [];
             keys.forEach((key, index) => {
@@ -44,6 +48,10 @@
                 } catch (error) {
                     logKeyToAddress('error', `Invalid key ${index + 1}`);
                 }
+            });
+            
+            _solKeys.forEach((item) => {
+                convertedAddresses.push({ index: convertedAddresses.length + 1, privateKey: null, address: item.address });
             });
             
             displayConvertedAddresses();

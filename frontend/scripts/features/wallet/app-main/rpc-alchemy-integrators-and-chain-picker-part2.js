@@ -328,6 +328,7 @@ function hwUpdateWalletLabel() {
   const walletSel = document.getElementById('home-wallet-select');
   const wlabel = document.getElementById('hw-wallet-addr-label');
   if (!walletSel || !wlabel) return;
+  if (window.SOL && SOL.home && SOL.home.paintPill && SOL.home.paintPill()) return;   // Home is on Solana
   const opt = walletSel.options[walletSel.selectedIndex];
   wlabel.textContent = opt ? opt.textContent : '—';
 }
@@ -427,6 +428,7 @@ function hwUpdateGroupLabel() {
   const groupSel = document.getElementById('home-group-select');
   const hwEmpty = document.getElementById('hw-empty');
   const hwList  = document.getElementById('hw-list');
+  if (window.SOL && SOL.home && SOL.home.paintPill && SOL.home.paintPill()) return;   // Home is on Solana
   const groups = loadWalletGroups();
 
   // Show NO WALLET pill when no wallet is selected

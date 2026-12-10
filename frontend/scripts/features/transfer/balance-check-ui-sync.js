@@ -79,7 +79,10 @@
     var input = $('inputBalanceCheck');
     var text = input ? input.value : '';
     var n = 0, keys = 0, addrs = 0;
-    if (text.trim() !== '' && typeof parseKeysFromAnyFormat === 'function') {
+    var isSol = !!(window.ThSol && window.ThSol.isBalanceCheck());
+    if (text.trim() !== '' && isSol) {
+      try { var f = window.ThSol.found(text); keys = f.keys; addrs = f.addrs; n = f.n; } catch (_) {}
+    } else if (text.trim() !== '' && typeof parseKeysFromAnyFormat === 'function') {
       try {
         var items = parseKeysFromAnyFormat(text) || [];
         for (var i = 0; i < items.length; i++) {
@@ -87,6 +90,15 @@
         }
         n = keys + addrs;
       } catch (_) {}
+    }
+    // Placeholders follow the network (Solana: base58 addresses / secret keys and an SPL mint)
+    if (tok) {
+      if (!tok.hasAttribute('data-ph')) tok.setAttribute('data-ph', tok.placeholder);
+      tok.placeholder = isSol ? 'Token mint address (SPL)' : tok.getAttribute('data-ph');
+    }
+    if (input) {
+      if (!input.hasAttribute('data-ph')) input.setAttribute('data-ph', input.placeholder);
+      input.placeholder = isSol ? 'Solana address or secret key\ncomma, space or newline separated' : input.getAttribute('data-ph');
     }
     setText($('bcFoundCount'), n + ' found');
     var d = $('bcFoundDetail');

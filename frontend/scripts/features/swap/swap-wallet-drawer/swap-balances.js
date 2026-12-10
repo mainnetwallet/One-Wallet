@@ -21,6 +21,8 @@ function _nxsw_swUpdateBalances() {
     return;
   }
 
+  if (window.SwapSol && SwapSol.active()) { SwapSol.updateBalances(); return; } // Solana balances come from the Solana engine
+
   // ── Try home _balanceCache first (instant, no RPC) ──
   _swFetchRealBalances();
 }
@@ -198,6 +200,7 @@ function _swFetchRealBalances() {
 
 // ── Live RPC balance fetch for the TO token ──
 async function _swFetchToBalanceLive() {
+  if (window.SwapSol && SwapSol.active()) { SwapSol.loadBalances(true); return; }
   const chainId    = SW.network?.chainId;
   const walletAddr = SW.walletAddress;
   const token      = SW.toToken;

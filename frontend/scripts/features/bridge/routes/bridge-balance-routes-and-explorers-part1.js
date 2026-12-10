@@ -2,6 +2,7 @@
 
   // ── Show balance from home _balanceCache for bridge (same logic as swap) ──
   function _brShowCachedBalance(side) {
+    if (side === 'from' && window.BridgeSol && window.BridgeSol.active()) { window.BridgeSol.paintBalance(); return; }
     try {
       const tok     = side === 'from' ? br.fromToken : br.toToken;
       const chainId = side === 'from' ? br.fromChain.id : br.toChain.id;
@@ -459,6 +460,7 @@
     brResetRoutes();
     if (!val || val <= 0) return;
     br.quoteDebounce = setTimeout(() => brFetchRoutes(), 600);
+    if (window.BridgeSol && window.BridgeSol.active()) { window.BridgeSol.onAmount(); return; }
 
     // ── Resolve live price: _globalPriceCache → TOKEN_CONFIG cgId → priceUSD → LiFi API fallback ──
     let _brFromPrice = 0;
@@ -549,7 +551,9 @@
       inp.style.color = 'transparent';
       inp.style.webkitTextFillColor = 'transparent';
       display.style.color = 'var(--text-primary)';
-      display.textContent = 'Default: same as sender';
+      // with Solana on one side the default is the linked wallet of the OTHER family, never the sender itself
+      const _solHint = window.BridgeSol && window.BridgeSol.hint ? window.BridgeSol.hint() : null;
+      display.textContent = _solHint || 'Default: same as sender';
       return;
     }
     // Always transparent input — overlay handles display

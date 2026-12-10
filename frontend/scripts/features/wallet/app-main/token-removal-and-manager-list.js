@@ -119,6 +119,7 @@ function renderTmActiveList() {
 
   if (!list) return;
   list.innerHTML = '';
+  if (window.TmSol && TmSol.renderActive(list, badge)) return;   // Solana picked
 
   // Chain filter info bar
   if (_tmSelectedChainId) {
@@ -133,7 +134,7 @@ function renderTmActiveList() {
     list.appendChild(filterBar);
   }
 
-  if (chainFiltered.length === 0) {
+  if (chainFiltered.length === 0 && !(window.TmSol && TmSol.hasAll())) {
     const empty = document.createElement('div');
     empty.style.cssText = 'text-align:center;padding:24px;font-family:var(--font-mono);font-size:11px;color:var(--text-muted);';
     const chain = getAllChains().find(c => c.chainId === _tmSelectedChainId) || { name: 'this chain', emoji: '🔗' };
@@ -158,6 +159,7 @@ function renderTmActiveList() {
     `;
     list.appendChild(item);
   });
+  if (window.TmSol) TmSol.appendAll(list, badge, allTokens.length);   // All Networks includes the Solana tokens
 }
 
 function removeToken(id) {

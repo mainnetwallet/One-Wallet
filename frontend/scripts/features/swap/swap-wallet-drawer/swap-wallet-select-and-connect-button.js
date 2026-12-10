@@ -42,7 +42,7 @@ function _swSelectWalletFromPanel(pk, addr) {
 
 function _swUpdateConnectBtn() {
   // Also sync SW state from localStorage if somehow disconnected (belt-and-suspenders)
-  if (!SW.walletConnected) {
+  if (!SW.walletConnected && !(window.SwapSol && SwapSol.active())) {
     try {
       const saved = JSON.parse(localStorage.getItem('one_sw_signer') || 'null');
       if (saved && saved.addr && (saved.encPk || saved.pk)) {

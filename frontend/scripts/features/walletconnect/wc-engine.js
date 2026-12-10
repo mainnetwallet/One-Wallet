@@ -10,7 +10,7 @@ var WC_METHODS = ['personal_sign', 'eth_sign', 'eth_signTypedData', 'eth_signTyp
 var WC_EVENTS  = ['chainChanged', 'accountsChanged'];
 // Solana (P7): the methods One Wallet answers (sol-walletconnect.js) and the events it can send (none yet)
 var WC_SOL_METHODS = ['solana_signTransaction', 'solana_signMessage', 'solana_signAndSendTransaction', 'solana_signAllTransactions'];
-var WC_SOL_EVENTS  = [];
+var WC_SOL_EVENTS  = ['accountsChanged'];   // only given to an app that asked for it (buildApprovedNamespaces keeps the asked-for subset)
 
 var _wcKit = null;
 var _wcInitPromise = null;
@@ -435,11 +435,13 @@ async function wcExtendSession(topic, chainId) {
     var s = kit.getActiveSessions()[topic];
     if (!s) return false;
     var ns = s.namespaces.eip155, ref = 'eip155:' + chainId;
+    if (!ns) return false;
     if ((ns.chains || []).indexOf(ref) >= 0) return true;
     var addr = wcSessionAddress(s);
-    await kit.updateSession({ topic: topic, namespaces: { eip155: {
-      chains: (ns.chains || []).concat(ref), methods: ns.methods, events: ns.events, accounts: (ns.accounts || []).concat(ref + ':' + addr)
-    } } });
+    // updateSession replaces ALL namespaces of the session: keep the others (a Solana one) exactly as they are
+    var all = Object.assign({}, s.namespaces);
+    all.eip155 = { chains: (ns.chains || []).concat(ref), methods: ns.methods, events: ns.events, accounts: (ns.accounts || []).concat(ref + ':' + addr) };
+    await kit.updateSession({ topic: topic, namespaces: all });
     return true;
   } catch (e) { return false; }
 }
@@ -461,6 +463,32 @@ function wcSessionSolAddress(session) {
     var acc = String(session.namespaces.solana.accounts[0] || '').split(':');
     return (acc.length === 3 && acc[0] === 'solana' && acc[2]) ? acc[2] : null;
   } catch (e) { return null; }
+}
+// Give a connected app another Solana wallet (Connected apps > Solana wallet). The session is updated (apps read the new account from
+// session_update) and, when the app asked for it, an accountsChanged event is sent. Only wallets of this app can be chosen.
+// -> the new address. Throws a short message the sheet can show.
+async function wcSwitchSolAccount(topic, address) {
+  var kit = await wcInit();
+  var s = kit.getActiveSessions()[topic];
+  if (!s) throw new Error('This app is no longer connected');
+  var ns = s.namespaces && s.namespaces.solana;
+  if (!ns) throw new Error('This app has no Solana account');
+  var wallet = _wcSolWallets().filter(function (w) { return w.address === address; })[0];
+  if (!wallet) throw new Error('That Solana wallet is not available');
+  if (wcSessionSolAddress(s) === address) return address;
+  var chains = (ns.chains || []).length ? ns.chains.slice() : [];
+  if (!chains.length) (ns.accounts || []).forEach(function (a) { var c = String(a).split(':').slice(0, 2).join(':'); if (chains.indexOf(c) < 0) chains.push(c); });
+  var all = Object.assign({}, s.namespaces);      // updateSession replaces every namespace: keep the EVM one as it is
+  all.solana = { chains: chains, methods: ns.methods, events: ns.events,
+                 accounts: chains.map(function (c) { return c + ':' + address; }) };
+  await kit.updateSession({ topic: topic, namespaces: all });
+  // best effort: only an app that asked for the event may get it, and it must never be an error for the person
+  try {
+    if ((ns.events || []).indexOf('accountsChanged') >= 0) {
+      kit.emitSessionEvent({ topic: topic, event: { name: 'accountsChanged', data: [address] }, chainId: chains[0] }).catch(function () {});
+    }
+  } catch (e) {}
+  return address;
 }
 function wcSessionAddress(session) {
   try {

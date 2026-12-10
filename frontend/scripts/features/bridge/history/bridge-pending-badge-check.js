@@ -17,8 +17,17 @@
     var result = null;
 
     try {
+      // ── SOLANA SOURCE ── (engine status call, see bridge-flow-solana.js)
+      if (window.BridgeSol && window.BridgeSol.isSol(tx.fromChainId)) {
+        var _sr = await window.BridgeSol.checkHistory(tx);
+        if (_sr) {
+          if (_sr.state === 'done' || _sr.state === 'partial') result = { status:'SUCCESS', recv:_sr.recvHash || null };
+          else if (_sr.state === 'refunded' || _sr.state === 'failed') result = { status:'FAILED', recv:null };
+          else result = { status:'RUNNING', raw:{ status:_sr.state } };
+        }
+      }
       // ── RANGO ──
-      if (prov === 'rango') {
+      else if (prov === 'rango') {
         if (tx.hash) {
           try {
             var url1 = 'https://api.rango.exchange/basic/status?apiKey=' + encodeURIComponent(RANGO_KEY) + '&txId=' + encodeURIComponent(tx.hash);

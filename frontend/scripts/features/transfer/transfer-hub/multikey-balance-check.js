@@ -169,6 +169,25 @@
             if (window._bcRunning) return; // already running: use Stop
             window._thStopFlags = window._thStopFlags || {}; window._thStopFlags['balanceCheck'] = false;
             _bcSetRunning(true);
+            // Solana picked in the network picker: one early branch, the EVM path below is unchanged
+            if (window.ThSol && window.ThSol.isBalanceCheck()) {
+                try {
+                    balanceCheckResults = [];
+                    await window.ThSol.bcRun({
+                        log: logBalanceCheck,
+                        stopped: function () { return !!(window._thStopFlags && window._thStopFlags['balanceCheck']); },
+                        fmt: formatBalanceSmart,
+                        setResults: function (list) { balanceCheckResults = list; },
+                        show: displayBalanceResults
+                    });
+                } catch (error) {
+                    logBalanceCheck('error', `❌ Failed: ${String(error && error.message || error).replace(/[<>]/g, '').substring(0, 80)}`);
+                } finally {
+                    _bcSetRunning(false);
+                    if (window._thStopFlags) window._thStopFlags['balanceCheck'] = true; // idle
+                }
+                return;
+            }
             const rpcUrl = document.getElementById('rpcUrlBalanceCheck').value.trim();
             const _thRpcs = (typeof window.thGetRpcList === 'function') ? window.thGetRpcList('rpcUrlBalanceCheck') : (rpcUrl ? [rpcUrl] : []);
             const _thChainId = parseInt((document.getElementById('rpcUrlBalanceCheck')||{}).getAttribute?.('data-chainid')||'',10)||null;

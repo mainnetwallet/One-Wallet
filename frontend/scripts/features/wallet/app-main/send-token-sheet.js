@@ -102,6 +102,8 @@ function _sendSheetRows() {
     const bal = _sendTokBal(t, balMap);
     rows.push({ t: t, cid: cid, chain: chainName[cid], bal: bal, usd: bal ? bal * _sendTokPrice(t) : 0 });
   });
+  // Solana (a chain family, not in getAllChains) brings its own rows from the picked Solana wallet
+  if (window.SendSol && (_sendSheetView === 'all' || SendSol.isSol(_sendSheetView))) rows.push(...SendSol.sheetRows(_sendSheetQuery));
   rows.sort((a, b) => (b.usd - a.usd) || ((b.bal || 0) - (a.bal || 0)));
   return rows;
 }
@@ -114,7 +116,7 @@ function _renderSendSheet() {
   // tabs
   chipsEl.innerHTML = '';
   const tabs = [{ id: 'all', label: 'All networks' }];
-  getAllChains().forEach(c => { if (c.chainId !== null) tabs.push({ id: c.chainId, label: c.name }); });
+  getPickerChains().forEach(c => { if (c.chainId !== null) tabs.push({ id: c.chainId, label: c.name }); });
   tabs.forEach(tab => {
     const chip = document.createElement('div');
     chip.className = 'send-sheet-chip' + (tab.id === _sendSheetView ? ' on' : '');
@@ -141,15 +143,15 @@ function _renderSendSheet() {
   }
   rows.forEach(r => {
     const t = r.t;
-    const isSel = r.cid === sendSelectedChainId &&
-      (t.id === sendSelectedToken || (t.isNative && sendSelectedToken === 'eth'));
+    const isSel = t.sol ? SendSol.isPicked(t) : (r.cid === sendSelectedChainId &&
+      (t.id === sendSelectedToken || (t.isNative && sendSelectedToken === 'eth')));
     const row = document.createElement('div');
     row.className = 'sw-tp-row' + (isSel ? ' sel' : '');
 
     const icon = document.createElement('div');
     icon.className = 'sw-tp-ico';
     icon.style.background = (t.color || '#6366f1') + '22';
-    icon.appendChild(getTokenLogoEl(t));
+    icon.appendChild(t.sol ? SendSol.iconEl(t.sol) : getTokenLogoEl(t));
 
     const info = document.createElement('div');
     info.className = 'sw-tp-row-main';
@@ -272,6 +274,7 @@ function closeSendTokenSheet() {
 
 function _sendPickToken(t, cid) {
   closeSendTokenSheet();
+  if (t.sol) return SendSol.pickToken(t);
   const sameChain = cid === sendSelectedChainId;
   if (sameChain && (sendSelectedToken === t.id || (t.isNative && sendSelectedToken === 'eth'))) return;
   if (sameChain) {
@@ -291,6 +294,7 @@ function _sendPickToken(t, cid) {
 
 // ── gas mode: tap to cycle Auto → EIP-1559 → Legacy ──
 function sendCycleGasMode() {
+  if (window.SendSol && SendSol.on()) return SendSol.cycleFee();
   const order = ['auto', 'eip1559', 'legacy'];
   const cur = window.OneGasMode || 'auto';
   const next = order[(order.indexOf(cur) + 1) % order.length];
@@ -308,6 +312,7 @@ function _sendCurTokenObj() {
 }
 
 function _sendUiRefresh() {
+  if (window.SendSol && SendSol.on()) return; // the Solana branch owns the pill, fee pill and button
   // token pill (only redrawn when the token changes)
   const key = sendSelectedChainId + ':' + sendSelectedToken;
   if (key !== _sendPillKey) {

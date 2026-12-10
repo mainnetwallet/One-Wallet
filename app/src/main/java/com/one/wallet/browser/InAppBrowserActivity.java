@@ -159,6 +159,14 @@ public class InAppBrowserActivity extends AppCompatActivity {
     private volatile String selectedChainId      = "0x1";
     private volatile String selectedChainName    = "ETH";
     private String selectedChainLogoURI = null;
+    // ── Solana family (P12): a family switch of the browser that never touches selectedChainId / selectedChainName ──
+    private static final String KEY_SOL_FAMILY          = "selected_family_svm";
+    private static final String KEY_SELECTED_SOL_WALLET = "selected_sol_wallet";
+    private volatile boolean solFamily = false;           // chain button shows Solana, the wallet drawer lists Solana wallets
+    private volatile String  selectedSolAddress = null;   // wallet chosen for Solana sites (browser-wide, like the EVM one)
+    private boolean walletDrawerSvm = false;              // what the open wallet drawer lists (set when it opens)
+    private String  solChainName = "Solana";
+    private String  solChainLogoURI = null;
     private android.widget.LinearLayout btnChainSelector;
     private android.widget.ImageView ivChainLogo;
 
@@ -198,6 +206,10 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     public static boolean isValidAddress(String s) { return s != null && ADDRESS_RE.matcher(s).matches(); }
     public static boolean isValidChainId(String s) { return s != null && CHAIN_ID_RE.matcher(s).matches(); }
+    // Solana addresses are base58 public keys (32 bytes -> 32 to 44 characters); case matters.
+    private static final java.util.regex.Pattern SOL_ADDRESS_RE =
+        java.util.regex.Pattern.compile("^[1-9A-HJ-NP-Za-km-z]{32,44}$");
+    public static boolean isValidSolAddress(String s) { return s != null && SOL_ADDRESS_RE.matcher(s).matches(); }
     /** True only for absolute http(s) URLs; page JS must not open other schemes (file:, intent:, javascript:). */
     private static final java.util.Set<String> EXTERNAL_SCHEMES =
         new java.util.HashSet<>(java.util.Arrays.asList("mailto", "tel", "sms", "smsto"));
@@ -295,6 +307,36 @@ public class InAppBrowserActivity extends AppCompatActivity {
         // If no saved logo, derive from chainId using TrustWallet assets
         if (selectedChainLogoURI == null)
             selectedChainLogoURI = chainLogoFromId(selectedChainId);
+        // Solana family + the wallet chosen for Solana sites (a saved value is used only when it is a well-formed address)
+        solFamily       = p.getBoolean(KEY_SOL_FAMILY, false);
+        solChainName    = p.getString("sol_chain_name", "Solana");
+        solChainLogoURI = p.getString("sol_chain_logo", null);
+        if (solChainLogoURI != null && solChainLogoURI.isEmpty()) solChainLogoURI = null;
+        String savedSol = p.getString(KEY_SELECTED_SOL_WALLET, "");
+        selectedSolAddress = isValidSolAddress(savedSol) ? savedSol : null;
+    }
+
+    /** Switches the browser between EVM and Solana. The EVM chain (selectedChainId / name / logo) is never touched. */
+    private void setSolFamily(boolean on, String name, String logo) {
+        solFamily = on;
+        android.content.SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit();
+        ed.putBoolean(KEY_SOL_FAMILY, on);
+        if (on) {
+            solChainName    = (name != null && !name.isEmpty()) ? name : "Solana";
+            solChainLogoURI = (logo != null && !logo.isEmpty()) ? logo : null;
+            ed.putString("sol_chain_name", solChainName).putString("sol_chain_logo", solChainLogoURI != null ? solChainLogoURI : "");
+            updateChainButton();
+        }
+        ed.apply();
+    }
+
+    /** The wallet chosen for Solana sites, from memory or the saved value (called by OneAndroidBridge). */
+    public String getPersistedSolWalletAddress() {
+        String addr = selectedSolAddress;
+        if (addr == null || addr.isEmpty()) {
+            addr = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(KEY_SELECTED_SOL_WALLET, "");
+        }
+        return isValidSolAddress(addr) ? addr : "";
     }
 
     public static String chainLogoFromId(String hexId) {
@@ -319,8 +361,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
     public void updateChainButton() {
         if (ivChainLogo == null) return;
-        if (selectedChainLogoURI != null && !selectedChainLogoURI.isEmpty()) {
-            final String uri = selectedChainLogoURI;
+        final String shownLogo = solFamily ? solChainLogoURI : selectedChainLogoURI;
+        if (shownLogo != null && !shownLogo.isEmpty()) {
+            final String uri = shownLogo;
             new Thread(() -> {
                 try {
                     java.net.URL url = new java.net.URL(uri);
@@ -392,23 +435,34 @@ public class InAppBrowserActivity extends AppCompatActivity {
         lp.height = (int)(screenH * 0.72f);
         nativeChainPickerSheet.setLayoutParams(lp);
         allChainsList.clear();
+        boolean hasSvm = false;
         try {
             org.json.JSONArray arr = new org.json.JSONArray(chainsJson);
             for (int i = 0; i < arr.length(); i++) {
                 org.json.JSONObject c = arr.getJSONObject(i);
                 java.util.Map<String,String> m = new java.util.HashMap<>();
                 String hex = c.optString("hex","");
-                if (hex.isEmpty()) hex = "0x" + Integer.toHexString(c.optInt("chainId",1));
+                String fam = c.optString("family","");
+                if (hex.isEmpty() && fam.isEmpty()) hex = "0x" + Integer.toHexString(c.optInt("chainId",1));
+                if ("svm".equals(fam)) hasSvm = true;
                 m.put("hex", hex);
+                m.put("family", fam);
                 m.put("name", c.optString("name", hex));
                 m.put("emoji", c.optString("emoji","🔗"));
                 m.put("color", c.optString("color","#6366f1"));
                 m.put("logoURI", c.optString("logoURI",""));
                 m.put("chainId", String.valueOf(c.optLong("chainId", parseHexChainId(hex))));
-                m.put("selected", hex.equalsIgnoreCase(currentChainId) ? "1" : "0");
+                m.put("selected", fam.isEmpty() ? (!solFamily && hex.equalsIgnoreCase(currentChainId) ? "1" : "0") : (solFamily ? "1" : "0"));
                 allChainsList.add(m);
             }
         } catch (Exception ignored) {}
+        // Solana was switched off (or is not offered): the browser falls back to its EVM chain, which was never touched
+        if (solFamily && !hasSvm && !allChainsList.isEmpty()) {
+            setSolFamily(false, null, null);
+            updateChainButton();
+            for (java.util.Map<String,String> m2 : allChainsList)
+                if ((m2.get("family") == null || m2.get("family").isEmpty()) && m2.get("hex") != null && m2.get("hex").equalsIgnoreCase(currentChainId)) m2.put("selected", "1");
+        }
         etNativeChainSearch.setText("");
         nativeChainAdapter.setData(new java.util.ArrayList<>(allChainsList));
         nativeChainPickerOverlay.setVisibility(View.VISIBLE);
@@ -3534,11 +3588,19 @@ public class InAppBrowserActivity extends AppCompatActivity {
             openSearchOverlayFresh();
         }
     }
-    public void openWalletDrawerInBrowser() {
+    /** The wallet button / menu row: lists the wallets of the family the browser is on (EVM unless Solana was picked). */
+    public void openWalletDrawerInBrowser() { openWalletDrawer(solFamily); }
+
+    /** A site asked for sol_connect with no Solana wallet chosen yet: the same drawer, listing Solana wallets. */
+    public void openSolWalletDrawerInBrowser() { openWalletDrawer(true); }
+
+    private void openWalletDrawer(final boolean svm) {
+        walletDrawerSvm = svm;
+        final String listFn = svm ? "getBrowserSolWalletDataJson" : "getBrowserWalletDataJson";
         WebView mv = MainActivity.getMainWebView();
         if (mv == null) { showNativeWalletDrawer("[]"); return; }
         mv.post(() -> mv.evaluateJavascript(
-            "(function(){ try { return getBrowserWalletDataJson(); } catch(e){ return '[]'; } })()",
+            "(function(){ try { return " + listFn + "(); } catch(e){ return '[]'; } })()",
             dataJson -> {
                 String json = dataJson;
                 if (json != null && json.startsWith("\"") && json.endsWith("\""))
@@ -3554,8 +3616,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
         // Update header
         int groupCount = nativeWalletGroupsData.length();
         tvNativeWalletGroupCount.setText(groupCount + (groupCount == 1 ? " GROUP" : " GROUPS"));
-        if (selectedWalletAddress != null && !selectedWalletAddress.isEmpty() && selectedWalletAddress.length() > 14) {
-            String s = selectedWalletAddress;
+        final String drawerSel = drawerSelected();
+        if (drawerSel != null && !drawerSel.isEmpty() && drawerSel.length() > 14) {
+            String s = drawerSel;
             tvNativeWalletActive.setText("Connected \u00b7 " + s.substring(0,8) + "\u2026" + s.substring(s.length()-6));
             tvNativeWalletActive.setVisibility(View.VISIBLE);
         } else {
@@ -3565,7 +3628,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
         nativeValueViews.clear();
         nativeWalletGroupAdapter.notifyDataSetChanged();
         nativeWalletDrawerOverlay.setVisibility(View.VISIBLE);
-        startNativeValuePolling();
+        if (!walletDrawerSvm) startNativeValuePolling();   // the USD cells come from the EVM balance reader
         // Animate drawer in from right
         float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : (float) nativeWalletDrawerWidth();
         nativeWalletDrawer.setTranslationX(drawerW);
@@ -3680,8 +3743,64 @@ public class InAppBrowserActivity extends AppCompatActivity {
             })));
     }
 
+    /** The wallet the open drawer marks as connected (Solana drawer: the Solana choice; otherwise the EVM one). */
+    private String drawerSelected() { return walletDrawerSvm ? selectedSolAddress : selectedWalletAddress; }
+
+    /** EVM addresses compare without case, Solana (base58) addresses exactly. */
+    private boolean drawerIsSelected(String addr) {
+        String cur = drawerSelected();
+        if (cur == null || addr == null) return false;
+        return walletDrawerSvm ? addr.equals(cur) : addr.equalsIgnoreCase(cur);
+    }
+
+    /** Tap on a row of the Solana drawer: choose that wallet (or, on the chosen one, clear the choice). */
+    private void onSolWalletRowTap(final String addr, boolean wasSelected) {
+        if (!isValidSolAddress(addr)) return;
+        final WebView mv = MainActivity.getMainWebView();
+        android.content.SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit();
+        if (wasSelected) {
+            selectedSolAddress = null;
+            ed.remove(KEY_SELECTED_SOL_WALLET).apply();
+            if (mv != null) mv.post(() -> mv.evaluateJavascript(
+                "try{window.SOL&&SOL.browser&&SOL.browser.clear();}catch(_){}", null));
+            updateSolAccountState("");
+        } else {
+            selectedSolAddress = addr;
+            ed.putString(KEY_SELECTED_SOL_WALLET, addr).apply();
+            // The wallet decides (and re-points the saved connections); pages hear about it only when it accepted the address.
+            if (mv != null) mv.post(() -> mv.evaluateJavascript(
+                "(function(){try{return !!(window.SOL&&SOL.browser&&SOL.browser.pick(" + jsStr(addr) + "));}catch(_){return false;}})()",
+                res -> { if ("true".equals(res)) updateSolAccountState(addr); }));
+        }
+        hideNativeWalletDrawer();   // runs after the JS above, so a parked connect resumes before "drawer closed" is reported
+        if (nativeWalletGroupAdapter != null) nativeWalletGroupAdapter.notifyDataSetChanged();
+    }
+
+    /** Tells every tab's Solana provider about the account ({@code ""} = disconnected). A page that is not connected ignores an address. */
+    public static void updateSolAccountState(final String address) {
+        final InAppBrowserActivity a = sInstance != null ? sInstance.get() : null;
+        if (a == null) return;
+        final String arg;
+        if (address == null || address.isEmpty()) arg = "null";
+        else if (isValidSolAddress(address)) arg = jsStr(address);
+        else return;
+        a.runOnUiThread(() -> {
+            for (Tab t : a.tabs) {
+                final WebView wv = t != null ? t.webView : null;
+                if (wv == null) continue;
+                wv.evaluateJavascript(
+                    "try{window.solana&&window.solana._oneUpdate&&window.solana._oneUpdate(" + arg + ");}catch(_){}", null);
+            }
+        });
+    }
+
     private void hideNativeWalletDrawer() {
         stopNativeValuePolling();
+        if (walletDrawerSvm) {   // a sol_connect still waiting for a wallet is answered "rejected"
+            final WebView mvc = MainActivity.getMainWebView();
+            if (mvc != null) mvc.post(() -> mvc.evaluateJavascript(
+                "try{window.SOL&&SOL.browser&&SOL.browser.drawerClosed();}catch(_){}", null));
+        }
         float drawerW = nativeWalletDrawer.getWidth() > 0 ? nativeWalletDrawer.getWidth() : (float) nativeWalletDrawerWidth();
         nativeWalletDrawer.animate().translationX(drawerW).setDuration(250)
             .setInterpolator(new android.view.animation.AccelerateInterpolator())
@@ -4078,10 +4197,13 @@ public class InAppBrowserActivity extends AppCompatActivity {
             String cid  = m.containsKey("chainId") ? m.get("chainId") : "";
             String hex  = m.containsKey("hex") ? m.get("hex") : "";
             String logo = m.containsKey("logoURI") ? m.get("logoURI") : "";
-            boolean sel = "1".equals(m.get("selected") != null ? m.get("selected") : "") || hex.equalsIgnoreCase(selectedChainId);
+            final String fam = m.containsKey("family") && m.get("family") != null ? m.get("family") : "";
+            boolean sel = fam.isEmpty()
+                ? ("1".equals(m.get("selected") != null ? m.get("selected") : "") || (!solFamily && hex.equalsIgnoreCase(selectedChainId)))
+                : solFamily;
 
             holder.tvName.setText(name);
-            holder.tvSub.setText("Chain ID " + cid);
+            holder.tvSub.setText(fam.isEmpty() ? "Chain ID " + cid : ("svm".equals(fam) ? "Solana" : fam));
             holder.tvCheck.setVisibility(sel ? View.VISIBLE : View.GONE);
 
             // Set background tint based on selection
@@ -4121,6 +4243,9 @@ public class InAppBrowserActivity extends AppCompatActivity {
 
             holder.itemRoot.setOnClickListener(v -> {
                 hideNativeChainPicker();
+                // A family chain (Solana) switches the family only; the EVM chain below is left exactly as it was
+                if (!fam.isEmpty()) { if ("svm".equals(fam)) setSolFamily(true, name, logo); return; }
+                if (solFamily) setSolFamily(false, null, null);
                 // Notify Java bridge
                 String h = hex;
                 String n = name;
@@ -4396,7 +4521,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
                             org.json.JSONObject w = wallets.getJSONObject(i);
                             String addr  = w.optString("address", "");
                             String label = w.optString("label", "Wallet " + (i + 1));
-                            if (selectedWalletAddress != null && addr.equalsIgnoreCase(selectedWalletAddress)) hasSel = true;
+                            if (drawerIsSelected(addr)) hasSel = true;
                             holder.walletContainer.addView(buildWalletRow(holder.walletContainer.getContext(), addr, label, clr,
                                 "w:" + rawGid + ":" + addr.toLowerCase(), w.optJSONArray("value")));
                         } catch (Exception ignored) {}
@@ -4435,7 +4560,7 @@ public class InAppBrowserActivity extends AppCompatActivity {
     // ── Builds a single wallet row view (used by NativeWalletGroupAdapter LinearLayout) ───────────────
     private android.view.View buildWalletRow(android.content.Context ctx, String addr, String label, int[] clr,
                                              String valueKey, org.json.JSONArray valueInit) {
-        boolean isSel = addr.equalsIgnoreCase(selectedWalletAddress != null ? selectedWalletAddress : "");
+        boolean isSel = drawerIsSelected(addr);
         android.widget.LinearLayout row = new android.widget.LinearLayout(ctx);
         row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -4533,8 +4658,8 @@ public class InAppBrowserActivity extends AppCompatActivity {
         row.setFocusable(true);
         row.setOnClickListener(v -> {
             if (holdDone[0]) { holdDone[0] = false; return; } // finished a hold: address already copied
-            boolean currentlySelected = addr.equalsIgnoreCase(
-                selectedWalletAddress != null ? selectedWalletAddress : "");
+            boolean currentlySelected = drawerIsSelected(addr);
+            if (walletDrawerSvm) { onSolWalletRowTap(addr, currentlySelected); return; }
             if (currentlySelected) {
                 performWalletDeselect();
             } else {

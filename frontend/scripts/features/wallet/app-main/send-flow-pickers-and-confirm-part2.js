@@ -60,6 +60,7 @@ function _updateSendSliderUI(pct) {
 }
 
 function onSendPctSlider(val) {
+  if (window.SendSol && SendSol.on()) return SendSol.setPct(val);
   const pct = parseInt(val, 10);
   const bal = _getSendMaxBal();
   const amt = bal > 0 ? (bal * pct / 100) : 0;
@@ -73,6 +74,7 @@ function onSendPctSlider(val) {
 }
 
 function onSendAmountInput() {
+  if (window.SendSol && SendSol.on()) return SendSol.onAmount();
   const el = document.getElementById('send-amount');
   const rawVal = el?.value || '';
   // Only a real keystroke (oninput sets userTyped) may replace the exact amount in dataset.fullVal.
@@ -115,6 +117,7 @@ function onSendAmountInput() {
 }
 
 function setSendMax() {
+  if (window.SendSol && SendSol.on()) return SendSol.setPct(100);
   const tok = sendSelectedToken;
   const nativeTok = loadSavedTokens().find(t => (t.chainId || 8453) === sendSelectedChainId && t.isNative);
   const nativeId  = nativeTok ? nativeTok.id : 'eth';
@@ -160,6 +163,7 @@ function getSendTokenInfo(tokenId) {
 }
 
 function checkSendReady() {
+  if (window.SendSol && SendSol.on()) return SendSol.refresh();
   const pk = document.getElementById('send-pk')?.value.trim();
   const to = document.getElementById('send-to')?.value.trim();
   const _amtEl3 = document.getElementById('send-amount');

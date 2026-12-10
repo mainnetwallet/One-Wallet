@@ -26,8 +26,8 @@
     var _brExpMap = window.BR_EXPLORERS || {};
     var _resolveChainName = function(id, fallback) {
       if (!id) return fallback || '?';
-      if (typeof getAllChains === 'function') {
-        var _c = getAllChains().find(function(c){ return c.chainId === id; });
+      if (typeof getChainInfo === 'function') {
+        var _c = getChainInfo(id);
         if (_c) return _c.name;
       }
       var _NAMES = {1:'Ethereum',8453:'Base',42161:'Arbitrum',10:'Optimism',137:'Polygon',56:'BSC',43114:'Avalanche',59144:'Linea',534352:'Scroll',324:'zkSync',100:'Gnosis',250:'Fantom',25:'Cronos',42220:'Celo'};

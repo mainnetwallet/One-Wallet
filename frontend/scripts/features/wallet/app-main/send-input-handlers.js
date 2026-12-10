@@ -1,4 +1,5 @@
 async function onSendPkInput(directPk) {
+  if (window.SendSol && SendSol.on()) return; // Solana: no EVM key is loaded while the Solana network is picked
   const raw = directPk !== undefined ? directPk : (document.getElementById('send-pk')?.value?.trim() || '');
   sendWallet = null; sendBalances = {};
   (document.getElementById('send-btn') || {}).disabled = true;
@@ -65,6 +66,7 @@ function sendFitToAddress() {
 }
 
 function onSendToInput() {
+  if (window.SendSol && SendSol.on()) return SendSol.onTo();
   const val = document.getElementById('send-to')?.value.trim();
   const inp = document.getElementById('send-to');
   if (val.length === 0) { inp.className = 'send-input'; }

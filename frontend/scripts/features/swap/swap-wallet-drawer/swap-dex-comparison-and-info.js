@@ -185,6 +185,7 @@ function _swSetToAmount(val, usdText) {
 
 function swSelectDex(idx) {
   if (!SW.quotes || !SW.quotes[idx]) return;
+  if (window.SwapSol && SwapSol.active()) return; // Solana: one router (Jupiter), nothing to pick
 
   const pickedDex = SW.quotes[idx];
 

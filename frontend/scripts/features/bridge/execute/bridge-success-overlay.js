@@ -87,8 +87,9 @@
         // Token icons from bridge state
         var _tiHtml = typeof window.tokenIconHTML === 'function' ? window.tokenIconHTML : (typeof tokenIconHTML === 'function' ? tokenIconHTML : null);
         if (_tiHtml && typeof br !== 'undefined') {
-          document.getElementById('bso-from-icon').innerHTML = _tiHtml(br.fromToken, 36);
-          document.getElementById('bso-to-icon').innerHTML   = _tiHtml(br.toToken, 36);
+          var _bsoSol = window.BridgeSol && window.BridgeSol.iconHtml; // Solana token without a logo: tinted letter tile, '' for every EVM token
+          document.getElementById('bso-from-icon').innerHTML = (_bsoSol && _bsoSol(br.fromToken, 36)) || _tiHtml(br.fromToken, 36);
+          document.getElementById('bso-to-icon').innerHTML   = (_bsoSol && _bsoSol(br.toToken, 36)) || _tiHtml(br.toToken, 36);
         }
 
         // Reset state — title/labels differ for same-chain vs bridge

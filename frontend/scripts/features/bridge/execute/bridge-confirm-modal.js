@@ -1,15 +1,20 @@
 
     /* ── Bridge Confirm Modal ── */
     window.brOpenConfirm = function() {
+      // Solana source: the transaction is built, checked and simulated first (BridgeSol.review), which calls this again
+      if (window.BridgeSol && window.BridgeSol.active() && !window.BridgeSol.confirmReady()) { window.BridgeSol.review(); return; }
       // Validation — same as brExecute guards
       if (!br || br.selectedRoute === null || !br.routes[br.selectedRoute]) {
         if (typeof brShowError === 'function') brShowError('Please select a route');
         return;
       }
-      if (!br.senderKey) {
+      if (!br.senderKey && !(window.BridgeSol && window.BridgeSol.active())) {
         if (typeof brShowError === 'function') brShowError('Select a wallet (no private key)');
         return;
       }
+
+      // Solana destination: the receiving address and the route's echo of it are checked before the modal opens
+      if (window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive() && !window.BridgeSol.destGate()) return;
 
       const route    = br.routes[br.selectedRoute];
       const isSame   = br.fromChain && br.toChain && br.fromChain.id === br.toChain.id;
@@ -168,6 +173,12 @@
           brExecute();
         };
       }
+
+      // Solana source: exact amounts, full receiving address and the checks that were made (bridge-flow-solana.js)
+      var _solNotes = document.getElementById('brc-sol-notes');
+      if (_solNotes) _solNotes.textContent = '';
+      if (window.BridgeSol && window.BridgeSol.active()) window.BridgeSol.decorateConfirm();
+      else if (window.BridgeSol && window.BridgeSol.destActive && window.BridgeSol.destActive()) window.BridgeSol.decorateDestConfirm();
 
       // ── Show modal ──
       var modal = document.getElementById('br-confirm-modal');

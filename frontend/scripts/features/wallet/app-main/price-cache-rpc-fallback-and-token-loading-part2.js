@@ -343,7 +343,7 @@ function renderTokenCard(t, price, change24h, balance, list, idx) {
     <div class="token-info">
       <div class="token-name" style="display:flex;align-items:center;gap:5px;">${t.name}</div>
       <div class="token-sub" style="display:flex;align-items:center;gap:6px;">
-        <span style="font-weight:700;color:var(--text-secondary);">${t.sub}</span>${activeHomeChainId === null && t.chainId ? ` <span style="font-size:9px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:var(--text-muted);">${getAllChains().find(c=>c.chainId===t.chainId)?.name || 'Chain '+t.chainId}</span>` : ''}
+        <span style="font-weight:700;color:var(--text-secondary);">${t.sub}</span>${activeHomeChainId === null && t.chainId ? ` <span style="font-size:9px;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:var(--text-muted);">${getChainInfo(t.chainId)?.name || 'Chain '+t.chainId}</span>` : ''}
       </div>
       <div class="token-live-price" id="tlp-${t.id}" style="font-family:var(--font-mono);font-size:10px;color:var(--text-secondary);margin-top:2px;display:flex;align-items:center;gap:4px;opacity:1;">
         <span class="tlp-price">${price > 0 ? priceStr : '—'}</span>
