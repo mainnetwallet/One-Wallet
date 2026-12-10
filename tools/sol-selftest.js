@@ -1603,6 +1603,13 @@ const rnd = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); retur
         assert.ok(rd('scripts/features/swap/swap-confirm-sheet.js').includes('SwapSol.closeBlocked()'), 'the sheet animation wrapper honours the held-open rule');
         eq((rd(W + 'swap-token-select-and-settings.js').match(/SwapSol\.onSlippage\(\)/g) || []).length, 2, 'both slippage inputs tell the Solana branch');
         assert.ok(rd('scripts/features/solana/sol-home.js').includes('SwapSol.openToken'), 'a Solana Home card opens the Swap page');
+        { const h = rd('scripts/features/solana/sol-home.js'); assert.ok(/card\._lpAt && Date\.now\(\) - card\._lpAt < 900/.test(h) && !/card\._lp\b/.test(h), 'a long press blocks only the click that follows it, never a later tap'); }
+        // the router row: on Solana a tap on the single Jupiter row never runs the EVM route picker
+        { const src = rd('scripts/features/swap/swap-wallet-drawer/swap-dex-comparison-and-info.js'), a = src.indexOf('function swSelectDex(idx)'), fn = src.slice(a, src.indexOf('\n}', a) + 2);
+          const run = active => { const sw = { quotes: [{ dex: 'Jupiter', output: 1, txData: null }], _manualDexName: 'untouched' }; let threw = false;
+            try { new Function('SW', 'window', 'SwapSol', fn + '\nswSelectDex(0);')(sw, { SwapSol: { active: () => active } }, { active: () => active }); } catch (e) { threw = true; }
+            return [sw._manualDexName, threw]; };
+          eq(run(true), ['untouched', false], 'Solana: nothing happens'); eq(run(false)[0], null, 'EVM: the row is picked as before'); }
         // markup: every id the trade file writes to exists in the page or the sheet partial
         const tr = rd('scripts/features/swap/swap-flow-solana-trade.js'), parts = H('partials/page-swap.html') + H('partials/sw-confirm-modal.html');
         for (const m of tr.matchAll(/\$\('([a-z0-9-]+)'\)/g)) assert.ok(parts.includes('id="' + m[1] + '"'), 'markup has #' + m[1]);
